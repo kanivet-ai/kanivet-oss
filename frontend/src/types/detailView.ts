@@ -3,6 +3,7 @@ export type ResourceClickHandler = (
   name: string,
   namespace?: string,
   e?: React.MouseEvent,
+  apiVersion?: string,
 ) => void;
 
 export interface DetailViewProps {

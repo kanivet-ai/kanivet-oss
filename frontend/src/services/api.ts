@@ -18,6 +18,7 @@ import * as vclusters from './api/vclusters';
 import { IncidentTimelineFilters, IncidentTimelineResponse } from '../types/incidents';
 import type { Evidence, RightsizingProfile, RightsizingReport, RightsizingWindow } from '../types/rightsizing';
 import type { NodeLoadReport } from '../utils/nodeColumns';
+import type { NodePodsReport } from '../utils/nodePods';
 
 export type { ClusterGroup, ClusterInfo } from './api/types';
 
@@ -104,6 +105,7 @@ class API {
   }
   async getBatchRolloutStatus(cluster: string, items: any[]): Promise<any> { return resources.getBatchRolloutStatus(cluster, items); }
   async getNodeLoad(cluster: string): Promise<NodeLoadReport> { return resources.getNodeLoad(cluster); }
+  async getNodePods(cluster: string, nodeName: string): Promise<NodePodsReport> { return resources.getNodePods(cluster, nodeName); }
   async scaleResource(cluster: string, group: string, version: string, kind: string, namespace: string, name: string, replicas: number): Promise<void> {
     return resources.scaleResource(cluster, group, version, kind, namespace, name, replicas);
   }

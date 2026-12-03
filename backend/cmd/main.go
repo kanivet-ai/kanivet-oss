@@ -660,6 +660,7 @@ func main() {
 		v1.POST("/cluster/nodes/:name/drain", apiHandler.DrainNode)
 		v1.POST("/cluster/nodes/:name/cordon", apiHandler.CordonNode)
 		v1.GET("/cluster/nodes/load", nodeLoadHandler.GetNodeLoad)
+		v1.GET("/cluster/nodes/:name/pods", nodeLoadHandler.GetNodePods)
 		v1.GET("/cluster/topology/neighbors/:group/:version/:kind/:namespace/:name", apiHandler.GetTopologyNeighbors)
 		v1.GET("/cluster/topology/namespace/:namespace", apiHandler.GetTopologyNamespace)
 		v1.GET("/cluster/topology/overview", apiHandler.GetTopologyOverview)
