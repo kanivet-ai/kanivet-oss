@@ -2,6 +2,7 @@ import logger from '../../utils/logger';
 import { apiClient } from './client';
 import { PortForward } from './types';
 import type { NodeLoadReport } from '../../utils/nodeColumns';
+import type { NodePodsReport } from '../../utils/nodePods';
 
 export interface ResourceDetailsOptions {
   /** Skip the backend's short-lived detail cache: a refresh or an editor
@@ -221,6 +222,19 @@ export async function getNodeLoad(cluster: string): Promise<NodeLoadReport> {
     return response.data;
   } catch (error: any) {
     logger.error(`Failed to get node load`, { error: error.message });
+    throw error;
+  }
+}
+
+// The pods bound to one node, from the backend's pod cache, with
+// metrics-server usage when the cluster has it.
+export async function getNodePods(cluster: string, nodeName: string): Promise<NodePodsReport> {
+  const endpoint = `/cluster/nodes/${encodeURIComponent(nodeName)}/pods`;
+  try {
+    const response = await apiClient.getAxios().get(endpoint, { params: { cluster } });
+    return response.data;
+  } catch (error: any) {
+    logger.error(`Failed to get node pods`, { error: error.message, cluster, nodeName });
     throw error;
   }
 }

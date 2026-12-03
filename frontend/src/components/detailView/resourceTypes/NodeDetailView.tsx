@@ -6,6 +6,7 @@ import MetricsPropertyGroup from '../shared/MetricsPropertyGroup';
 import ConditionsView from '../shared/ConditionsView';
 import EventsSection from '../shared/EventsSection';
 import MetadataSection from '../shared/MetadataSection';
+import NodePodsSection from '../shared/NodePodsSection';
 import { parseCPUToMillicores, parseMemoryToBytes } from '../../../utils/detailViewFormatters';
 import { DetailViewPropsWithCluster } from '../../../types/detailView';
 import { lazyView } from '../../../utils/lazyView';
@@ -44,6 +45,13 @@ const NodeDetailView: React.FC<DetailViewPropsWithCluster> = ({ resource, cluste
         {spec.podCIDR && <PropertyRow label="Pod CIDR" value={spec.podCIDR} copyText={spec.podCIDR} mono />}
       </PropertyGroup>
       <div className="section-divider" />
+
+      {metadata.name && (
+        <>
+          <NodePodsSection cluster={cluster} nodeName={metadata.name} handleResourceClick={handleResourceClick} />
+          <div className="section-divider" />
+        </>
+      )}
 
       <MetadataSection metadata={metadata} handleResourceClick={handleResourceClick} showNamespace={false} />
       <div className="section-divider" />

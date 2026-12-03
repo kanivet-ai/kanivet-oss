@@ -1,0 +1,204 @@
+/* Node detail: the pods bound to the node. Rows stack so the pod name keeps
+   the full width of a narrow inspector. */
+.node-pods {
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-sans);
+  font-size: var(--detail-font-value, 12.5px);
+  line-height: 1.5;
+}
+
+.node-pods-note {
+  padding: 8px 14px;
+  font-size: var(--detail-font-value, 12.5px);
+  color: var(--text2);
+}
+
+.node-pods-note--danger {
+  color: var(--danger-fg);
+}
+
+.node-pods-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 14px 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: var(--detail-font-meta, 11.5px);
+  background: var(--warning-bg);
+  color: var(--warning-fg);
+}
+
+.node-pods-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 14px 2px;
+  font-size: var(--detail-font-meta, 11.5px);
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+}
+
+.node-pods-summary--warn {
+  color: var(--warning-fg);
+}
+
+.node-pods-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 8px;
+  border-bottom: 1px solid var(--hair);
+}
+
+.node-pods-select {
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--ctrl);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--detail-font-meta, 11.5px);
+  flex-shrink: 0;
+}
+
+.node-pods-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--detail-font-meta, 11.5px);
+  color: var(--text2);
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.node-pods-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.node-pod-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--hair);
+  transition: background var(--duration-fast) var(--ease-quiet);
+}
+
+.node-pod-row:last-child {
+  border-bottom: 0;
+}
+
+.node-pod-row:hover {
+  background: var(--hover);
+}
+
+.node-pod-row--finished {
+  opacity: 0.6;
+}
+
+.node-pod-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.node-pod-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.node-pods .node-pod-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--detail-font-value, 12.5px);
+  font-weight: 400;
+  line-height: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.node-pod-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--detail-font-meta, 11.5px);
+  line-height: 16px;
+  color: var(--text3);
+}
+
+.node-pod-ns {
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.node-pods .node-pod-owner {
+  min-width: 0;
+  font-size: inherit;
+  line-height: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.node-pods button.node-pod-owner {
+  color: var(--text2);
+}
+
+.node-pod-sep {
+  flex-shrink: 0;
+}
+
+.node-pod-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin-top: 1px;
+  font-size: var(--detail-font-meta, 11.5px);
+  line-height: 16px;
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+}
+
+.node-pod-res {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.node-pod-res-label {
+  color: var(--text3);
+}
+
+.node-pod-ready--partial,
+.node-pod-restarts--some {
+  color: var(--warning-fg);
+}
+
+.node-pod-usage {
+  color: var(--text);
+}
+
+.node-pod-usage--hot {
+  color: var(--danger-fg);
+}
+
+.node-pod-usage-req {
+  color: var(--text3);
+}

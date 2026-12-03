@@ -3,6 +3,7 @@ package nodeload
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -112,5 +113,124 @@ func TestLoadReportsRequestsWithoutMetricsServer(t *testing.T) {
 	}
 	if report.UsageError == "" || report.Nodes["n1"].CPURequests != 750 {
 		t.Fatalf("report = %+v", report)
+	}
+}
+
+type podUsage struct {
+	stubUsage
+	pods *unstructured.UnstructuredList
+}
+
+func (s podUsage) ListPodMetrics(context.Context, string, string) (*unstructured.UnstructuredList, error) {
+	return s.pods, nil
+}
+
+func podMetrics(ns, name string, containers ...[2]string) unstructured.Unstructured {
+	cs := make([]interface{}, 0, len(containers))
+	for _, c := range containers {
+		cs = append(cs, map[string]interface{}{"name": "c", "usage": map[string]interface{}{"cpu": c[0], "memory": c[1]}})
+	}
+	return unstructured.Unstructured{Object: map[string]interface{}{
+		"metadata":   map[string]interface{}{"name": name, "namespace": ns},
+		"containers": cs,
+	}}
+}
+
+func TestPodsListsOnlyTheNodesPodsWithUsage(t *testing.T) {
+	usage := podUsage{pods: &unstructured.UnstructuredList{Items: []unstructured.Unstructured{
+		podMetrics("ns", "a", [2]string{"100m", "64Mi"}, [2]string{"50m", "32Mi"}),
+		podMetrics("ns", "c", [2]string{"1", "1Gi"}),
+	}}}
+	got, err := NewService(pods, usage).Pods(context.Background(), "c", "n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, p := range got.Pods {
+		names = append(names, p.Name)
+	}
+	if want := "a,b,done"; strings.Join(names, ",") != want {
+		t.Fatalf("pods = %v, want %s", names, want)
+	}
+	a := got.Pods[0]
+	if a.CPURequests != 250 || a.MemoryRequests != 256<<20 || a.CPUUsage == nil || *a.CPUUsage != 150 || *a.MemoryUsage != 96<<20 {
+		t.Fatalf("a = %+v", a)
+	}
+	if got.Pods[1].CPUUsage != nil {
+		t.Fatalf("b has usage without metrics: %+v", got.Pods[1])
+	}
+	if !got.Pods[2].Finished || got.Pods[0].Finished {
+		t.Fatalf("finished flags wrong: %+v", got.Pods)
+	}
+}
+
+func TestPodsWithoutPodMetricsSourceStillLists(t *testing.T) {
+	got, err := NewService(pods, stubUsage{}).Pods(context.Background(), "c", "n2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Pods) != 2 || got.Pods[0].CPUUsage != nil || got.UsageError != "" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestPodStatusReadsLikeKubectl(t *testing.T) {
+	now := metav1.Now()
+	always := corev1.ContainerRestartPolicyAlways
+	started := true
+	cases := []struct {
+		name string
+		pod  corev1.Pod
+		want string
+	}{
+		{"running", corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{
+			{Ready: true, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}}}}, "Running"},
+		{"crashloop", corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{
+			{State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}}}}}}, "CrashLoopBackOff"},
+		{"evicted", corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodFailed, Reason: "Evicted"}}, "Evicted"},
+		{"init waiting", corev1.Pod{
+			Spec: corev1.PodSpec{InitContainers: []corev1.Container{{Name: "i"}}},
+			Status: corev1.PodStatus{Phase: corev1.PodPending, InitContainerStatuses: []corev1.ContainerStatus{
+				{Name: "i", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff"}}}}}}, "Init:ImagePullBackOff"},
+		{"init progress", corev1.Pod{
+			Spec: corev1.PodSpec{InitContainers: []corev1.Container{{Name: "i1"}, {Name: "i2"}}},
+			Status: corev1.PodStatus{Phase: corev1.PodPending, InitContainerStatuses: []corev1.ContainerStatus{
+				{Name: "i1", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 0}}},
+				{Name: "i2", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}}}}, "Init:1/2"},
+		{"started native sidecar", corev1.Pod{
+			Spec: corev1.PodSpec{InitContainers: []corev1.Container{{Name: "istio-proxy", RestartPolicy: &always}}},
+			Status: corev1.PodStatus{Phase: corev1.PodRunning,
+				InitContainerStatuses: []corev1.ContainerStatus{{Name: "istio-proxy", Started: &started, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}},
+				ContainerStatuses:     []corev1.ContainerStatus{{Ready: true, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}}}}, "Running"},
+		{"oomkilled", corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{
+			{State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled", ExitCode: 137}}}}}}, "OOMKilled"},
+		{"terminating", corev1.Pod{ObjectMeta: metav1.ObjectMeta{DeletionTimestamp: &now}, Status: corev1.PodStatus{Phase: corev1.PodRunning}}, "Terminating"},
+	}
+	for _, tc := range cases {
+		if got := podStatus(&tc.pod); got != tc.want {
+			t.Errorf("%s: status = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestNodePodCountsNativeSidecarsAsKubectlDoes(t *testing.T) {
+	always := corev1.ContainerRestartPolicyAlways
+	p := &corev1.Pod{
+		Spec: corev1.PodSpec{
+			InitContainers: []corev1.Container{{Name: "setup"}, {Name: "istio-proxy", RestartPolicy: &always}},
+			Containers:     []corev1.Container{{Name: "app"}},
+		},
+		Status: corev1.PodStatus{
+			Phase: corev1.PodRunning,
+			InitContainerStatuses: []corev1.ContainerStatus{
+				{Name: "setup", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{}}},
+				{Name: "istio-proxy", Ready: true, RestartCount: 2},
+			},
+			ContainerStatuses: []corev1.ContainerStatus{{Name: "app", Ready: true, RestartCount: 1}},
+		},
+	}
+	np := nodePod(p)
+	if np.Ready != 2 || np.Containers != 2 || np.Restarts != 3 {
+		t.Fatalf("ready %d/%d restarts %d, want 2/2 and 3", np.Ready, np.Containers, np.Restarts)
 	}
 }
