@@ -3,7 +3,7 @@
 import { createRoot } from 'react-dom/client';
 import '../src/index.css';
 import '../src/components/Layout.css';
-const sessions = ['codex', 'shell', 'shell', 'claude', 'shell'].map(
+let sessions = ['codex', 'shell', 'shell', 'claude', 'shell'].map(
   (program, i) => ({
     id: 't' + i,
     created: 100 + i,
@@ -22,6 +22,7 @@ const sessions = ['codex', 'shell', 'shell', 'claude', 'shell'].map(
 );
 const listeners = new Map(),
   attached = new Map(),
+  stopped: string[] = [],
   sent: string[] = [];
 (window as any).electronAPI = {
   herdr: {
@@ -38,6 +39,14 @@ const listeners = new Map(),
         return '/tmp/screenshot.png';
       if (action === 'list')
         return { terminals: sessions, programs: [], machines: [] };
+      if (action === 'kill') {
+        const t = sessions.find((item) => item.id === p.terminal);
+        if (!t || t.created !== p.created || t.space !== p.space)
+          throw Error('Wrong session');
+        stopped.push(t.id);
+        sessions = sessions.filter((item) => item !== t);
+        return;
+      }
       if (action === 'attach') {
         attached.set(p.id, p.terminal);
         listeners.get(p.id)(p.id, 'ready');
@@ -415,6 +424,99 @@ async function smoke() {
   await click('dialog .ks-primary');
   await until(() => sent.length === 1, 'missing paste');
   if (sent[0] !== draft.replaceAll('\n', ' ')) throw Error('incorrect draft');
+  const confirm = 'dialog[open] .ks-close-actions .ks-danger';
+  const cancel = 'dialog[open] .ks-close-actions button:first-child';
+  function checkShells(...ids: string[]) {
+    const rows = [
+      ...document.querySelectorAll('.ks-shells > .ks-session .ks-id'),
+    ];
+    if (rows.map((row) => row.textContent).join() !== ids.join())
+      throw Error('Wrong open terminal rows: ' + el('.ks-shells')?.textContent);
+  }
+  async function park() {
+    await click('[title="Session actions"]');
+    await click('dialog [title^="Park tab"]');
+  }
+  await park();
+  await check('t4');
+  checkShells('t4');
+  await park();
+  checkShells();
+  if (!el('.ks-parked [aria-expanded="false"]') || el('.ks-parked .ks-session'))
+    throw Error('Parked terminal still visible');
+  await click('.ks-parked .ks-group');
+  await click('.ks-parked .ks-entry');
+  await check('t4');
+  checkShells('t4');
+  await park();
+  await until(
+    () => el('.ks-empty .ks-primary'),
+    'no way to resume parked tabs',
+  );
+  await click('.ks-empty .ks-primary');
+  await check('t3');
+  shortcut(el('.xterm textarea')!, { key: 'w' });
+  await until(() => el(confirm), 'Cmd+W did not prompt');
+  if (
+    el(confirm)?.textContent !== 'Close space' ||
+    !el('.ks-close-list')?.textContent?.includes('Parked') ||
+    document.querySelectorAll('.ks-close-list .ks-line').length !== 2
+  )
+    throw Error('missing parked terminal warning');
+  await click(cancel);
+  await check('t3');
+  await click('.ks-tab.on .ks-close');
+  const prior = sessions;
+  sessions = [...sessions, { ...sessions[3], id: 't5', created: 105 }];
+  await click(confirm);
+  await until(() => el('dialog [role="alert"]'), 'stale confirmation accepted');
+  if (stopped.length)
+    throw Error('park, cancel or stale prompt ended a session');
+  sessions = prior;
+  await click(cancel);
+  await until(() => !el('.ks-tab [title*="t5"]'), 'new session not removed');
+  await click('.ks-tab.on .ks-close');
+  await click(confirm);
+  await check('t0');
+  if (
+    stopped.join() !== 't3,t4' ||
+    document.querySelectorAll('.ks-spaces button').length !== 1
+  )
+    throw Error('wrong space closed');
+  checkShells('t1', 't2');
+  await click('[aria-label="Close terminal t1"]');
+  await click(cancel);
+  checkShells('t1', 't2');
+  el('.ks-tab:last-child button')!.dispatchEvent(
+    new MouseEvent('auxclick', { button: 1, bubbles: true }),
+  );
+  await until(() => el(confirm), 'middle click did not prompt');
+  if (el(confirm)?.textContent !== 'Close tab') throw Error('wrong prompt');
+  await click(confirm);
+  await check('t0');
+  checkShells('t1');
+  if (el('[aria-label="Close terminal t2"]') || el('.ks-parked'))
+    throw Error('Closed background terminal still listed');
+  await click('.ks-tab.on .ks-close');
+  await click(confirm);
+  await check('t1');
+  checkShells('t1');
+  await click('[aria-label="Close terminal t1"]');
+  await click(confirm);
+  await until(
+    () => el('.ks-empty h2')?.textContent === 'Start a workspace',
+    'space survived',
+  );
+  const saved = JSON.parse(localStorage.getItem('kanivet.spaces.v1')!);
+  checkShells();
+  console.log(
+    'PASS terminal sidebar close, duplicate shell names, parked disclosure and restore',
+  );
+  if (stopped.join() !== 't3,t4,t2,t0,t1' || saved.spaces.length || saved.id)
+    throw Error('session or saved space leaked');
+  console.log(
+    'PASS park, resume, cancel, stale confirmation, middle click, Cmd+W, final space removal',
+  );
   root.render(<Settings />);
   await tick();
   await tick();

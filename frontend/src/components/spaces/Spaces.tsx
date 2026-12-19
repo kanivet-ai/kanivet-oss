@@ -100,7 +100,7 @@ type Dialog =
   | 'launch'
   | 'create'
   | 'edit'
-  | 'kill'
+  | 'close'
   | 'rename'
   | 'context'
   | 'peek'
@@ -144,7 +144,9 @@ export default function Spaces({
     [],
   );
   const [query, filter] = useState('');
+  const [showParked, expandParked] = useState(false);
   const [busy, wait] = useState(false);
+  const closingNow = dialog === 'close' && busy;
   const [full, focus] = useState(false);
   const [right, inspect] = useState(false);
   const collapsed = useStore(
@@ -166,6 +168,11 @@ export default function Spaces({
   });
   const [title, rename] = useState('');
   const [target, setTarget] = useState<Session>();
+  const [closing, setClosing] = useState<{
+    space: Space;
+    whole: boolean;
+    targets: Session[];
+  }>();
   const search = useRef<HTMLInputElement>(null);
   const cluster = useStore((s) => s.currentTab);
   const alias = useStore((s) =>
@@ -186,14 +193,16 @@ export default function Spaces({
     const index = space?.order?.indexOf(keyFor(t)) ?? -1;
     return index < 0 ? Infinity : index;
   };
-  const visible = sessions
-    .filter(
-      (t) =>
-        !space.parked?.includes(keyFor(t)) ||
-        status(t) === 'blocked' ||
-        status(t) === 'error',
-    )
-    .sort((a, b) => rank(a) - rank(b));
+  function isOpen(t: Session) {
+    const owner =
+      t.space === space?.id ? space : spaces.find((s) => s.id === t.space);
+    return (
+      !owner?.parked?.includes(keyFor(t)) ||
+      status(t) === 'blocked' ||
+      status(t) === 'error'
+    );
+  }
+  const visible = sessions.filter(isOpen).sort((a, b) => rank(a) - rank(b));
   const first = primarySession(space, visible);
   const second =
     first && visible.find((t) => keyFor(t) === space?.second && t !== first);
@@ -211,11 +220,18 @@ export default function Spaces({
         Number(b.pinned) - Number(a.pinned) ||
         (b.activity || b.created) - (a.activity || a.created),
     );
-  const shells = (query ? snapshot.terminals : sessions).filter(
-    (t) =>
-      t.program === 'shell' &&
-      matches([t.title, t.id, t.spaceName, t.cwd].join(' ')),
+  const matchesShell = (t: Session) =>
+    t.program === 'shell' &&
+    matches([t.title, t.id, t.spaceName, t.cwd].join(' '));
+  const shells = (query ? snapshot.terminals.filter(isOpen) : visible).filter(
+    matchesShell,
   );
+  const parkedShells = (query ? snapshot.terminals : sessions).filter(
+    (t) => matchesShell(t) && !isOpen(t),
+  );
+  useEffect(() => {
+    expandParked(!!query);
+  }, [space?.id, query, parkedShells.length]);
   useEffect(() => {
     observeAgents(snapshot.terminals);
   }, [snapshot]);
@@ -252,7 +268,7 @@ export default function Spaces({
     };
   }, [dialog, target]);
   useEffect(() => {
-    if (!core) return;
+    if (!core || closingNow) return;
     let alive = true,
       timer: number;
     async function poll() {
@@ -281,7 +297,7 @@ export default function Spaces({
       alive = false;
       clearTimeout(timer);
     };
-  }, [cycle]);
+  }, [cycle, closingNow]);
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE, JSON.stringify(saved));
@@ -310,7 +326,8 @@ export default function Spaces({
         else if (key === 'k') {
           focus(false);
           requestAnimationFrame(() => search.current?.focus());
-        } else if (key === 'w' && active && panel === 'terminal') park(active);
+        } else if (key === 'w' && active && panel === 'terminal')
+          requestClose(active);
         else if (key === 'w' && panel !== 'terminal') show('terminal');
         else if (/^[1-9]$/.test(key) && visible[Number(key) - 1])
           select(visible[Number(key) - 1]);
@@ -322,7 +339,7 @@ export default function Spaces({
         }
       }
       if (e.key === 'Escape' && dialog) {
-        open(null);
+        if (!closingNow) open(null);
         e.preventDefault();
         e.stopPropagation();
       }
@@ -449,24 +466,90 @@ export default function Spaces({
     open(reviewing ? 'context' : null);
     setPaste(undefined);
   }
-  function park(t: Session) {
-    if (t !== first && t !== second) {
-      update({ ...space, parked: [...(space.parked || []), keyFor(t)] });
+  function removeTab(t: Session, park: boolean) {
+    const key = keyFor(t);
+    const parked = (space.parked || []).filter((id) => id !== key);
+    if (park) parked.push(key);
+    const next = { ...space, parked };
+    if (!park) next.order = space.order?.filter((id) => id !== key);
+    if (t === first || t === second) {
+      const neighbor =
+        t === first
+          ? second ||
+            visible[visible.indexOf(t) + 1] ||
+            visible[visible.indexOf(t) - 1]
+          : first;
+      next.selected = neighbor && keyFor(neighbor);
+      next.second = undefined;
+      chooseSecond(false);
+    }
+    update(next);
+  }
+  function requestClose(t?: Session, onlyProgram = false) {
+    if (busy || !space || !sessions.length) return;
+    warn('');
+    // Freeze the exact set shown in the confirmation, even as Core polls.
+    setClosing(
+      t && (visible.length > 1 || (onlyProgram && sessions.length > 1))
+        ? { space, whole: false, targets: [t] }
+        : { space, whole: true, targets: sessions },
+    );
+    open('close');
+  }
+  async function confirmClose() {
+    if (!closing) return;
+    const { targets, whole } = closing;
+    const keys = new Set(targets.map(keyFor));
+    const before = await core!.request<Snapshot>('list');
+    const live = before.terminals.filter((t) => t.space === closing.space.id);
+    if (
+      space?.id !== closing.space.id ||
+      (whole && live.length !== keys.size) ||
+      live.filter((t) => keys.has(keyFor(t))).length !== keys.size
+    )
+      throw Error(
+        'Sessions changed. Cancel and review the tabs before closing.',
+      );
+
+    for (const t of targets) {
+      await core!.request('kill', {
+        terminal: t.id,
+        created: t.created,
+        space: t.space,
+      });
+      // Core confirmed exit. Do not leave a stale row if the next list fails.
+      lastSnapshot.current = '';
+      setSnapshot((prev) => ({
+        ...prev,
+        terminals: prev.terminals.filter((item) => keyFor(item) !== keyFor(t)),
+      }));
+    }
+
+    if (!whole) {
+      const tab = sessions.find((t) => keys.has(keyFor(t)));
+      if (tab) removeTab(tab, false);
       return;
     }
-    const next =
-      t === first
-        ? second ||
-          visible[visible.indexOf(t) + 1] ||
-          visible[visible.indexOf(t) - 1]
-        : first;
-    update({
-      ...space,
-      selected: next ? keyFor(next) : undefined,
-      second: undefined,
-      parked: [...(space.parked || []), keyFor(t)],
-    });
-    chooseSecond(false);
+
+    const after = await core!.request<Snapshot>('list');
+    setSnapshot(after);
+    const remaining = after.terminals.filter(
+      (t) => t.space === closing.space.id,
+    );
+    if (remaining.some((t) => keys.has(keyFor(t))))
+      throw Error(
+        'A session is still running. Check the tabs before retrying.',
+      );
+    if (!remaining.length) {
+      const others = spaces.filter((s) => s.id !== space.id);
+      const neighbor =
+        others[spaces.indexOf(space)] || others[others.length - 1];
+      save({ spaces: others, id: neighbor?.id || '' });
+      chooseSecond(false);
+      show('terminal');
+      filter('');
+      if (!neighbor) focus(false);
+    }
   }
   function create(edit = false) {
     setForm(
@@ -582,16 +665,27 @@ export default function Spaces({
             </>
           )}
         </button>
-        <button
-          className="ks-peek"
-          title={'Preview ' + t.title}
-          onClick={() => {
-            setTarget(t);
-            open('peek');
-          }}
-        >
-          <EyeOpenIcon />
-        </button>
+        <div className="ks-session-actions">
+          <button
+            title={'Preview ' + t.title}
+            onClick={() => {
+              setTarget(t);
+              open('peek');
+            }}
+          >
+            <EyeOpenIcon />
+          </button>
+          {t.program === 'shell' && t.space === space?.id && (
+            <button
+              title={'Close terminal ' + t.id}
+              aria-label={'Close terminal ' + t.id}
+              disabled={busy}
+              onClick={() => requestClose(t, true)}
+            >
+              <Cross2Icon />
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -829,7 +923,20 @@ export default function Spaces({
             </div>
             <div className="ks-shells">
               {shells.map(sessionButton)}
-              {!shells.length && (
+              {parkedShells.length > 0 && (
+                <div className="ks-parked">
+                  <button
+                    className="ks-group"
+                    aria-expanded={showParked}
+                    onClick={() => expandParked(!showParked)}
+                  >
+                    Parked · {parkedShells.length}
+                    <span>{showParked ? '⌄' : '›'}</span>
+                  </button>
+                  {showParked && parkedShells.map(sessionButton)}
+                </div>
+              )}
+              {!shells.length && !parkedShells.length && (
                 <small style={{ padding: '0 8px' }}>
                   {query
                     ? 'No matching terminals'
@@ -909,16 +1016,17 @@ export default function Spaces({
                     }}
                     aria-pressed={t === active}
                     onAuxClick={(e) => {
-                      if (e.button === 1) park(t);
+                      if (e.button === 1) requestClose(t);
                     }}
                     onClick={() => select(t)}
                   >
                     <Badge t={t} />
                   </button>
                   <button
-                    title={'Park ' + t.title + ' · keep running'}
+                    title={'Close ' + t.title}
+                    aria-label={'Close ' + t.title}
                     className="ks-close"
-                    onClick={() => park(t)}
+                    onClick={() => requestClose(t)}
                   >
                     <Cross2Icon />
                   </button>
@@ -1109,18 +1217,21 @@ export default function Spaces({
                   <p>The saved terminal is offline or has ended.</p>
                 )}
                 <div className="ks-line">
-                  {visible[0] && (
+                  {sessions[0] && (
                     <button
                       className="ks-primary"
-                      onClick={() => select(visible[0])}
+                      onClick={() => select(sessions[0])}
                     >
-                      Open {visible[0].title}
+                      Resume {shortTitle(sessions[0])}
                     </button>
                   )}
                   <button onClick={() => start()}>New agent</button>
                   <button disabled={busy} onClick={() => run('shell')}>
                     New terminal
                   </button>
+                  {sessions.length > 0 && (
+                    <button onClick={() => requestClose()}>Close space…</button>
+                  )}
                 </div>
               </div>
             )}
@@ -1194,7 +1305,10 @@ export default function Spaces({
 
         <dialog
           ref={sheet}
-          onCancel={() => open(null)}
+          onCancel={(e) => {
+            if (closingNow) e.preventDefault();
+            else open(null);
+          }}
           aria-label={
             dialog === 'launch'
               ? 'New tab'
@@ -1207,7 +1321,7 @@ export default function Spaces({
             (dialog === 'launch' || dialog === 'actions' ? 'ks-pop' : '')
           }
           onClick={(e) => {
-            if (e.target === sheet.current) {
+            if (!closingNow && e.target === sheet.current) {
               const r = e.currentTarget.getBoundingClientRect();
               if (
                 e.clientX < r.left ||
@@ -1302,16 +1416,13 @@ export default function Spaces({
                   )}
                   <button
                     title="Park tab · keep running"
-                    onClick={() => park(active)}
+                    onClick={() => removeTab(active, true)}
                   >
                     <ArchiveIcon /> Park tab
                   </button>
                   <button
                     title="End program"
-                    onClick={() => {
-                      setTarget(active);
-                      open('kill');
-                    }}
+                    onClick={() => requestClose(active, true)}
                   >
                     <TrashIcon /> End program
                   </button>
@@ -1336,7 +1447,7 @@ export default function Spaces({
                   launch: split ? 'Split session' : 'New session',
                   create: 'New space',
                   edit: 'Edit space',
-                  kill: 'End program?',
+                  close: closing?.whole ? 'Close space?' : 'Close tab?',
                   context: 'Review context',
                   rename: 'Rename session',
                   forget: 'Remove space?',
@@ -1344,7 +1455,11 @@ export default function Spaces({
                 }[dialog || 'launch']
               }
             </span>
-            <button onClick={() => open(null)} title="Cancel">
+            <button
+              disabled={closingNow}
+              onClick={() => open(null)}
+              title="Cancel"
+            >
               <Cross2Icon />
             </button>
           </div>
@@ -1524,24 +1639,54 @@ export default function Spaces({
               </button>
             </>
           )}
-          {dialog === 'kill' && target && (
+          {dialog === 'close' && closing && (
             <>
               <p>
-                Stop {target.title} ({target.id}) on{' '}
-                {target.machine || 'this computer'} in all Herdr clients?
+                {closing.whole ? (
+                  <>
+                    Closing <strong>{closing.space.name}</strong> will end{' '}
+                    {closing.targets.length === 1
+                      ? 'its last session'
+                      : 'all ' +
+                        closing.targets.length +
+                        ' sessions, including parked tabs'}{' '}
+                    in Kanivet and Herdr.
+                  </>
+                ) : (
+                  'This will end the session in Kanivet and Herdr.'
+                )}{' '}
                 Unsaved work may be lost.
               </p>
-              <button
-                className="ks-danger"
-                disabled={busy}
-                onClick={() =>
-                  void action(() =>
-                    core!.request('kill', { terminal: target.id }),
-                  )
-                }
-              >
-                End program
-              </button>
+              <div className="ks-close-list">
+                {closing.targets.map((t) => (
+                  <div className="ks-line" key={keyFor(t)}>
+                    <ProgramIcon program={t.program} />
+                    <span title={t.title}>{shortTitle(t)}</span>
+                    <small>
+                      {closing.space.parked?.includes(keyFor(t))
+                        ? 'Parked · '
+                        : ''}
+                      {t.id}
+                    </small>
+                  </div>
+                ))}
+              </div>
+              <div className="ks-line ks-close-actions">
+                <button disabled={busy} onClick={() => open(null)}>
+                  Cancel
+                </button>
+                <button
+                  className="ks-danger"
+                  disabled={busy || !!error}
+                  onClick={() => void action(confirmClose)}
+                >
+                  {busy
+                    ? 'Closing…'
+                    : closing.whole
+                      ? 'Close space'
+                      : 'Close tab'}
+                </button>
+              </div>
             </>
           )}
           {dialog === 'context' && (

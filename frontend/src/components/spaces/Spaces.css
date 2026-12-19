@@ -216,7 +216,8 @@
   width: 100%;
   justify-content: space-between;
 }
-.ks-agents .ks-group {
+.ks-agents .ks-group,
+.ks-parked .ks-group {
   font-size: 11px;
   color: var(--text2);
   height: 26px;
@@ -600,6 +601,25 @@
 .ks-dialog::backdrop {
   background: #0005;
 }
+.ks-close-list {
+  margin: 12px 0 16px;
+  padding: 6px 10px;
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-sm, 6px);
+  max-height: 32vh;
+  overflow: auto;
+}
+.ks-close-list .ks-line {
+  padding: 4px 0;
+}
+.ks-close-list span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ks-close-actions {
+  justify-content: flex-end;
+}
 .ks-heading {
   font-size: var(--font-md);
   font-weight: 600;
@@ -711,19 +731,23 @@
 .ks-session {
   position: relative;
 }
-.ks-session .ks-peek {
+.ks-session-actions {
   display: none;
   position: absolute;
   right: 0;
   top: 2px;
   background: var(--win);
-  height: 25px;
+  border-radius: 6px;
 }
-.ks-session:is(:hover, :focus-within) .ks-peek {
+.ks-session-actions button {
+  height: 25px;
+  padding: 5px;
+}
+.ks-session:is(:hover, :focus-within) .ks-session-actions {
   display: flex;
 }
-.ks-session:is(:hover, :focus-within) .ks-entry {
-  padding-right: 8px;
+.ks-shells .ks-session:is(:hover, :focus-within) .ks-entry {
+  padding-right: 54px;
 }
 .ks-preview {
   font: var(--font-sm) / 1.5 var(--font-mono);
