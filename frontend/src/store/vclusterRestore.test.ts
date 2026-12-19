@@ -47,7 +47,7 @@ const api = vi.hoisted(() => ({
   ),
 }));
 vi.mock('../services/api', () => ({ default: api }));
-vi.mock('../services/islandNotifications', () => ({}));
+vi.mock('../services/appNotifications', () => ({}));
 vi.mock('../services/cloudService', () => ({ default: {}, SSOLoginRequiredError: class extends Error {} }));
 
 const { useStore } = await import('./index');

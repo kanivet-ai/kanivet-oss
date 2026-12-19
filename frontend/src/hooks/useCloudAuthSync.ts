@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useStore } from '../store';
-import { islandNotify } from '../services/islandNotifications';
+import { notifyApp } from '../services/appNotifications';
 import type { SSOSessionStatus } from '../types/cloud';
 
 /** Fallback poll when no WebSocket push arrives; the backend pushes on every change. */
@@ -55,12 +55,11 @@ export function useCloudAuthSync() {
     ssoSessions.forEach((s) => {
       const before = previous.get(s.startUrl);
       if (before && !needsSignIn(before) && needsSignIn(s.state)) {
-        islandNotify(
+        notifyApp(
           `sso-expired:${s.startUrl}`,
           {
             type: 'warning',
             message: `AWS SSO session “${s.label || s.startUrl}” needs a sign-in`,
-            icon: 'key',
             duration: 5000,
           },
           { cooldownMs: 30 * 60 * 1000 },

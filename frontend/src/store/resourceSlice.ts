@@ -1,7 +1,7 @@
 import { vclusterGate } from './vclusterRestore';
 import { StateCreator } from 'zustand';
 import api from '../services/api';
-import { notifyDrainComplete, notifyRolloutComplete } from '../services/islandNotifications';
+import { notifyDrainComplete, notifyRolloutComplete } from '../services/appNotifications';
 import { fetchResourceDetails, fetchResourceEvents } from './loadDetailsApi';
 import { ResourceSlice, StoreState, Tab, TreeNode, PinnedDetail, RolloutStatusData } from './types';
 import { rebuildTabIndex, updateTreeNode, findNodeById, predefinedCategories } from './utils';

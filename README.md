@@ -63,6 +63,7 @@ Yes. Kanivet's original application code is licensed under Apache-2.0, and its d
 
 ## Documentation and community
 
+- [Spaces, agents and persistent terminals](docs/SPACES.md)
 - [Development setup](SETUP.md) and [architecture](ARCHITECTURE.md)
 - [Contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), and [governance](GOVERNANCE.md)
 - [Adopters](ADOPTERS.md) and [ecosystem fit](docs/PROJECT.md)

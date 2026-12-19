@@ -378,6 +378,7 @@ const ApplicationDetailView = ({ cluster, resource, handleResourceClick }: Props
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('.yaml-editor-container'))) return;
       const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea') return;
       const mod = e.metaKey || e.ctrlKey;
@@ -457,7 +458,7 @@ const ApplicationDetailView = ({ cluster, resource, handleResourceClick }: Props
         />
         {summary.project && <PropertyRow label="Project" value={summary.project} />}
         <div className="argo-actions-row">
-          <button className="argo-action argo-primary ap-btn ap-btn--sm ap-btn--primary" disabled={!!busy || opRunning} onClick={() => runSync({})} title="Sync (Cmd+S)">
+          <button className="argo-action argo-primary ap-btn ap-btn--sm ap-btn--primary" disabled={!!busy || opRunning} onClick={() => runSync({})} title="Sync (Ctrl+S)">
             {(busy === 'sync' || opRunning) && <span className="argo-action-spinner" />}
             {busy === 'sync' ? 'Syncing…' : opRunning ? 'Syncing…' : 'Sync'}
           </button>

@@ -64,3 +64,24 @@ test('backend.getPort asks the main process for the port', async () => {
 
   assert.deepEqual(invoked, [['backend:getPort']]);
 });
+
+test('Herdr subscriptions can detach and never expose an IPC event to the renderer', async () => {
+  const { electronAPI, ipcRenderer, invoked } = loadPreload();
+  const events = [];
+  const stop = electronAPI.herdr.listen((...args) => events.push(args));
+  ipcRenderer.emit('herdr:stream', { sender: 1 }, 'viewer', 'data', 'ok');
+  stop();
+  ipcRenderer.emit('herdr:stream', {}, 'viewer', 'data', 'lost');
+  assert.deepEqual(events, [['viewer', 'data', 'ok']]);
+  await electronAPI.herdr.request('list');
+  assert.deepEqual(invoked.at(-1), ['herdr:request', 'list', undefined]);
+});
+
+test('split panes only receive their own stream',()=>{
+ const {electronAPI,ipcRenderer}=loadPreload();
+ const received=[];
+ const stop=electronAPI.herdr.listen(id=>received.push(id),'left');
+ for(const id of ['left','right'])ipcRenderer.emit('herdr:stream',{},id,'data','out');
+ stop();
+ assert.deepEqual(received,['left']);
+});

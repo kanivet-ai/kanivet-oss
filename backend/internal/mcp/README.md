@@ -77,9 +77,38 @@ Read: `list_clusters`, `list_namespaces`, `list_resources`, `get_resource`,
 `get_helm_release`, `list_argo_apps`, `get_argo_app`, `get_metrics`,
 `top_resources`, `get_node_load`, `query_prometheus`, `discover_metrics`,
 `get_prometheus_rules`, `get_costs`, `get_rightsizing`, `crossplane_trace`,
-`list_vclusters`.
+`list_vclusters`, `open_resource`, `configure_metrics`, `get_mimir_settings`,
+`suggest_mimir_tenant`.
 
-Write (`/mcp` only): `restart_workload`, `scale_workload`, `delete_pod`,
+### Mimir tenant settings
+
+Use `get_mimir_settings` to read the saved override. Once the agent identifies
+a tenant, `suggest_mimir_tenant` with `{"cluster":"sandbox","tenant":"team-a"}`
+offers a Save tenant button. On the full endpoint, use `set_mimir_tenant` with
+the same arguments after user approval to save directly. An explicit empty
+tenant clears the override. Virtual clusters share the host's tenant.
+These operations require no pod, connectivity test, or metric samples.
+They leave the selected service and provider unchanged.
+
+### Desktop suggestions from Spaces
+
+Both endpoints support these tools. Kanivet keeps suggestions in memory for
+ten minutes. The user can dismiss them or click to continue. Kanivet verifies
+the object's UID again before opening it.
+
+- “Can I see the previous logs for checkout in shop?” Call `open_resource`
+  with `{"cluster":"sandbox","kind":"Pod","namespace":"shop","name":"checkout","view":"previous_logs","container":"api"}`.
+  Use `overview` for resource details and `logs` for current pod logs.
+- “Why is this CPU chart empty?” Call `configure_metrics` with
+  `{"cluster":"sandbox","namespace":"shop","pod":"checkout","metric":"cpu"}`.
+  It probes discovered Prometheus and Mimir sources for finite samples over
+  15m, 1h and 6h. Supply `provider` or `range` to narrow the search.
+  **Apply & view chart** enables charts and saves the provider type locally
+  for that cluster. The metric and range apply to the opened chart only.
+  If no samples are found, the tool reports the checks and offers no change.
+  Neither tool installs software or writes to Kubernetes.
+
+Write (`/mcp` only): `set_mimir_tenant`, `restart_workload`, `scale_workload`, `delete_pod`,
 `apply_yaml`, `patch_resource`, `helm_rollback`, `argo_sync`,
 `manage_argo_rollout`, `manage_cronjob`, `cordon_node`, `drain_node`.
 

@@ -20,6 +20,9 @@ if (!app.requestSingleInstanceLock()) {
   process.exit(0);
 }
 
+// Keep the existing user data directory while using the product name in menus.
+app.name = 'Kanivet';
+
 const SESSION_SECRET = crypto.randomBytes(32).toString('hex');
 
 // electron-store (with ajv) and electron-updater take ~125 ms to require, and
@@ -59,61 +62,6 @@ function isInApplicationsFolder() {
          appPath.includes('/Applications/');
 }
 
-let dynamicIsland = null;
-const ISLAND_TYPES = new Set(['success', 'error', 'info', 'warning']);
-const ISLAND_ICONS = new Set(['check', 'x', 'warning', 'info', 'spin', 'bluetooth', 'usb-c']);
-
-// The library's hasNotch() only recognizes the 2021 "MacBookPro18/19,x"
-// identifiers; Apple's unified "Mac14,x+" scheme (every notched MacBook since
-// 2022) fails it, so the island silently never initializes. Detect the notch
-// ourselves: known-good legacy models, else new-scheme models whose internal
-// display reserves a tall (>=30dip) top inset - the same offset the library
-// uses for notch height. Auto-hidden menu bars defeat the geometry check.
-function macHasNotch() {
-  try {
-    const model = require('child_process').execSync('sysctl -n hw.model').toString().trim();
-    if (/^MacBookPro(1[8-9]|[2-9]\d),/.test(model)) return true;
-    if (!/^Mac\d+,/.test(model)) return false;
-    const { screen } = require('electron');
-    const display = screen.getAllDisplays().find((d) => d.internal) || screen.getPrimaryDisplay();
-    return !!display && display.workArea.y - display.bounds.y >= 30;
-  } catch (e) {
-    return false;
-  }
-}
-
-function initDynamicIsland() {
-  if (process.platform !== 'darwin') return;
-  try {
-    const { DynamicIsland } = require('electron-dynamic-island');
-    const island = new DynamicIsland({ enableSounds: false });
-    island.hasNotch = macHasNotch;
-    island.init();
-    dynamicIsland = island;
-    writeLog(`[Island] initialized (supported: ${island.isSupported ? island.isSupported() : 'unknown'})`);
-  } catch (e) {
-    writeLog(`[Island] init failed: ${e.message}`);
-  }
-}
-
-function showIsland(opts) {
-  if (!dynamicIsland || !opts || typeof opts.message !== 'string' || !opts.message.trim()) return false;
-  try {
-    if (dynamicIsland.isSupported && !dynamicIsland.isSupported()) return false;
-    const safe = {
-      type: ISLAND_TYPES.has(opts.type) ? opts.type : 'info',
-      message: opts.message.slice(0, 120),
-    };
-    if (typeof opts.icon === 'string' && ISLAND_ICONS.has(opts.icon)) safe.icon = opts.icon;
-    if (Number.isFinite(opts.duration)) safe.duration = Math.min(Math.max(opts.duration, 1500), 10000);
-    dynamicIsland.show(safe);
-    return true;
-  } catch (e) {
-    writeLog(`[Island] show failed: ${e.message}`);
-    return false;
-  }
-}
-
 const UPDATE_CHECK_INTERVAL = 4 * 60 * 60 * 1000;
 let updateCheckTimer = null;
 
@@ -125,6 +73,7 @@ if (isDev) {
 }
 
 let mainWindow;
+require('./herdr').registerHerdr(ipcMain, () => mainWindow, getRendererUrl);
 let logStream = null;
 let backendProcess;
 let backendPort = 53727;
@@ -246,7 +195,6 @@ function verifyBackendIntegrity(backendPath) {
   return true;
 }
 
-ipcMain.handle('island:notify', (event, opts) => showIsland(opts));
 
 // AI code locations: let the user pick a repository folder.
 ipcMain.handle('dialog:pickFolder', async (event) => {
@@ -471,7 +419,6 @@ function configureAutoUpdater(updater) {
 
   updater.on('update-downloaded', (info) => {
     writeLog(`[Updater] Update downloaded: ${info.version}`);
-    showIsland({ type: 'info', message: `Kanivet ${info.version} ready — restart to apply`, icon: 'info', duration: 6000 });
     downloadProgress = null;
     isDownloadingUpdate = false;
     isUpdateDownloaded = true;
@@ -1245,7 +1192,6 @@ async function handleAppReady({
   startBackendImpl = startBackend,
   createWindowImpl = createWindow,
   createTrayImpl = createTray,
-  initDynamicIslandImpl = initDynamicIsland,
   startPeriodicUpdateCheckImpl = startPeriodicUpdateCheck,
 } = {}) {
   // The window (and the splash in index.html) shows while the backend starts;
@@ -1273,7 +1219,6 @@ async function handleAppReady({
     );
   }
 
-  initDynamicIslandImpl();
   await backendStarted;
   startPeriodicUpdateCheckImpl();
 }

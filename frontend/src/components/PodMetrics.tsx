@@ -1,3 +1,4 @@
+import { chartEvent, takeChart } from './metrics/chartIntent';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Line } from 'react-chartjs-2';
 import api from '../services/api';
@@ -80,6 +81,20 @@ export const PodMetrics: React.FC<PodMetricsProps> = ({
   const [streamRun, setStreamRun] = useState(0);
   const cleanupRef = useRef<(() => void) | null>(null);
   const chartRef = useRef<any>(null);
+
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const reveal = () => {
+      const chart = takeChart(cluster, namespace, podName);
+      if (!chart) return;
+      setSelectedMetric(chart.metric);
+      setSelectedTimeRange(chart.range);
+      requestAnimationFrame(() => card.current?.scrollIntoView({ block: 'center' }));
+    };
+    reveal();
+    window.addEventListener(chartEvent, reveal);
+    return () => window.removeEventListener(chartEvent, reveal);
+  }, [cluster, namespace, podName]);
 
   const ready = phase === 'ready';
   const preferred = requestedProvider(monitoringSettings.preferredProvider);
@@ -221,7 +236,7 @@ export const PodMetrics: React.FC<PodMetricsProps> = ({
         : 'ready';
 
   return (
-    <div className="pod-metrics mx-card">
+    <div ref={card} className="pod-metrics mx-card">
       {ready ? (
         <>
           <MetricsToolbar

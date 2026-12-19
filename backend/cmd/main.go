@@ -174,6 +174,13 @@ func (cb *CompositeBroadcaster) CleanupTopic(topic string) {
 
 func listenOnConfiguredAddr() (net.Listener, error) {
 	port := os.Getenv("PORT")
+	if port == "0" && os.Getenv("KANIVET_SESSION_SECRET") != "" {
+		if preferred := mcp.PreferredDesktopPort(); preferred != 0 {
+			if listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", preferred)); err == nil {
+				return listener, nil
+			}
+		}
+	}
 	defaultPort := port == ""
 	if defaultPort {
 		port = "53727"

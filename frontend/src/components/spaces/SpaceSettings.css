@@ -1,0 +1,28 @@
+.space-settings {
+  margin-top: 20px;
+  color: var(--text);
+  font: var(--font-base) / 1.4 var(--font-sans);
+}
+.space-settings header,
+.space-settings .ap-card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.space-settings header {
+  margin-bottom: 10px;
+}
+.space-settings input[type='checkbox'],
+.space-settings input[type='range'] {
+  accent-color: var(--blue);
+  width: auto;
+  margin-left: auto;
+}
+.space-settings output {
+  min-width: 88px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text2);
+}

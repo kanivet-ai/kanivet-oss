@@ -25,7 +25,7 @@ vi.mock('../services/api', () => ({
     },
   },
 }));
-vi.mock('../services/islandNotifications', () => ({ notifyRolloutComplete: () => {} }));
+vi.mock('../services/appNotifications', () => ({ notifyRolloutComplete: () => {} }));
 
 const { createRealtimeSlice, liveItemsFor } = await import('./realtimeSlice');
 

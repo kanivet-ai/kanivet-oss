@@ -13,3 +13,20 @@
 .toast-container > * {
   pointer-events: auto;
 }
+
+.toast-container .app-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(390px, calc(100vw - 32px));
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  background: var(--win);
+  border-left: 3px solid var(--blue);
+  box-shadow: 0 4px 16px #0002;
+}
+
+.toast-container .app-notice[data-type='success'] { border-left-color: var(--green); }
+.toast-container .app-notice[data-type='warning'] { border-left-color: var(--orange); }
+.toast-container .app-notice[data-type='error'] { border-left-color: var(--red); }

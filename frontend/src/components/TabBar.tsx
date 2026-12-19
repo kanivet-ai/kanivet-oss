@@ -31,10 +31,14 @@ import AIStatusIndicator from './ai/AIStatusIndicator';
 import './TabBar.css';
 
 interface TabBarProps {
+  spacesOpen?: boolean;
+  browsingCluster?: boolean;
+  onClusterTabClick?: () => void;
+  toggleSpaces?: () => void;
   onOpenSettings?: () => void;
 }
 
-const TabBar = ({ onOpenSettings }: TabBarProps) => {
+const TabBar = ({ onOpenSettings, spacesOpen, browsingCluster, onClusterTabClick, toggleSpaces }: TabBarProps) => {
   const {
     currentTab,
     setCurrentTab,
@@ -261,6 +265,11 @@ const TabBar = ({ onOpenSettings }: TabBarProps) => {
         <KanivetMark className="tab-bar-logo-icon" size={20} tile />
         <span className="tab-bar-logo-text">Kanivet</span>
       </button>
+      {toggleSpaces && (window as any).electronAPI?.herdr && (
+        <button className="tab-spaces" aria-pressed={spacesOpen} onClick={toggleSpaces} aria-keyshortcuts="Meta+s" title={browsingCluster ? 'Return to your session (⌘S)' : 'Toggle Spaces (⌘S)'}>
+          {browsingCluster ? <><ArrowLeftIcon /> Back to Spaces</> : <><LayersIcon /> Spaces</>}
+        </button>
+      )}
       <div className="tab-bar-history" role="group" aria-label="History navigation">
         <button
           type="button"
@@ -309,6 +318,7 @@ const TabBar = ({ onOpenSettings }: TabBarProps) => {
               onClick={() => {
                 clearTooltip();
                 setCurrentTab(tab.id);
+                onClusterTabClick?.();
               }}
               onContextMenu={(e) => handleContextMenu(e, tab.id, index)}
               onMouseEnter={(e) => handleMouseEnter(e, tab.id)}

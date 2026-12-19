@@ -1,0 +1,581 @@
+// Herdr Core owns the PTYs. Closing this transport only detaches viewers.
+// Protocol reference: herdrdev/herdr-core, crates/herdr-core/src/{wire,attach}.rs.
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+const catalog = require('./herdrPrograms.json');
+const MAX = 16 * 1024 * 1024;
+const DATA = 0,
+  CREDIT = 1,
+  CLOSE = 2,
+  RESIZE = 3,
+  FOCUS = 4;
+function executable(resources = process.resourcesPath, home = os.homedir(), search = process.env.PATH) {
+  const file = process.platform === 'win32' ? 'hc.exe' : 'hc';
+  const dirs = [
+    path.join(home, '.local', 'bin'),
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    ...(search || '').split(path.delimiter),
+  ].filter((d) => path.isAbsolute(d));
+  const candidates = dirs.map((d) => path.join(d, file));
+  if (resources) candidates.push(path.join(resources, 'herdr-core', process.platform === 'win32' ? 'herdr-core.exe' : 'herdr-core'));
+  for (const candidate of candidates) {
+    try {
+      if (!fs.statSync(candidate).isFile()) continue;
+      fs.accessSync(candidate, fs.constants.X_OK);
+      return candidate;
+    } catch { /* Missing or non-executable shim. */ }
+  }
+  throw Error('Herdr Core unavailable. Reinstall Kanivet or install hc on PATH.');
+}
+function frame(channel, kind, payload) {
+  const h = Buffer.alloc(9);
+  h.writeUInt32LE(channel);
+  h[4] = kind;
+  h.writeUInt32LE(payload.length, 5);
+  return Buffer.concat([h, payload]);
+}
+function size(n) {
+  return Number.isInteger(n) && n >= 1 && n <= 1000;
+}
+function address(t) {
+  if (typeof t !== 'string' || !/^(?:[\w.-]+\/)?t[a-z0-9]+$/.test(t))
+    throw Error('Invalid terminal address');
+  return t;
+}
+const launchers = Object.entries(catalog.programs).filter(([, v]) => v.run);
+function summary(t) {
+  const l = t.labels || {};
+  const name =
+    t.status?.app || t.foreground?.name || path.basename(t.argv?.[0] || '');
+  const key = launchers.find(
+    ([k, v]) => name === k || name === v.run[0] || v.match?.includes(name),
+  )?.[0];
+  const agent =
+    key ||
+    t.status?.app ||
+    l['kanivet.program'] ||
+    (!catalog.shells.includes(name) && t.status ? name : 'shell');
+  const machine = t.address.includes('/') ? t.address.split('/')[0] : '';
+  const where = l.where?.split(' / ')[0];
+  return {
+    id: t.address,
+    space: l['kanivet.space'] || l['herdr.space'] || machine || 'local',
+    spaceName: l['kanivet.spaceName'] || where || machine || 'Local',
+    machine,
+    title: l['kanivet.title'] || t.title || t.name || name || t.address,
+    program: agent,
+    cwd: t.foreground?.cwd || t.cwd,
+    status:
+      t.status?.state || (typeof t.status === 'string' ? t.status : t.state),
+    turn: t.turn || 0,
+    seen: Number(l['herdr.seen'] || 0),
+    pinned: !!l['herdr.pinned'],
+    keep: !!t.keep,
+    parent: t.parent,
+    created: t.created_ms,
+    activity: t.status_ms || t.created_ms,
+  };
+}
+class Core {
+  constructor(emit) {
+    this.emit = emit;
+    this.pending = new Map();
+    this.views = new Map();
+    this.channels = new Map();
+    this.early = new Map();
+    this.earlyBytes = 0;
+    this.seq = 0;
+  }
+  start() {
+    if (this.child) return;
+    const child = spawn(executable(), ['connect'], {
+      stdio: ['pipe', 'pipe', 'ignore'],
+      windowsHide: true,
+    });
+    this.child = child;
+    this.buf = Buffer.alloc(0);
+    this.partial = null;
+    this.ready = false;
+    const fail = (e) => {
+      if (this.child === child)
+        this.close(e?.message || 'Herdr Core disconnected');
+    };
+    child.on('error', fail);
+    child.stdin.on('error', fail);
+    child.on('close', () => fail());
+    child.stdout.on('data', (data) => {
+      if (this.child !== child) return;
+      try {
+        this.receive(data);
+      } catch (e) {
+        fail(e);
+      }
+    });
+    child.stdin.write(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 0,
+        method: 'hello',
+        params: { framed: true },
+      }) + '\n',
+    );
+  }
+  close(message = 'Detached') {
+    const child = this.child;
+    this.child = null;
+    child?.kill();
+    for (const p of this.pending.values()) {
+      clearTimeout(p.timer);
+      p.reject(Error(message));
+    }
+    this.pending.clear();
+    for (const id of this.views.keys()) this.emit(id, 'closed', message);
+    this.views.clear();
+    this.channels.clear();
+    this.early.clear();
+    this.earlyBytes = 0;
+  }
+  receive(data) {
+    // A large frame can span many pipe reads. Copy each fragment once.
+    if (this.partial) {
+      const part = this.partial;
+      const take = Math.min(data.length, part.frame.length - part.used);
+      data.copy(part.frame, part.used, 0, take);
+      part.used += take;
+      if (part.used < part.frame.length) return;
+      this.partial = null;
+      this.buf = part.frame;
+      this.drain();
+      data = data.subarray(take);
+      if (!data.length) return;
+    }
+    this.buf = this.buf.length ? Buffer.concat([this.buf, data]) : data;
+    if (!this.ready) {
+      const end = this.buf.indexOf(10);
+      if (end < 0) {
+        if (this.buf.length > 65536) throw Error('Bad Herdr handshake');
+        return;
+      }
+      if (!JSON.parse(this.buf.subarray(0, end).toString()).result?.framed)
+        throw Error('Update Herdr Core for streaming support');
+      this.buf = this.buf.subarray(end + 1);
+      this.ready = true;
+      for (const p of this.pending.values()) this.write(0, DATA, p.body);
+    }
+    this.drain();
+  }
+  drain() {
+    while (this.buf.length >= 9) {
+      const ch = this.buf.readUInt32LE(),
+        kind = this.buf[4],
+        n = this.buf.readUInt32LE(5);
+      if (n > MAX) throw Error('Oversized Herdr frame');
+      if (this.buf.length < n + 9) {
+        const frame = Buffer.allocUnsafe(n + 9);
+        this.buf.copy(frame);
+        this.partial = { frame, used: this.buf.length };
+        this.buf = Buffer.alloc(0);
+        return;
+      }
+      const bytes = this.buf.subarray(9, n + 9);
+      this.buf = this.buf.subarray(n + 9);
+      if (!ch) {
+        const r = JSON.parse(bytes.toString()),
+          p = this.pending.get(r.id);
+        if (!p) continue;
+        this.pending.delete(r.id);
+        if (
+          p.view &&
+          !r.error &&
+          (!Number.isInteger(r.result?.channel) ||
+            r.result.channel <= 0 ||
+            this.channels.has(r.result.channel))
+        ) {
+          clearTimeout(p.timer);
+          p.reject(Error('Invalid Herdr channel'));
+          throw Error('Invalid Herdr channel');
+        }
+        clearTimeout(p.timer);
+        if (r.error) p.reject(Error(r.error.message || 'Herdr request failed'));
+        else {
+          if (p.view) {
+            const channel = r.result.channel;
+            if (!this.views.has(p.view))
+              this.write(channel, CLOSE, Buffer.alloc(0));
+            else {
+              this.channels.set(channel, p.view);
+              this.views.set(p.view, channel);
+              this.emit(p.view, 'ready', '');
+            }
+            // A repaint may precede the attach reply. Only release it to the
+            // viewer assigned that channel, never to the most recent tab.
+            for (const [type, chunk] of this.early.get(channel) || []) {
+              this.earlyBytes -= chunk.length;
+              this.stream(channel, type, chunk);
+            }
+            this.early.delete(channel);
+          }
+          p.resolve(r.result);
+        }
+      } else {
+        if (
+          !this.channels.has(ch) &&
+          Array.from(this.pending.values()).some((p) => p.view)
+        ) {
+          this.earlyBytes += bytes.length;
+          if (this.earlyBytes > 4 * 1024 * 1024)
+            throw Error('Herdr attach buffer exceeded');
+          if (!this.early.has(ch)) this.early.set(ch, []);
+          this.early.get(ch).push([kind, Buffer.from(bytes)]);
+        } else if (
+          kind === DATA &&
+          this.buf.length >= 9 &&
+          this.channels.has(ch)
+        ) {
+          // Coalesce only contiguous output already available in this read.
+          // Input echo never waits for a timer, another read or a frame tick.
+          let chunks;
+          let total = bytes.length;
+          while (
+            this.buf.length >= 9 &&
+            this.buf.readUInt32LE() === ch &&
+            this.buf[4] === DATA
+          ) {
+            const size = this.buf.readUInt32LE(5);
+            if (total + size > 65536 || this.buf.length < size + 9) break;
+            (chunks ??= [bytes]).push(this.buf.subarray(9, size + 9));
+            total += size;
+            this.buf = this.buf.subarray(size + 9);
+          }
+          this.stream(ch, kind, chunks ? Buffer.concat(chunks, total) : bytes);
+        } else this.stream(ch, kind, bytes);
+      }
+    }
+  }
+  stream(ch, kind, bytes) {
+    const id = this.channels.get(ch);
+    if (!id) return;
+    if (kind === DATA) this.emit(id, 'data', bytes);
+    if (kind === CLOSE) {
+      this.channels.delete(ch);
+      this.views.delete(id);
+      this.emit(id, 'closed', 'Session ended or disconnected');
+    }
+  }
+  write(channel, kind, bytes) {
+    if (!this.child) return;
+    if (this.child.stdin.writableLength > 4 * 1024 * 1024) {
+      this.close('Herdr input stalled');
+      return;
+    }
+    this.child.stdin.write(frame(channel, kind, bytes));
+  }
+  rpc(method, params = {}, view) {
+    this.start();
+    const id = ++this.seq,
+      body = Buffer.from(
+        JSON.stringify({ jsonrpc: '2.0', method, params, id }),
+      );
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => this.close('Herdr timed out. Reconnect to check session state.'),
+        15000,
+      );
+      this.pending.set(id, { body, timer, resolve, reject, view });
+      if (this.ready) this.write(0, DATA, body);
+    });
+  }
+  async request(action, p = {}) {
+    if (action === 'stageScreenshot') {
+      const { bytes } = p;
+      if (!(bytes instanceof Uint8Array) || bytes.length > 32 * 1024 * 1024)
+        throw Error('Invalid screenshot size');
+      const signature = Buffer.from(bytes.subarray(0, 8)).toString('hex');
+      const ext = signature === '89504e470d0a1a0a' ? 'png' : signature.startsWith('ffd8ff') ? 'jpg' : null;
+      if (!ext) throw Error('Drop a PNG or JPEG screenshot');
+      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'kanivet-drop-'));
+      const file = path.join(dir, 'screenshot.' + ext);
+      await fs.promises.writeFile(file, bytes, { flag: 'wx', mode: 0o600 });
+      return file;
+    }
+    if (action === 'list') {
+      const r = await this.rpc('terminal.list');
+      return {
+        terminals: r.terminals.map(summary),
+        machines: r.machines.map(({ name, state }) => ({ name, state })),
+        programs: launchers.map(([id, v]) => ({ id, name: v.name })),
+      };
+    }
+    if (action === 'installed') {
+      const commands = launchers.map(([, v]) => v.run[0]);
+      const r = await this.rpc('machine.exec', {
+        on: p.machine || null,
+        timeout: 5,
+        argv: [
+          'sh',
+          '-c',
+          'for cmd do if command -v "$cmd" >/dev/null; then echo "$cmd"; fi; done',
+          'kanivet',
+          ...commands,
+        ],
+      });
+      if (r.timed_out || r.code !== 0)
+        throw Error('Could not check installed agents');
+      const available = new Set(
+        Buffer.from(r.stdout, 'base64').toString().trim().split(/\r?\n/),
+      );
+      return launchers
+        .filter(([, v]) => available.has(v.run[0]))
+        .map(([key]) => key);
+    }
+    if (action === 'templates') {
+      const r = await this.rpc('templates.list');
+      return r.templates
+        .filter((t) => !t.error)
+        .map(({ name, description }) => ({ name, description }));
+    }
+    if (action === 'run') {
+      const run = launchers.find(([k]) => k === p.program);
+      const template =
+        p.template === true &&
+        !p.machine &&
+        (await this.request('templates')).some((t) => t.name === p.program);
+      if (!template && !run && p.program !== 'shell')
+        throw Error('Unknown program');
+      if (
+        !p.space ||
+        typeof p.space !== 'string' ||
+        typeof p.name !== 'string' ||
+        typeof p.cwd !== 'string' ||
+        typeof p.machine !== 'string'
+      )
+        throw Error('Invalid space');
+      return summary(
+        await this.rpc('terminal.run', {
+          argv: template ? [p.program] : run ? run[1].run : [],
+          cwd: p.cwd || null,
+          on: p.machine || null,
+          keep: p.keep !== false,
+          no_parent: true,
+          wait: false,
+          labels: {
+            'kanivet.space': p.space,
+            'kanivet.spaceName': p.name,
+            'kanivet.program': p.program,
+            'herdr.seen': '0',
+            where: p.name + ' / ' + p.program,
+          },
+        }),
+      );
+    }
+    if (action === 'repo') {
+      const opts = { cwd: p.cwd || null, on: p.machine || null, timeout: 8 };
+      if (!['files', 'changes', 'show', 'trees', 'addTree'].includes(p.view))
+        throw Error('Invalid repository view');
+      if (
+        p.view === 'show' &&
+        (typeof p.file !== 'string' ||
+          !p.file ||
+          p.file.includes('\0') ||
+          p.file.split(/[\\/]/).includes('..'))
+      )
+        throw Error('Invalid path');
+      const git = async (args) => {
+        const r = await this.rpc('machine.exec', {
+          ...opts,
+          argv: [
+            'git',
+            '--no-pager',
+            '--no-optional-locks',
+            '-c',
+            'core.fsmonitor=false',
+            ...args,
+          ],
+        });
+        const decode = (s) => Buffer.from(s, 'base64').toString('utf8');
+        if (r.timed_out || r.code !== 0)
+          throw Error(
+            decode(r.stderr).slice(0, 512) || 'Could not read repository',
+          );
+        const out = decode(r.stdout);
+        if (p.view === 'trees')
+          return out
+            .split('\0')
+            .filter((l) => l.startsWith('worktree '))
+            .map((l) => l.slice(9));
+        if (p.view === 'files')
+          return out.split('\0').slice(0, -1).slice(0, 20000);
+        return out.includes('\0')
+          ? 'Binary file'
+          : out.slice(0, 300000) +
+              (r.truncated || out.length > 300000
+                ? '\n… Preview truncated'
+                : '');
+      };
+      if (p.view === 'trees')
+        return git(['worktree', 'list', '--porcelain', '-z']);
+      if (p.view === 'addTree') {
+        if (
+          typeof p.branch !== 'string' ||
+          !/^[a-zA-Z0-9_][a-zA-Z0-9._/-]{0,150}$/.test(p.branch) ||
+          p.branch.includes('..') ||
+          typeof p.path !== 'string' ||
+          !/^(?:\/|[A-Za-z]:[\\/])/.test(p.path) ||
+          /[\x00-\x1f]/.test(p.path)
+        )
+          throw Error('Enter a branch and absolute folder path');
+        await git(['worktree', 'add', '-b', p.branch, '--', p.path, 'HEAD']);
+        return p.path;
+      }
+      if (p.view === 'files') return git(['ls-files', '-z']);
+      if (p.view === 'show')
+        return git([
+          'show',
+          '--no-ext-diff',
+          '--no-textconv',
+          'HEAD:./' + p.file,
+        ]);
+      const status = await git([
+        'status',
+        '--short',
+        '--branch',
+        '--ignore-submodules=all',
+      ]);
+      return (
+        status +
+        '\n' +
+        (await git([
+          'diff',
+          '--no-ext-diff',
+          '--no-textconv',
+          '--ignore-submodules=all',
+          'HEAD',
+          '--',
+          '.',
+        ]))
+      );
+    }
+
+    const terminal = address(p.terminal);
+    if (action === 'peek') {
+      const r = await this.rpc('terminal.read', { terminal, lines: 0 });
+      return r.text.slice(-24000);
+    }
+    if (action === 'attach') {
+      if (
+        !size(p.cols) ||
+        !size(p.rows) ||
+        typeof p.id !== 'string' ||
+        !/^[-a-z0-9]{1,60}$/.test(p.id) ||
+        this.views.has(p.id) ||
+        this.views.size >= 8
+      )
+        throw Error('Invalid viewer');
+      this.views.set(p.id, 0);
+      try {
+        await this.rpc(
+          'terminal.attach',
+          { terminal, cols: p.cols, rows: p.rows, history: 3000, display: {} },
+          p.id,
+        );
+      } catch (e) {
+        this.views.delete(p.id);
+        throw e;
+      }
+      return;
+    }
+    if (action === 'label') {
+      if (
+        !['herdr.pinned', 'herdr.seen', 'kanivet.title'].includes(p.key) ||
+        typeof p.value !== 'string' ||
+        p.value.length > 200
+      )
+        throw Error('Invalid label');
+      await this.rpc('terminal.label', {
+        terminal,
+        labels: { [p.key]: p.value },
+      });
+      return;
+    }
+    if (action === 'keep') {
+      await this.rpc('terminal.keep', { terminal, keep: !!p.keep });
+      return;
+    }
+    if (action === 'kill') {
+      await this.rpc('terminal.kill', { terminal });
+      return;
+    }
+    throw Error('Unsupported Herdr operation');
+  }
+  input(id, action, v) {
+    const ch = this.views.get(id);
+    if (action === 'detach') {
+      this.views.delete(id);
+      if (ch) {
+        this.channels.delete(ch);
+        this.write(ch, CLOSE, Buffer.alloc(0));
+      }
+      return;
+    }
+    if (!ch) return;
+    if (action === 'input' && typeof v === 'string' && v.length <= 1024 * 1024)
+      this.write(ch, DATA, Buffer.from(v));
+    // Legacy xterm mouse reports carry raw bytes, including values above 127.
+    if (action === 'binary' && typeof v === 'string' && v.length <= 1024 * 1024)
+      this.write(ch, DATA, Buffer.from(v, 'latin1'));
+    if (action === 'credit' && Number.isInteger(v) && v > 0 && v <= MAX) {
+      const b = Buffer.alloc(4);
+      b.writeUInt32LE(v);
+      this.write(ch, CREDIT, b);
+    }
+    if (action === 'focus') this.write(ch, FOCUS, Buffer.from([v ? 1 : 0]));
+    if (action === 'resize' && size(v?.cols) && size(v?.rows)) {
+      const b = Buffer.alloc(4);
+      b.writeUInt16LE(v.cols);
+      b.writeUInt16LE(v.rows, 2);
+      this.write(ch, RESIZE, b);
+    }
+  }
+}
+function registerHerdr(ipcMain, getWindow, url) {
+  let core, owner;
+  function allowed(e) {
+    const win = getWindow();
+    if (
+      !win ||
+      win.isDestroyed() ||
+      e.sender !== win.webContents ||
+      !e.senderFrame ||
+      e.senderFrame !== e.sender.mainFrame
+    )
+      return false;
+    const actual = new URL(e.senderFrame.url),
+      expected = new URL(url());
+    return (
+      actual.protocol === expected.protocol &&
+      actual.host === expected.host &&
+      actual.pathname === expected.pathname
+    );
+  }
+  ipcMain.handle('herdr:request', (e, action, p) => {
+    if (!allowed(e)) throw Error('Untrusted Herdr request');
+    if (owner !== e.sender) {
+      owner = e.sender;
+      const wc = owner;
+      core = new Core((...args) => {
+        if (!wc.isDestroyed()) wc.send('herdr:stream', ...args);
+      });
+      const connection = core;
+      wc.on('did-start-loading', () => connection.close());
+      wc.once('destroyed', () => connection.close());
+    }
+    return core.request(action, p);
+  });
+  ipcMain.on('herdr:input', (e, ...args) => {
+    if (allowed(e) && owner === e.sender) core?.input(...args);
+  });
+}
+module.exports = { executable, Core, frame, summary, registerHerdr };

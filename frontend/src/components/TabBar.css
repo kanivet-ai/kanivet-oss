@@ -406,3 +406,21 @@
   background: var(--sep);
   margin: 0 6px;
 }
+
+.tab-spaces {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  margin-right: 6px;
+  padding: 4px 7px;
+  border: none;
+  border-radius: 7px;
+  color: var(--text2);
+  background: transparent;
+  cursor: pointer;
+  font: 500 var(--font-sm) var(--font-sans);
+}
+.tab-spaces:hover { background: var(--hover); }
+.tab-spaces[aria-pressed=true] { background: var(--blue-soft); color: var(--blue); }
+.tab-spaces svg { width: 13px; height: 13px; }

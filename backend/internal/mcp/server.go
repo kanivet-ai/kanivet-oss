@@ -60,10 +60,11 @@ type Deps struct {
 
 // Service is the MCP subsystem.
 type Service struct {
-	deps  Deps
-	store *Store
-	reg   *mcpreg.Registry
-	port  atomic.Int64
+	suggestions suggestionQueue
+	deps        Deps
+	store       *Store
+	reg         *mcpreg.Registry
+	port        atomic.Int64
 
 	ro, full http.Handler
 }
@@ -73,6 +74,7 @@ var registerOnce sync.Once
 const instructions = `Kanivet is a Kubernetes desktop app; these tools read the user's clusters through Kanivet's caches.
 Start with list_clusters if unsure which cluster to use; every tool takes an optional "cluster" (defaults to the one open in Kanivet).
 Prefer diagnose for "why is X broken" (one call: health, owners, related, events, logs). Use get_incidents for a cluster-wide view of what is failing, search to find resources by name/label, list_resources for filtered inventories, get_resource for full (minified, secret-redacted) YAML.
+When someone asks to see a resource or would benefit from seeing the exact failing pod or logs, call open_resource once and invite them to click the suggestion. For a pod chart suggestion use configure_metrics. For missing Mimir data, read get_mimir_settings and investigate the tenant. Offer suggest_mimir_tenant or use set_mimir_tenant when available and explicitly approved. No pod or chart check is required for tenant changes. Never say navigation or configuration happened until the user confirms.
 Responses are compact JSON. Secret values are always redacted. Write tools exist only on /mcp, are marked destructive, and must be confirmed with the user first.`
 
 // New builds the service, registers the core tools on mcpreg.Default and
@@ -83,7 +85,11 @@ func New(stateDir string, deps Deps) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{deps: deps, store: store, reg: mcpreg.Default}
-	registerOnce.Do(func() { registerCoreTools(s.reg, &s.deps) })
+	registerOnce.Do(func() {
+		registerCoreTools(s.reg, &s.deps)
+		registerSuggestions(s.reg)
+		registerTenantTools(s.reg)
+	})
 	s.syncExecTool()
 	s.reg.SetObserver(store.Observe)
 	s.reg.SetClusterResolver(s.resolveCluster)
@@ -172,7 +178,7 @@ func (s *Service) guard(next http.Handler, full bool) http.Handler {
 				r = r.WithContext(context.WithValue(r.Context(), chatScopeKey{}, scope))
 			}
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), desktopKey{}, s)))
 	})
 }
 
@@ -361,6 +367,7 @@ func orDefault(s, d string) string {
 func (s *Service) RegisterAPI(v1 *gin.RouterGroup) {
 	g := v1.Group("/mcp")
 	s.registerInstallAPI(g)
+	s.registerSuggestions(g)
 	g.GET("/status", func(c *gin.Context) { c.JSON(http.StatusOK, s.GetStatus()) })
 	g.GET("/calls", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"calls": s.store.Calls(200)})

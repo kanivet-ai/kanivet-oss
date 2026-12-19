@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"time"
 
@@ -146,4 +148,26 @@ func editCodex(path string, srv *codexServer, now time.Time) error {
 	}
 	_, err = writeFileSafely(path, []byte(out), now)
 	return err
+}
+
+// CodexPort only trusts a loopback entry bound to this installation.
+func CodexPort(e Env, token string) int {
+	entry, err := readCodexEntry(codexPath(e))
+	if err != nil || token == "" {
+		return 0
+	}
+	headers, _ := entry["http_headers"].(map[string]any)
+	if headers["Authorization"] != bearer(token) {
+		return 0
+	}
+	raw, _ := entry["url"].(string)
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.User != nil || (u.Path != "/mcp" && u.Path != "/mcp-readonly") {
+		return 0
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil || port < 1024 || port > 65535 {
+		return 0
+	}
+	return port
 }

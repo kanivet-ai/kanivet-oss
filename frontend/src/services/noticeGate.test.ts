@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { createIslandGate } from './islandNotifications';
+import { createNoticeGate } from './appNotifications';
 
 const gateAt = (focused = false) => {
   let t = 0;
-  const gate = createIslandGate({ now: () => t, hasFocus: () => focused });
+  const gate = createNoticeGate({ now: () => t, hasFocus: () => focused });
   return { gate, tick: (ms: number) => { t += ms; } };
 };
 
-describe('island notification gate', () => {
+describe('app notification gate', () => {
   it('allows a first notification and blocks repeats within the key cooldown', () => {
     const { gate, tick } = gateAt();
     expect(gate.allows('rollout:web', { cooldownMs: 60000 })).toBe(true);
