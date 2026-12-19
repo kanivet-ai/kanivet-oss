@@ -1,152 +1,66 @@
 <p align="center">
-  <img src="docs/assets/kanivet-logo.svg" alt="Kanivet logo" width="144" height="144">
+  <img src="docs/assets/kanivet-logo.svg" alt="" width="88" height="88">
 </p>
 
-# Kanivet — Open-source Kubernetes Workbench
+<h1 align="center">Kanivet</h1>
 
-Kanivet is an open-source Kubernetes desktop application for macOS, Windows, and Linux. Browse Kubernetes resources, troubleshoot pods, stream container logs, trace Crossplane resources, and manage Helm releases and Argo CD applications from a graphical interface using your existing kubeconfig credentials.
+<p align="center">
+  A Kubernetes desktop app for macOS, Windows, and Linux
+</p>
 
-Built for developers, platform engineers, and SREs, Kanivet brings Kubernetes cluster navigation and troubleshooting into one local workspace. Switch between clusters and namespaces, inspect live resource updates, and investigate workload issues without deploying an additional service into your cluster for basic resource browsing.
+<p align="center">
+  <a href="https://github.com/kanivet-ai/kanivet-oss/releases/latest">Download</a> ·
+  <a href="docs/QUICKSTART.md">Quickstart</a> ·
+  <a href="SETUP.md">Build from source</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
-[Download Kanivet](https://github.com/kanivet-ai/kanivet-oss/releases/latest) · [Getting started](docs/QUICKSTART.md) · [Development setup](SETUP.md) · [Report a bug](https://github.com/kanivet-ai/kanivet-oss/issues)
+Inspect a failing workload, compare it across clusters, and follow its logs alongside a terminal or coding agent. Kanivet uses your kubeconfig and existing permissions to connect directly to the Kubernetes API. No in-cluster service is required for browsing.
 
-## Kubernetes management and troubleshooting features
+## Get started
 
-- **Browse Kubernetes resources:** navigate pods, deployments, services, configuration, storage, RBAC, and custom resources with live updates.
-- **Work across clusters and namespaces:** find and open clusters from local kubeconfigs, then switch contexts within the desktop app.
-- **Troubleshoot pods and workloads:** inspect resource status, container logs, Kubernetes events, and incident timelines.
-- **Search cluster resources:** find resources across your cluster data to move from an issue to the relevant object.
-- **Edit Kubernetes YAML:** inspect, create, and update resource definitions in the built-in editor.
-- **Use terminals and port forwarding:** open pod shells and forward pod or service ports to your local machine.
-- **Check CIS Kubernetes Benchmark compliance:** Audit's CIS view detects the provider (EKS, GKE, AKS, OpenShift, k3s, RKE2, kind, kubeadm, ...), runs the matching profile read-only, and merges Trivy Operator, Kubescape and kube-bench results.
+1. [Download Kanivet](https://github.com/kanivet-ai/kanivet-oss/releases/latest) for your platform. Choose the DMG for macOS, the EXE installer for Windows, or the AppImage for Linux.
+2. Open **Quick Find** and select a kubeconfig context. **Cloud Discovery** also finds EKS, AKS, and GKE clusters using your [cloud credentials](docs/CLOUD_AUTH.md).
+3. Select a namespace and open a workload to inspect its pods, events, and logs.
 
-### Crossplane, GitOps, and cloud integrations
+The features below reflect `main`. Check the [release notes](https://github.com/kanivet-ai/kanivet-oss/releases) for your version.
 
-- **Trace Crossplane resources:** follow relationships between claims, composite resources, and composed resources in a visual tree. Inspect Ready and Synced conditions to investigate infrastructure provisioning issues.
-- **Manage Helm releases:** inspect release details and values, and upgrade releases from the app.
-- **Work with Argo CD:** inspect application topology and diffs, trigger syncs, and roll back to earlier revisions when Argo CD is installed.
-- **Discover cloud Kubernetes clusters:** find Amazon EKS, Azure AKS, and Google GKE clusters through cloud discovery and provider authentication.
-- **Connect to virtual clusters:** discover and connect to vCluster instances from their host cluster.
-- **Inspect Kubernetes metrics and costs:** view CPU and memory usage alongside resource requests and limits, and explore estimated costs, resource efficiency, and idle costs in the FinOps dashboard.
+## Cluster operations
 
-Available actions depend on your Kubernetes permissions and the components installed in each cluster. Metrics and cost views use optional integrations; they are not required for basic resource browsing. See [project scope and ecosystem fit](docs/PROJECT.md) for more detail.
+| Task | What you can do |
+| --- | --- |
+| Inspect resources | Search built-in and custom resources, watch live updates, edit YAML, and compare objects across clusters or against a Helm release. |
+| Diagnose failures | Correlate incidents with recent changes, trace network paths, read logs from a previous container, open a shell, or forward a port. |
+| Manage deployments | Upgrade Helm releases, inspect Argo CD and Flux reconciliation, and trace Crossplane claims to their composed resources. |
+| Review cluster health | Check effective RBAC permissions, certificate expiry, deprecated APIs, upgrade readiness, and CIS Benchmark findings. |
+| Plan capacity | Compare usage with requests and limits, review rightsizing recommendations, and identify idle costs. |
 
-## Download and install Kanivet
+Kanivet can also open vCluster instances from their host cluster and inspect CloudNativePG databases. Metrics views use Metrics Server, Prometheus, or Mimir when available.
 
-Get the installer for your operating system from [GitHub Releases](https://github.com/kanivet-ai/kanivet-oss/releases/latest):
+## Spaces and coding agents
 
-- **macOS:** choose the DMG for Apple Silicon (ARM64) or Intel (x64), then drag Kanivet into Applications.
-- **Windows:** download and run the EXE installer.
-- **Linux:** download the AppImage for your architecture, make it executable, and launch it.
+Use [Spaces](docs/SPACES.md) to group terminals and coding agents by project, split panes, and review Git changes. Desktop builds bundle Herdr Core and can reuse an existing installation. Sessions keep running when you close Kanivet. To keep a job running while your computer is off, start it on a remote host.
 
-### Connect your first Kubernetes cluster
+![Kanivet Spaces showing a sample checkout investigation, agent sessions, and terminal tabs](docs/assets/spaces.png)
 
-1. Make sure you have a working kubeconfig, such as `~/.kube/config`, and network access to your cluster.
-2. Launch Kanivet, open the cluster selector, and use **Quick Find** to select a cluster.
-3. Choose a namespace and open a pod or workload to inspect its status, logs, and events.
+### Investigate a pod restart
 
-If your kubeconfig uses a cloud authentication plugin, install the required CLI and make sure your login is current; Kanivet shares sign-ins with the AWS CLI, gcloud and az, see [cloud sign-in](docs/CLOUD_AUTH.md). For kubeconfig refresh, cloud discovery, and connection troubleshooting, follow the [Kubernetes desktop quickstart](docs/QUICKSTART.md).
+1. In **AI & MCP**, connect Codex or Claude Code to the [built-in MCP server](backend/internal/mcp/README.md) with **Read-only** access.
+2. Start the agent in **Spaces**. Open the pod, select **Ask in Spaces**, and review the draft before sending it.
+3. Ask the agent to show the logs from before the restart. Choose **Open previous logs** to inspect them, then **Back to Spaces** to resume the conversation.
 
-## Frequently asked questions
+Built-in chat uses read-only cluster tools. External MCP clients can use a separate endpoint for writes when enabled. Terminal commands run with the session user's permissions.
 
-### What is Kanivet used for?
+## Development and community
 
-Kanivet is a Kubernetes GUI for everyday cluster navigation, resource management, and troubleshooting. Use it to investigate pod failures, read container logs, inspect events, edit YAML, trace Crossplane infrastructure, and work with Helm releases or Argo CD applications.
+Follow the [development setup](SETUP.md) to install dependencies and run the Go backend and Electron app. Run `make test` and `make build` before submitting changes.
 
-### Does Kanivet require an in-cluster installation?
-
-Basic resource browsing connects to Kubernetes APIs from your desktop using your existing kubeconfig and cluster permissions. It does not require deploying a Kanivet service into the cluster. Read the [architecture](ARCHITECTURE.md) and [security model](docs/SECURITY_MODEL.md) for connection and trust boundaries.
-
-### Is Kanivet free and open source?
-
-Yes. Kanivet's original application code is licensed under Apache-2.0, and its documentation is licensed under CC-BY-4.0. You can download the desktop app or build it from source. See [licensing](LICENSING.md) and [privacy and data handling](docs/PRIVACY.md) for details.
-
-## Documentation and community
-
-- [Spaces, agents and persistent terminals](docs/SPACES.md)
-- [Development setup](SETUP.md) and [architecture](ARCHITECTURE.md)
-- [Contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), and [governance](GOVERNANCE.md)
-- [Adopters](ADOPTERS.md) and [ecosystem fit](docs/PROJECT.md)
-- [Security reporting](SECURITY.md), [security model](docs/SECURITY_MODEL.md), and [privacy](docs/PRIVACY.md)
-- [Release process](docs/RELEASING.md) and [licensing](LICENSING.md)
-
-Kanivet adopts the [CNCF Community Code of Conduct](https://github.com/cncf/foundation/blob/main/code-of-conduct.md) with the project reporting process in [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Public questions and proposals belong in [GitHub issues](https://github.com/kanivet-ai/kanivet-oss/issues).
-
-## Build from source
-
-See [SETUP.md](SETUP.md) for prerequisites, dependency installation, and packaging details.
-
-Fastest path: run `devbox shell` to get pinned Go, Node.js, golangci-lint, and gh versions (see [devbox.json](devbox.json)), then use the commands below.
-
-Common commands:
-
-- `make dev` runs Electron and the frontend development server; start the backend separately
-- `make dev-backend` runs backend hot reload when Air is installed
-- `make build` builds frontend and backend
-- `make test` runs the project test suite
-
-After installing dependencies, start the backend in one terminal:
-
-```bash
-cd backend
-go run ./cmd/main.go
-```
-
-Start Electron and the frontend in another terminal:
-
-```bash
-cd frontend
-npm run dev
-```
-
-## Release notes
-
-Kanivet follows Semantic Versioning (`MAJOR.MINOR.PATCH`):
-
-- **MAJOR** for breaking changes.
-- **MINOR** for backward-compatible new features.
-- **PATCH** for backward-compatible bug fixes.
-
-Merges to `main` build GitHub release candidates linked from the pending release-please PR. Merging that PR publishes the stable release after all builds succeed. Both channels cover macOS, Windows, and Linux on x64 and ARM64.
-
-CI builds use `electron-updater` with GitHub Releases.
-
-## Contributing
-
-Contributions are welcome, including bug reports, feature ideas, documentation improvements, and code changes.
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md), including the required [DCO sign-off](CONTRIBUTING.md#commit-sign-off-and-licensing), before submitting changes.
-
-- Search [existing issues](https://github.com/kanivet-ai/kanivet-oss/issues) before opening a new one. For bugs, include steps to reproduce, expected and actual behavior, and your operating system and Kanivet version.
-- For substantial changes, open an issue first to discuss the approach.
-- Fork the repository, create a branch for your change, and follow the [build from source](#build-from-source) instructions to run the app locally.
-- Keep changes focused, follow the existing code style, and add or update tests when changing behavior. Run `make test` and `make build` before submitting code changes.
-- Open a pull request describing the problem, your solution, and how you tested it. Link any related issues and include screenshots for UI changes.
-
-### Pull request conventions
-
-Use a Conventional Commits-style PR title: `type(scope): short description`. The scope is optional; use it to identify the affected area, such as `frontend` or `backend`.
-
-- `feat`: a new feature, corresponding to a MINOR release.
-- `fix`: a bug fix, corresponding to a PATCH release.
-- `perf`: a performance improvement.
-- `docs`, `refactor`, `test`, `build`, `ci`, or `chore`: documentation, code restructuring, tests, build changes, CI changes, or maintenance.
-- Add `!` before the colon for breaking changes, such as `feat(backend)!: change connection configuration`. Explain the breaking change and migration steps in the PR description; breaking changes correspond to a MAJOR release.
-
-Examples: `feat(frontend): add namespace filtering`, `fix(backend): handle expired credentials`, and `docs: clarify local setup`.
-
-Keep each PR focused on one change. Include a summary, related issues, validation results, and screenshots when relevant. Submit changes through a PR rather than pushing directly to `main` or `master`.
+- [Architecture](ARCHITECTURE.md) · [Security model](docs/SECURITY_MODEL.md) · [Privacy](docs/PRIVACY.md)
+- [Contributing and DCO sign-off](CONTRIBUTING.md) · [Issues](https://github.com/kanivet-ai/kanivet-oss/issues) · [Report a vulnerability](SECURITY.md)
+- [Release process](docs/RELEASING.md) · [Maintainers](MAINTAINERS.md) · [Governance](GOVERNANCE.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Adopters](ADOPTERS.md)
 
 ## License
 
-Original project code is licensed under [Apache-2.0](LICENSE) and documentation prose under [CC-BY-4.0](LICENSES/CC-BY-4.0.txt). Third-party material retains its own licenses and notices as described in [LICENSING.md](LICENSING.md).
+Kanivet's original code is licensed under [Apache-2.0](LICENSE) and documentation under [CC BY 4.0](LICENSES/CC-BY-4.0.txt). See [Licensing](LICENSING.md) and [NOTICE](NOTICE) for third-party material.
 
-The CIS Benchmarks are © Center for Internet Security. Kanivet refers to their controls by number only; control titles, descriptions and remediation notes in the app are Kanivet's own summaries, not CIS text, and its results are not a certified CIS assessment.
-
-## Contributors
-
-- [Fábio Araújo (@fabioaraujopt)](https://github.com/fabioaraujopt)
-- [João Soares (@jasoares)](https://github.com/jasoares)
-- [Jorge Soares (@jorgensoares)](https://github.com/jorgensoares)
-- [Miguel de Oliveira Guerreiro (@mdguerreiro)](https://github.com/mdguerreiro)
-- [Nuno Morais (@nm-morais)](https://github.com/nm-morais)
+CIS Benchmarks are © Center for Internet Security. Kanivet references controls by number and provides its own summaries. Results are not a certified CIS assessment.
