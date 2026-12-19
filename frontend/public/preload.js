@@ -1,7 +1,8 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   herdr: {
+    filePath: (file) => webUtils?.getPathForFile(file) || file.path || '',
     request: (action, params) => ipcRenderer.invoke('herdr:request', action, params),
     input: (id, action, value) => ipcRenderer.send('herdr:input', id, action, value),
     listen: (callback, viewer) => {

@@ -13,7 +13,10 @@ export default function SpaceSettings() {
       <div className="ap-card">
         {(
           [
-            ['chime', 'Chime when an agent finishes or needs input'],
+            [
+              'chime',
+              'Chime for background completions and requests for input',
+            ],
             ['alerts', 'Show background agent notifications'],
             ['groupBySpace', 'Group agents by space instead of status'],
             ['keep', 'Recover new sessions after restart'],

@@ -317,6 +317,10 @@ const TabBar = ({ onOpenSettings, spacesOpen, browsingCluster, onClusterTabClick
               title={vcTooltip || tab.id}
               onClick={() => {
                 clearTooltip();
+                if (isActive && browsingCluster && toggleSpaces) {
+                  toggleSpaces();
+                  return;
+                }
                 setCurrentTab(tab.id);
                 onClusterTabClick?.();
               }}

@@ -1,0 +1,345 @@
+.ks-side.kr {
+  container: review / inline-size;
+  flex: none;
+  flex-direction: column;
+  width: min(46%, 580px);
+  max-width: 100%;
+  min-width: min(360px, 100%);
+  color: var(--text);
+  font-size: 12px;
+}
+.ks-side.kr-wide {
+  position: absolute;
+  inset: 37px 0 28px;
+  width: 100%;
+  z-index: 7;
+  border-left: 0;
+}
+@container (max-width:670px) {
+  .ks-side.kr {
+    width: 100%;
+  }
+}
+.kr .kr-resize {
+  left: 0;
+  z-index: 8;
+}
+.kr .ks-line {
+  gap: 4px;
+}
+.kr .ks-line button {
+  padding: 5px;
+  color: var(--text2);
+}
+.kr .ks-line button:hover {
+  color: var(--text);
+}
+.kr-head,
+.kr-tools,
+.kr-nav,
+.kr-caption,
+.kr-summary {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--hair);
+  min-height: 36px;
+}
+.kr-head {
+  padding: 7px 10px 6px 15px;
+  border-bottom: none;
+}
+.kr-head > svg {
+  color: var(--blue);
+  margin-right: 3px;
+}
+.kr-head > span,
+.kr-caption > span,
+.kr-group,
+.kr-summary > span {
+  font-weight: 600;
+}
+.kr .kr-modes {
+  display: flex;
+  margin: 0 12px 8px;
+  flex: none;
+}
+.kr .kr-modes button {
+  flex: 1;
+  justify-content: center;
+  padding: 5px;
+  font-size: 12px;
+}
+.kr .ap-segmented button[aria-pressed='true'] {
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 1px 3px #0002;
+}
+.kr .ap-segmented {
+  background: var(--hover);
+  padding: 3px;
+  display: flex;
+  border-radius: 8px;
+}
+.kr .ap-segmented button:not([aria-pressed='true']) {
+  color: var(--text2);
+}
+.kr-body,
+.kr-diff,
+.kr-preview,
+.kr-list,
+.kr-code,
+.kr-review,
+.kr-empty {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+}
+.kr-body {
+  border-top: 1px solid var(--hair);
+}
+.kr-caption {
+  padding: 3px 12px;
+}
+.kr-caption button {
+  font-size: 11.5px;
+}
+.kr-summary {
+  padding: 7px 14px;
+  min-height: 34px;
+}
+.kr-summary small,
+.kr-nav small {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+.kr-summary progress {
+  width: 52px;
+  height: 5px;
+  accent-color: var(--green);
+  margin: 0 4px;
+}
+.kr .ks-search {
+  width: auto;
+  padding: 5px 8px;
+  margin: 9px 10px 5px;
+  color: var(--text2);
+  flex: none;
+}
+.kr-scroll,
+.kr-revisions {
+  overflow: auto;
+  padding: 0 6px 8px;
+  scrollbar-width: thin;
+}
+.kr-group {
+  padding: 8px 8px 3px;
+  color: var(--text2);
+  font-size: 11.5px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.kr-group small {
+  font-size: 11px;
+  color: var(--text3);
+  font-weight: 400;
+}
+.kr .kr-file {
+  width: 100%;
+  height: 29px;
+  text-align: left;
+  gap: 6px;
+}
+.kr-file > svg,
+.kr-revisions svg {
+  color: var(--text2);
+  width: 14px;
+}
+.kr-file > span,
+.kr-revisions b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kr-file small {
+  font-size: 11px;
+  flex: 1 2 0;
+  min-width: 28px;
+}
+.kr-file b {
+  font: 600 11px var(--font-mono);
+  color: var(--orange);
+}
+.kr .kr-file[aria-current='true'] {
+  background: var(--blue-soft);
+  color: var(--text);
+}
+.kr-file b:is([data-status='A'], [data-status='?']),
+.kr .kr-plus {
+  color: var(--green);
+}
+.kr-file b:is([data-status='D'], [data-status='U']),
+.kr .kr-minus {
+  color: var(--red);
+}
+.kr-list {
+  flex: 0 1 min(34%, 305px);
+  border-bottom: 1px solid var(--hair);
+}
+.kr-preview {
+  background: var(--content);
+}
+.kr-nav label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  cursor: pointer;
+  padding: 3px;
+}
+.kr-nav input[type='checkbox'] {
+  width: 13px;
+  height: 13px;
+  accent-color: var(--blue);
+  margin: 0;
+}
+.kr-tools {
+  background: var(--card);
+  font: 11.5px var(--font-mono);
+  user-select: text;
+}
+.kr-tools > span {
+  unicode-bidi: isolate;
+}
+.kr-tools small {
+  font: inherit;
+}
+.kr .kr-tools button {
+  padding: 4px;
+}
+.kr-code {
+  position: relative;
+  overflow: hidden;
+}
+.kr-code > section {
+  position: absolute !important;
+  inset: 0;
+}
+.kr-code .monaco-editor {
+  user-select: text;
+}
+.kr-revisions {
+  padding: 2px 6px;
+}
+.kr-revisions .ks-search {
+  margin: 8px 4px;
+}
+.kr-revisions button {
+  width: 100%;
+  text-align: left;
+  padding: 9px;
+  gap: 10px;
+}
+.kr-revisions button > div {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 3px;
+}
+.kr-revisions b {
+  font-weight: 550;
+}
+.kr-revisions small {
+  font-size: 11.5px;
+}
+.kr-empty {
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text2);
+  text-align: center;
+  padding: 20px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.kr-empty strong {
+  color: var(--text);
+  font-size: 14px;
+}
+.kr-empty code {
+  font: 600 20px var(--font-mono);
+  letter-spacing: 1px;
+}
+.kr-empty [role='alert'] {
+  color: var(--red);
+}
+.kr-empty button {
+  background: var(--hover);
+  padding: 7px 13px;
+}
+.kr-empty button.ks-primary:hover {
+  background: var(--blue);
+  color: white;
+  filter: brightness(1.1);
+}
+@container review (min-width: 800px) {
+  .kr .kr-modes {
+    align-self: flex-start;
+    min-width: 350px;
+  }
+  .kr-review {
+    flex-direction: row;
+  }
+  .kr-list {
+    flex: 0 0 clamp(230px, 25%, 340px);
+    border-right: 1px solid var(--hair);
+    border-bottom: 0;
+  }
+  .kr-preview {
+    position: relative;
+  }
+  .kr-tools {
+    height: 40px;
+    padding-right: 224px;
+  }
+  .kr-preview .kr-nav {
+    position: absolute;
+    right: 4px;
+    top: 2px;
+    z-index: 1;
+    border: 0;
+    padding: 0 6px;
+  }
+}
+
+.kr-scroll > div {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 30px;
+}
+.kr-file[draggable='true'] {
+  cursor: grab;
+}
+.kr-file[draggable='true']:active {
+  cursor: grabbing;
+}
+.kr .kr-head {
+  min-height: 40px;
+}
+
+@container review (min-width:800px) {
+  .kr .kr-modes {
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    margin: 0;
+  }
+  .kr .kr-head {
+    min-height: 44px;
+  }
+  .kr-head > span {
+    max-width: calc(50% - 208px);
+    margin-right: auto;
+  }
+}

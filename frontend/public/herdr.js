@@ -97,6 +97,7 @@ function summary(t) {
   const where = l.where?.split(' / ')[0];
   return {
     id: t.address,
+    inSpace: !!(l['herdr.space'] || l['kanivet.space']),
     space: l['herdr.space'] || l['kanivet.space'] || machine || 'local',
     spaceName: l['kanivet.spaceName'] || where || machine || 'Local',
     machine,
@@ -104,7 +105,7 @@ function summary(t) {
     program: agent,
     cwd: t.foreground?.cwd || t.cwd,
     status:
-      t.status?.state || (typeof t.status === 'string' ? t.status : t.state),
+      t.status?.state || (typeof t.status === 'string' ? t.status : ''),
     turn: t.turn || 0,
     seen: Number(l['herdr.seen'] || 0),
     pinned: !!l['herdr.pinned'],
@@ -346,6 +347,35 @@ class Core {
       if (this.ready) this.write(0, DATA, body);
     });
   }
+  // Core samples the foreground periodically. Verify the live process group
+  // and children at close time too, including stopped and background jobs.
+  async idleShell(t) {
+    const { pid, argv, foreground } = t;
+    const shell = path.posix.basename(argv?.[0] || '').replace(/^-/, '');
+    if (!Number.isSafeInteger(pid) || pid <= 0 || !catalog.shells.includes(shell) ||
+        argv.slice(1).some(arg => !/^(-[li]+|--login|--interactive)$/.test(arg)) ||
+        t.status || t.full_screen || summary(t).program !== 'shell' ||
+        (foreground && (foreground.pid !== pid || foreground.name !== shell)))
+      return false;
+    try {
+      const r = await this.rpc('machine.exec', {
+        on: summary(t).machine || null, timeout: 2,
+        argv: ['ps', '-A', '-o', 'pid=,ppid=,pgid=,tpgid=,stat=,comm='],
+      });
+      if (r.code !== 0 || r.timed_out || r.truncated) return false;
+      let idle = false;
+      for (const line of Buffer.from(r.stdout, 'base64').toString().trim().split('\n')) {
+        const [id, parent, group, front, state, name] = line.trim().split(/\s+/);
+        if (Number(parent) === pid && !state?.startsWith('Z')) return false;
+        if (Number(id) === pid)
+          idle = Number(group) === pid && Number(front) === pid &&
+            state?.startsWith('S') && path.posix.basename(name).replace(/^-/, '') === shell;
+      }
+      return idle;
+    } catch {
+      return false;
+    }
+  }
   async request(action, p = {}) {
     if (action === 'stageScreenshot') {
       const { bytes } = p;
@@ -359,6 +389,8 @@ class Core {
       await fs.promises.writeFile(file, bytes, { flag: 'wx', mode: 0o600 });
       return file;
     }
+    if (action === 'herdrSoundOwners')
+      return require('./herdrSounds').herdrSoundOwners();
     if (action === 'list') {
       const r = await this.rpc('terminal.list');
       return {
@@ -435,18 +467,12 @@ class Core {
         }),
       );
     }
+    if (action === 'review') return require('./review').review(this, p);
+    if (action === 'github') return require('./reviewGithub').github(this, p);
     if (action === 'repo') {
       const opts = { cwd: p.cwd || null, on: p.machine || null, timeout: 8 };
-      if (!['files', 'changes', 'show', 'trees', 'addTree'].includes(p.view))
+      if (!['trees', 'addTree'].includes(p.view))
         throw Error('Invalid repository view');
-      if (
-        p.view === 'show' &&
-        (typeof p.file !== 'string' ||
-          !p.file ||
-          p.file.includes('\0') ||
-          p.file.split(/[\\/]/).includes('..'))
-      )
-        throw Error('Invalid path');
       const git = async (args) => {
         const r = await this.rpc('machine.exec', {
           ...opts,
@@ -470,14 +496,6 @@ class Core {
             .split('\0')
             .filter((l) => l.startsWith('worktree '))
             .map((l) => l.slice(9));
-        if (p.view === 'files')
-          return out.split('\0').slice(0, -1).slice(0, 20000);
-        return out.includes('\0')
-          ? 'Binary file'
-          : out.slice(0, 300000) +
-              (r.truncated || out.length > 300000
-                ? '\n… Preview truncated'
-                : '');
       };
       if (p.view === 'trees')
         return git(['worktree', 'list', '--porcelain', '-z']);
@@ -494,33 +512,6 @@ class Core {
         await git(['worktree', 'add', '-b', p.branch, '--', p.path, 'HEAD']);
         return p.path;
       }
-      if (p.view === 'files') return git(['ls-files', '-z']);
-      if (p.view === 'show')
-        return git([
-          'show',
-          '--no-ext-diff',
-          '--no-textconv',
-          'HEAD:./' + p.file,
-        ]);
-      const status = await git([
-        'status',
-        '--short',
-        '--branch',
-        '--ignore-submodules=all',
-      ]);
-      return (
-        status +
-        '\n' +
-        (await git([
-          'diff',
-          '--no-ext-diff',
-          '--no-textconv',
-          '--ignore-submodules=all',
-          'HEAD',
-          '--',
-          '.',
-        ]))
-      );
     }
 
     const terminal = address(p.terminal);
@@ -568,7 +559,7 @@ class Core {
       await this.rpc('terminal.keep', { terminal, keep: !!p.keep });
       return;
     }
-    if (action === 'kill') {
+    if (action === 'kill' || action === 'idle' || action === 'closeIdle') {
       // A confirmation can outlive a session or a move to another space.
       if (!Number.isSafeInteger(p.created) || !p.space)
         throw Error('Missing session identity');
@@ -576,9 +567,13 @@ class Core {
       if (current.address !== terminal || current.created_ms !== p.created ||
           summary(current).space !== p.space || current.state !== 'live')
         throw Error('Session changed. Check the tab and try again.');
+      if (action !== 'kill') {
+        const idle = await this.idleShell(current);
+        if (!idle || action === 'idle') return idle;
+      }
       const result = await this.rpc('terminal.kill', { terminal });
       if (result.state !== 'finished') throw Error('The session is still running.');
-      return;
+      return true;
     }
     throw Error('Unsupported Herdr operation');
   }

@@ -102,7 +102,7 @@ test('reject invalid operations and frame sources before connecting', async () =
   );
   await assert.rejects(
     c.request('repo', { view: 'show', file: '../secret' }),
-    /Invalid path/,
+    /Invalid repository view/,
   );
   await assert.rejects(
     c.request('label', { terminal: 't1', key: 'herdr.space', value: 'zap' }),
@@ -294,4 +294,90 @@ test('recovery sockets are private, stable and scoped to Core state and session'
   } finally {
     fs.unlinkSync(dir);
   }
+});
+
+test('silent close requires a sleeping interactive shell with no jobs', async () => {
+  const c = new Core(() => {});
+  const shell = {
+    address: 't1', created_ms: 123, state: 'live', pid: 82,
+    argv: ['/bin/zsh', '-l'], foreground: {pid: 82, name: 'zsh'},
+  };
+  const id = {terminal:'t1', created:123, space:'local'};
+  let current = shell;
+  const prompt = '82 1 82 82 Ss+ /bin/zsh\n';
+  let table = prompt;
+  let kills = 0;
+  c.rpc = async method => {
+    if (method === 'terminal.get') return current;
+    if (method === 'machine.exec') return {
+      code: 0, stdout: Buffer.from(table).toString('base64'),
+    };
+    assert.equal(method, 'terminal.kill');
+    kills++;
+    return {state:'finished'};
+  };
+  for (const change of [
+    {argv:['zsh','-c','sleep 10']}, {status:{app:'codex',state:'idle'}},
+    {foreground:{pid:101,name:'vim'}}, {full_screen:true}, {pid:null},
+  ]) {
+    current={...shell,...change};
+    assert.equal(await c.request('closeIdle',id),false);
+  }
+  current=shell;
+  for (const processes of [
+    '', '82 1 82 99 S zsh', '82 1 82 82 R+ zsh', '82 1 82 82 S+ vim',
+    prompt+'103 82 103 82 T sleep', prompt+'104 82 104 82 S sleep',
+  ]) {
+    table=processes;
+    assert.equal(await c.request('closeIdle',id),false);
+  }
+  table=prompt;
+  assert.equal(await c.request('idle',id),true);
+  assert.equal(kills,0);
+  assert.equal(await c.request('closeIdle',id),true);
+  assert.equal(kills,1);
+});
+
+test('missing agent reports never become completion states', () => {
+  const t = summary({ address: 't4', state: 'live', argv: ['codex'] });
+  assert.equal(t.status, '');
+  assert.equal(t.inSpace, false);
+  for (const label of ['herdr.space', 'kanivet.space']) {
+    const linked = summary({address:'t4', labels: { [label]: 'a' }, status: 'working'});
+    assert.equal(linked.inSpace, true);
+    assert.equal(linked.status, 'working');
+  }
+});
+
+test('only an audible running Herdr window owns the chimes for its tabs', {
+  skip: process.platform === 'win32',
+}, async (t) => {
+  const { herdrSoundOwners } = require('./herdrSounds');
+  const net = require('node:net');
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const dir = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'kv-chime-'));
+  t.after(() => fs.rm(dir, {recursive:true,force:true}));
+  const settings = path.join(dir,'settings.json');
+  const read = () => herdrSoundOwners(dir);
+  assert.deepEqual(await read(), []);
+  let response = JSON.stringify({spaces:[{ tabs:[{terminals:[
+    {terminal:'t1', sub_agents:['t2']}, {terminal:'remote/t5'}
+  ]}]}]});
+  const server = net.createServer((socket) => {
+    socket.once('data', data => {
+      assert.deepEqual(JSON.parse(data),{ls:true});
+      socket.write(response.slice(0,5));
+      setImmediate(()=>socket.end(response.slice(5)+'\n'));
+    });
+  });
+  await new Promise((resolve,reject) => server.once('error',reject).listen(path.join(dir,'herdr-app.sock'),resolve));
+  t.after(()=>server.close());
+  assert.deepEqual(await read(), ['t1','remote/t5']);
+  await fs.writeFile(settings,'{"sounds":{"enabled":false}}');
+  assert.deepEqual(await read(), []);
+  await fs.writeFile(settings,'{"sounds":{"enabled":true}}');
+  assert.deepEqual(await read(), ['t1','remote/t5']);
+  response = 'invalid';
+  assert.deepEqual(await read(), []);
 });

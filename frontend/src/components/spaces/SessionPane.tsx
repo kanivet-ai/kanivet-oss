@@ -1,5 +1,5 @@
 import { terminalImages } from './terminalImages';
-import { droppedText } from './fileDrop';
+import { acceptsDrop, dropParts } from './fileDrop';
 import { ProgramIcon, shortPath } from './ProgramIcon';
 import { TERMINAL_FONT_FAMILY } from '../../services/terminalManager';
 import { useEffect, useRef, useState } from 'react';
@@ -9,7 +9,7 @@ import { SearchAddon } from 'xterm-addon-search';
 import 'xterm/css/xterm.css';
 import { bindScroll } from './terminalScroll';
 import { installTerminalRenderer } from './terminalRenderer';
-import { core, coreMessage, retryDelay, type Session } from './bridge';
+import { core, coreMessage, keyFor, retryDelay, type Session } from './bridge';
 import {
   DotsHorizontalIcon,
   MagnifyingGlassIcon,
@@ -233,30 +233,30 @@ export default function SessionPane({
   }, [insert]);
   return (
     <div
+      data-session-key={ready ? keyFor(session) : undefined}
       className={'ks-pane ' + (focused ? 'is-focused' : '')}
-      onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes('Files')) return;
+      onDragOverCapture={(e) => {
+        if (!acceptsDrop(e.dataTransfer)) return;
         e.preventDefault();
         e.stopPropagation();
         e.dataTransfer.dropEffect = 'copy';
       }}
-      onDrop={async (e) => {
-        if (!e.dataTransfer.types.includes('Files')) return;
+      onDropCapture={async (e) => {
+        if (!acceptsDrop(e.dataTransfer)) return;
         e.preventDefault();
         e.stopPropagation();
         setDropError('');
         const term = terminal.current;
-        const files = Array.from(e.dataTransfer.files);
-        if (!term || !ready || error) return;
-        if (session.machine)
-          return setDropError('File drops require a local session');
-        if (!files.length)
-          return setDropError('Drag a saved file or screenshot here');
+        if (!term || !ready || error)
+          return setDropError('Wait for the session to connect and drop again');
         onFocus();
         term.focus();
         try {
-          const text = await droppedText(files);
-          if (term === terminal.current) term.paste(text);
+          const parts = await dropParts(e.dataTransfer, !!session.machine);
+          if (term !== terminal.current) return;
+          if (session.program === 'codex') {
+            for (const part of parts) term.paste(part);
+          } else term.paste(parts.join(''));
         } catch (reason) {
           if (term === terminal.current)
             setDropError(

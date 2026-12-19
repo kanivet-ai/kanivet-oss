@@ -14,9 +14,13 @@ Desktop packages include Herdr Core 0.1.23. Kanivet first looks for an executabl
 
 1. Use **+** beside Spaces to choose a project folder, a machine, and optionally an open cluster. Editing a Space changes defaults for future launches. Switching to a linked Space selects its open cluster tab. It leaves shell credentials, Kubernetes permissions and kubeconfig untouched.
 2. Use **+** on the tab strip or beside Agents to launch an installed program or local Herdr template, or **+** beside Terminals for the machine's shell. Press 1–9 in the menu to launch an installed agent. The menu also opens Git worktrees and creates new branches in separate folders. New tabs follow the active directory. The bell enables background notifications. The sidebar gear opens Spaces & terminals in the existing settings sheet. Chimes are enabled independently. Scroll speed defaults to 1.5×. Pin and seen state are shared with other Herdr clients.
-3. Drag tabs or Spaces to reorder them. Split a session with an existing or new terminal. Rotate the split and drag its divider, or focus the divider and use arrow keys. Use **Session actions → Park tab** to hide a tab in Kanivet and keep its program running. Select the sidebar entry to resume it.
-4. Choose the cluster name in the terminal footer to browse Kubernetes while keeping agents visible. In a resource inspector, **Ask in Spaces** prepares its cluster, kind, namespace and name. In logs, select up to 50 lines and 6,000 characters and use **Review in Spaces**. Redaction is best effort. Review the text and target before pasting. Choose the destination agent directly in the review dialog or use **Browse sessions** to keep the draft in memory. An active or blocked agent cannot accept the draft. **Review draft** reopens it. The paste replaces control characters with spaces and adds no Enter key.
-5. **Files** and **Changes** toggle a side panel without detaching the shell. **Files** previews committed content from HEAD for tracked paths. **Changes** shows Git status and a tracked diff against HEAD. The selected session's current directory and machine determine the scope. Use the terminal for editing, staging and committing.
+3. Drag tabs or Spaces to reorder them. Right-click a tab for session actions without switching tabs. Split a session with an existing or new terminal. Rotate the split and drag its divider, or focus the divider and use arrow keys. Use **Session actions → Park tab** to hide a tab in Kanivet and keep its program running. Select the sidebar entry to resume it.
+4. Click a cluster tab to browse Kubernetes. Click the active cluster tab again to return to the same session, or select a different tab to switch clusters. The cluster name in the terminal footer also toggles this view. In a resource inspector, **Ask in Spaces** prepares its cluster, kind, namespace and name. In logs, select up to 50 lines and 6,000 characters and use **Review in Spaces**. Redaction is best effort. Review the text and target before pasting. Choose the destination agent directly in the review dialog or use **Browse sessions** to keep the draft in memory. An active or blocked agent cannot accept the draft. **Review draft** reopens it. The paste replaces control characters with spaces and adds no Enter key.
+5. **Files** and **Changes** toggle a side panel without detaching the shell. **Files** shows the working tree, including new files that Git doesn’t ignore. Search by name or path and press Enter to preview a file. Expand the panel to keep the folder tree beside the preview. Switch between rendered Markdown and source, find text in code, or wrap long lines. Local PNG, JPEG, GIF, and WebP files open as images. Drag a local file from either panel into the terminal to insert its path. **Changes** opens a read-only review of the selected session’s Git repository. Drag the left edge to resize it or use **Expand review**. Select a file to compare staged, unstaged or untracked changes. Choose **History** to inspect recent commits. Use the arrows to move between files and changes, and **Viewed** to track progress until you refresh or leave the review.
+
+Drop files, screenshots, links or text into a prompt to insert them without pressing Enter. You can also drag a working tree file from **Changes** to a local terminal. File drops require a local session.
+
+For pull requests, open **Changes → GitHub** in a repository with a github.com origin. Choose the active [GitHub CLI](https://cli.github.com/) account or sign in through the browser. Kanivet uses a separate CLI configuration for browser sign-ins. Select a pull request to compare its head with the merge base. Open the PR number on GitHub to comment or approve. Staging and committing stay in the terminal.
 
 | In the session view | macOS | Other desktops |
 | --- | --- | --- |
@@ -29,11 +33,17 @@ Desktop packages include Herdr Core 0.1.23. Kanivet first looks for an executabl
 
 ## Closing tabs and Spaces
 
-Click **×**, middle-click a tab or use the close shortcut. After confirmation, the program stops in all clients connected to the same Herdr Core. Closing the last visible tab asks you to close the Space and lists every session that will end, including parked tabs. To end only the active program while keeping parked sessions, use **Session actions → End program**.
+Click **×**, middle-click a tab or use the close shortcut. Idle shells close immediately. Kanivet asks before ending an agent, a foreground or background job, or a session whose activity it cannot verify. Closing the last visible tab closes the Space, including parked tabs. The same check applies to each of those sessions. Ending a program stops it in every client connected to the same Herdr Core. To end only the active program while keeping parked sessions, use **Session actions → End program**.
 
 ![Close Space confirmation listing an agent and a parked shell](assets/spaces-close.png)
 
 The Terminals list shows open shells in tab order. Expand **Parked** to restore a hidden shell. Hover over a terminal in the current Space and click **×** to end just that shell. If all tabs are parked, select **Resume** to reopen a session or **Close space** to review and end them. New tabs with recovery enabled carry Herdr's Space and tab labels so Herdr can display them too.
+
+## Agent sounds
+
+Kanivet chimes when a top-level agent finishes outside your view or needs input. Both panes of a visible split count as being in view. Switching between blocked and error states, marking a turn seen, and subagent updates are silent.
+
+When Herdr Desktop is running with sounds enabled, it handles chimes for its own tabs using its own window focus. Kanivet handles the remaining tabs. If you want Kanivet alone to decide when to chime, turn off sounds in Herdr and leave them enabled in **Settings → Spaces & terminals**.
 
 ## Recovery and privacy
 

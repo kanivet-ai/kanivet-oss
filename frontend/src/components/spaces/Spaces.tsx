@@ -96,6 +96,7 @@ function Badge({ t }: { t: Session }) {
   );
 }
 const empty: Snapshot = { terminals: [], machines: [], programs: [] };
+type ClosePlan = { space: Space; whole: boolean; targets: Session[] };
 type Panel = 'terminal' | 'files' | 'changes';
 type Dialog =
   | 'actions'
@@ -148,7 +149,7 @@ export default function Spaces({
   const [query, filter] = useState('');
   const [showParked, expandParked] = useState(false);
   const [busy, wait] = useState(false);
-  const closingNow = dialog === 'close' && busy;
+  const [closingNow, setClosingNow] = useState(false);
   const [full, focus] = useState(false);
   const [right, inspect] = useState(false);
   const collapsed = useStore(
@@ -170,11 +171,7 @@ export default function Spaces({
   });
   const [title, rename] = useState('');
   const [target, setTarget] = useState<Session>();
-  const [closing, setClosing] = useState<{
-    space: Space;
-    whole: boolean;
-    targets: Session[];
-  }>();
+  const [closing, setClosing] = useState<ClosePlan>();
   const search = useRef<HTMLInputElement>(null);
   const cluster = useStore((s) => s.currentTab);
   const alias = useStore((s) =>
@@ -205,6 +202,11 @@ export default function Spaces({
     );
   }
   const visible = sessions.filter(isOpen).sort((a, b) => rank(a) - rank(b));
+  const [menuKey, setMenuKey] = useState('');
+  const menuSession = visible.find((t) => keyFor(t) === menuKey);
+  useEffect(() => {
+    if (dialog === 'actions' && !menuSession) open(null);
+  }, [dialog, menuSession]);
   const first = primarySession(space, visible);
   const second =
     first && visible.find((t) => keyFor(t) === space?.second && t !== first);
@@ -235,8 +237,8 @@ export default function Spaces({
     expandParked(!!query);
   }, [space?.id, query, parkedShells.length]);
   useEffect(() => {
-    observeAgents(snapshot.terminals);
-  }, [snapshot]);
+    if (loaded) void observeAgents(snapshot.terminals);
+  }, [loaded, snapshot]);
   useEffect(() => {
     if (dialog !== 'launch' || space?.machine) return;
     let alive = true;
@@ -492,16 +494,31 @@ export default function Spaces({
   function requestClose(t?: Session, onlyProgram = false) {
     if (busy || !space || !sessions.length) return;
     warn('');
-    // Freeze the exact set shown in the confirmation, even as Core polls.
-    setClosing(
+    const plan =
       t && (visible.length > 1 || (onlyProgram && sessions.length > 1))
         ? { space, whole: false, targets: [t] }
-        : { space, whole: true, targets: sessions },
-    );
-    open('close');
+        : { space, whole: true, targets: sessions };
+    setClosing(plan);
+    if (plan.targets.some((item) => item.program !== 'shell')) open('close');
+    else void closeSessions(plan, false);
   }
-  async function confirmClose() {
-    if (!closing) return;
+  async function closeSessions(plan: ClosePlan, confirmed: boolean) {
+    if (busy) return;
+    wait(true);
+    setClosingNow(true);
+    warn('');
+    try {
+      if ((await endSessions(plan, confirmed)) === false) open('close');
+      else open(null);
+    } catch (e) {
+      warn(String(e));
+    } finally {
+      wait(false);
+      setClosingNow(false);
+      refresh((n) => n + 1);
+    }
+  }
+  async function endSessions(closing: ClosePlan, confirmed: boolean) {
     const { targets, whole } = closing;
     const keys = new Set(targets.map(keyFor));
     const before = await core!.request<Snapshot>('list');
@@ -515,12 +532,24 @@ export default function Spaces({
         'Sessions changed. Cancel and review the tabs before closing.',
       );
 
-    for (const t of targets) {
-      await core!.request('kill', {
-        terminal: t.id,
-        created: t.created,
-        space: t.space,
-      });
+    const identity = (t: Session) => ({
+      terminal: t.id,
+      created: t.created,
+      space: t.space,
+    });
+    // Check the whole set (including parked tabs) before ending any shell.
+    if (!confirmed && targets.length > 1) {
+      for (const t of targets) {
+        if (!(await core!.request<boolean>('idle', identity(t)))) return false;
+      }
+    }
+    for (const [i, t] of targets.entries()) {
+      if (confirmed) await core!.request('kill', identity(t));
+      else if (!(await core!.request<boolean>('closeIdle', identity(t)))) {
+        // A job may have started since the group check.
+        setClosing({ ...closing, targets: targets.slice(i) });
+        return false;
+      }
       // Core confirmed exit. Do not leave a stale row if the next list fails.
       lastSnapshot.current = '';
       setSnapshot((prev) => ({
@@ -722,7 +751,6 @@ export default function Spaces({
   const returnLabel = active
     ? 'Back to ' + shortTitle(active)
     : 'Back to ' + currentSpace;
-  const activeKey = active && keyFor(active);
   const sheet = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = sheet.current;
@@ -992,6 +1020,12 @@ export default function Spaces({
                 <div
                   className={'ks-tab ' + (t === active ? 'on' : '')}
                   key={keyFor(t)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setMenuKey(keyFor(t));
+                    popup('actions', e.currentTarget);
+                  }}
                 >
                   <button
                     title={t.title + ' · ' + t.id + ' · ' + t.cwd}
@@ -1203,6 +1237,7 @@ export default function Spaces({
                         session={t}
                         onMenu={(el) => {
                           chooseSecond(!!i);
+                          setMenuKey(keyFor(t));
                           popup('actions', el);
                         }}
                         onReady={report}
@@ -1242,24 +1277,30 @@ export default function Spaces({
               </div>
             )}
             {space && panel !== 'terminal' && (
-              <aside className="ks-side">
-                <button
-                  className="ks-side-close"
-                  title="Close panel"
-                  onClick={() => show('terminal')}
-                >
-                  <Cross2Icon />
-                </button>
-                <Repository
-                  key={space.id + panel}
-                  space={
-                    active
-                      ? { ...space, cwd: active.cwd, machine: active.machine }
-                      : space
-                  }
-                  view={panel}
-                />
-              </aside>
+              <Repository
+                key={JSON.stringify([
+                  space.id,
+                  panel,
+                  active?.machine,
+                  active?.cwd,
+                ])}
+                space={
+                  active
+                    ? { ...space, cwd: active.cwd, machine: active.machine }
+                    : space
+                }
+                view={panel}
+                close={() => {
+                  show('terminal');
+                  requestAnimationFrame(() =>
+                    document
+                      .querySelector<HTMLTextAreaElement>(
+                        '.ks-pane.is-focused .xterm textarea',
+                      )
+                      ?.focus(),
+                  );
+                }}
+              />
             )}
           </div>
           <div className="ks-line ks-footer">
@@ -1368,22 +1409,27 @@ export default function Spaces({
               }}
             >
               {' '}
-              {active && (
+              {menuSession && (
                 <>
                   <button
-                    title={active.pinned ? 'Unpin' : 'Pin agent'}
-                    className={active.pinned ? 'on' : ''}
+                    title={menuSession.pinned ? 'Unpin' : 'Pin agent'}
+                    className={menuSession.pinned ? 'on' : ''}
                     onClick={() =>
-                      label(active, 'herdr.pinned', active.pinned ? '' : '1')
+                      label(
+                        menuSession,
+                        'herdr.pinned',
+                        menuSession.pinned ? '' : '1',
+                      )
                     }
                   >
-                    <DrawingPinIcon /> {active.pinned ? 'Unpin' : 'Pin session'}
+                    <DrawingPinIcon />{' '}
+                    {menuSession.pinned ? 'Unpin' : 'Pin session'}
                   </button>
                   <button
                     title="Rename session"
                     onClick={() => {
-                      setTarget(active);
-                      rename(active.title);
+                      setTarget(menuSession);
+                      rename(menuSession.title);
                       open('rename');
                     }}
                   >
@@ -1391,44 +1437,48 @@ export default function Spaces({
                   </button>
                   <button
                     title="Split terminal"
-                    onClick={() => start(true, anchor.current || undefined)}
+                    onClick={() => {
+                      select(menuSession);
+                      start(true, anchor.current || undefined);
+                    }}
                   >
                     <ColumnsIcon /> Split terminal
                   </button>
-                  {second && (
-                    <>
-                      <button
-                        title="Rotate split"
-                        onClick={() =>
-                          update({ ...space, vertical: !space.vertical })
-                        }
-                      >
-                        <RowsIcon /> Rotate split
-                      </button>
-                      <button
-                        title="Remove split"
-                        onClick={() => {
-                          update({
-                            ...space,
-                            selected: activeKey,
-                            second: undefined,
-                          });
-                          chooseSecond(false);
-                        }}
-                      >
-                        <Cross2Icon /> Remove split
-                      </button>
-                    </>
-                  )}
+                  {second &&
+                    (menuSession === first || menuSession === second) && (
+                      <>
+                        <button
+                          title="Rotate split"
+                          onClick={() =>
+                            update({ ...space, vertical: !space.vertical })
+                          }
+                        >
+                          <RowsIcon /> Rotate split
+                        </button>
+                        <button
+                          title="Remove split"
+                          onClick={() => {
+                            update({
+                              ...space,
+                              selected: keyFor(menuSession),
+                              second: undefined,
+                            });
+                            chooseSecond(false);
+                          }}
+                        >
+                          <Cross2Icon /> Remove split
+                        </button>
+                      </>
+                    )}
                   <button
                     title="Park tab · keep running"
-                    onClick={() => removeTab(active, true)}
+                    onClick={() => removeTab(menuSession, true)}
                   >
                     <ArchiveIcon /> Park tab
                   </button>
                   <button
                     title="End program"
-                    onClick={() => requestClose(active, true)}
+                    onClick={() => requestClose(menuSession, true)}
                   >
                     <TrashIcon /> End program
                   </button>
@@ -1684,7 +1734,7 @@ export default function Spaces({
                 <button
                   className="ks-danger"
                   disabled={busy || !!error}
-                  onClick={() => void action(confirmClose)}
+                  onClick={() => void closeSessions(closing, true)}
                 >
                   {busy
                     ? 'Closing…'
