@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.9.0](https://github.com/kanivet-ai/kanivet-oss/compare/v0.8.0...v0.9.0) (2026-12-19)
+
+
+### Features
+
+* **audit:** land CIS benchmarks and chat table rendering missed by [#67](https://github.com/kanivet-ai/kanivet-oss/issues/67) ([#71](https://github.com/kanivet-ai/kanivet-oss/issues/71)) ([006abd5](https://github.com/kanivet-ai/kanivet-oss/commit/006abd5f5457543908f229e1d8a1f179d3aabd9b))
+* connect health findings to scoped cluster investigations and re… ([#76](https://github.com/kanivet-ai/kanivet-oss/issues/76)) ([2916d04](https://github.com/kanivet-ai/kanivet-oss/commit/2916d0470700468b0fdaa392726546a13e9967c9))
+* **desktop:** bring agent and terminal Spaces into Kanivet ([#77](https://github.com/kanivet-ai/kanivet-oss/issues/77)) ([1b8a26e](https://github.com/kanivet-ai/kanivet-oss/commit/1b8a26eafa5b329c25488cd2c3d3855a16c04e77))
+* MCP server, AI chat and remediation, and cluster insight features ([#67](https://github.com/kanivet-ai/kanivet-oss/issues/67)) ([be6c0b1](https://github.com/kanivet-ai/kanivet-oss/commit/be6c0b1279e3c7f8d469a7b11815b14004250517))
+* **network:** manage pod and service port forwards ([#79](https://github.com/kanivet-ai/kanivet-oss/issues/79)) ([c894476](https://github.com/kanivet-ai/kanivet-oss/commit/c894476a1ccbc63b37f1e9b2f95a3eba48d6d527))
+* **nodes:** list the pods running on a node in its detail view ([#75](https://github.com/kanivet-ai/kanivet-oss/issues/75)) ([edfa185](https://github.com/kanivet-ai/kanivet-oss/commit/edfa185f84dfb1cdca42151074809a880b760506))
+* **spaces:** browse working files and review Git and GitHub changes ([#82](https://github.com/kanivet-ai/kanivet-oss/issues/82)) ([0be2b51](https://github.com/kanivet-ai/kanivet-oss/commit/0be2b515c001767820fe2e20577d4b7612345b6d))
+
+
+### Bug Fixes
+
+* **lists:** stop lists from staying partly empty after a lost resync ([#70](https://github.com/kanivet-ai/kanivet-oss/issues/70)) ([07da84c](https://github.com/kanivet-ai/kanivet-oss/commit/07da84c71334b2b65141e709a54361d58c2cba35))
+* **search:** watch VolumeAttributesClass at storage.k8s.io/v1, not v1… ([#72](https://github.com/kanivet-ai/kanivet-oss/issues/72)) ([b3b6c29](https://github.com/kanivet-ai/kanivet-oss/commit/b3b6c2937c7244819c9c9eb27fc930ccbda37f43))
+* **spaces:** close tabs across clients and keep the terminal sidebar … ([#81](https://github.com/kanivet-ai/kanivet-oss/issues/81)) ([5effff5](https://github.com/kanivet-ai/kanivet-oss/commit/5effff5b9343e1384a456f184572afec80a451c8))
+* **spaces:** recover when the Herdr Core socket path is too long ([#80](https://github.com/kanivet-ai/kanivet-oss/issues/80)) ([6f23b62](https://github.com/kanivet-ai/kanivet-oss/commit/6f23b6295102e945d2c5bb964bf68397e53f84d6))
+
+
+### Documentation
+
+* refresh the Kanivet README ([#78](https://github.com/kanivet-ai/kanivet-oss/issues/78)) ([3a1ee65](https://github.com/kanivet-ai/kanivet-oss/commit/3a1ee65afad709cdba0aaba20e94d0ab9eb0c8e8))
+
 ## [0.8.0](https://github.com/kanivet-ai/kanivet-oss/compare/v0.7.0...v0.8.0) (2026-11-02)
 
 
