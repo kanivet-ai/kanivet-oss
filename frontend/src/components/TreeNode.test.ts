@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 
+vi.mock('./network/ForwardButton', () => ({ ForwardCount: () => null }));
 vi.mock('../store', () => ({ useStore: { getState: () => ({}) } }));
 vi.mock('../utils/resourceIcons', () => ({
   getResourceIcon: () => null,

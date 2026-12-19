@@ -1,3 +1,4 @@
+import { ForwardButton } from './network/ForwardButton';
 import React, { useMemo, useState } from 'react';
 import { ChevronRightIcon, Cross2Icon, ExclamationTriangleIcon, MagnifyingGlassIcon } from '@radix-ui/react-icons';
 import * as Collapsible from '@radix-ui/react-collapsible';
@@ -94,9 +95,6 @@ interface ContainerDropdownProps {
   podName: string;
   namespace: string;
   cluster: string;
-  portForwards: Record<string, any>;
-  loadingPorts: Set<string>;
-  onPortForward: (containerName: string, port: number) => Promise<void>;
   volumes?: any[];
   onVolumeClick?: (resourceKind: string, resourceName: string, namespace: string) => void;
 }
@@ -331,9 +329,6 @@ const ContainerDropdown: React.FC<ContainerDropdownProps> = ({
   podName,
   namespace,
   cluster,
-  portForwards,
-  loadingPorts,
-  onPortForward,
   volumes,
 }) => {
   const imageShort = container.image?.split('/').pop() || container.image;
@@ -364,20 +359,11 @@ const ContainerDropdown: React.FC<ContainerDropdownProps> = ({
         <CollapsibleRow title={`Ports (${containerSpec.ports.length})`}>
           <div className="container-ports">
             {containerSpec.ports.map((port: any, idx: number) => {
-              const portKey = `${container.name}-${port.containerPort}`;
-              const isForwarded = !!portForwards[portKey];
-              const isLoading = loadingPorts.has(portKey);
               return (
                 <div key={idx} className="port-row">
                   <span className="port-label">{port.name || 'port'}</span>
                   <span className="port-value ap-badge ap-badge--info">{port.containerPort}/{port.protocol || 'TCP'}</span>
-                  <button
-                    className={`port-btn ap-btn ap-btn--sm ${isForwarded ? 'active' : ''}`}
-                    onClick={(e) => { e.stopPropagation(); if (!isLoading) onPortForward(container.name, port.containerPort); }}
-                    disabled={isLoading}
-                  >
-                    {isLoading ? '...' : isForwarded ? `${portForwards[portKey].localPort}` : 'Forward'}
-                  </button>
+                  <ForwardButton cluster={cluster} namespace={namespace} protocol={port.protocol} kind="Pod" name={podName} port={port.containerPort} />
                 </div>
               );
             })}

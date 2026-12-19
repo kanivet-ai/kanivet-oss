@@ -12,10 +12,11 @@ interface TargetPickerProps {
   value: NetRef | null;
   onChange: (ref: NetRef | null, target?: Target) => void;
   autoFocus?: boolean;
+  forwarding?: boolean;
 }
 
 /** A searchable combobox over the cluster's workloads, pods and Services. A destination also takes an IP. */
-const TargetPicker: React.FC<TargetPickerProps> = ({ label, role, targets, value, onChange, autoFocus }) => {
+const TargetPicker: React.FC<TargetPickerProps> = ({ label, role, targets, value, onChange, autoFocus, forwarding }) => {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -24,10 +25,10 @@ const TargetPicker: React.FC<TargetPickerProps> = ({ label, role, targets, value
 
   const options = useMemo(() => filterTargets(targets, query, role), [targets, query, role]);
   const typedIP = useMemo(() => {
-    if (role !== 'destination') return null;
+    if (forwarding || role !== 'destination') return null;
     const p = parseEndpoint(query);
     return p?.kind === 'IP' && p.ip ? p.ip : null;
-  }, [query, role]);
+  }, [query, role, forwarding]);
   const rows: { ref: NetRef; target?: Target }[] = useMemo(
     () => [...(typedIP ? [{ ref: { kind: 'IP', ip: typedIP } as NetRef }] : []), ...options.map((t) => ({ ref: t.ref, target: t }))],
     [options, typedIP],
@@ -73,7 +74,7 @@ const TargetPicker: React.FC<TargetPickerProps> = ({ label, role, targets, value
         <input
           ref={inputRef}
           className="ap-input net-picker-input"
-          placeholder={role === 'source' ? 'Pod or workload…' : 'Service, pod, workload or IP…'}
+          placeholder={forwarding ? 'Service or pod…' : role === 'source' ? 'Pod or workload…' : 'Service, pod, workload or IP…'}
           value={query}
           autoFocus={autoFocus}
           role="combobox"

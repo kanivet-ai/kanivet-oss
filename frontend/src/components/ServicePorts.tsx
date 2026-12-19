@@ -1,3 +1,4 @@
+import { ForwardButton } from './network/ForwardButton';
 import React from 'react';
 import './ServicePorts.css';
 
@@ -6,19 +7,12 @@ interface ServicePortsProps {
   serviceName: string;
   namespace: string;
   cluster: string;
-  portForwards: Record<string, any>;
-  loadingPorts: Set<string>;
-  onPortForward: (port: number) => Promise<void>;
 }
 
-const ServicePorts: React.FC<ServicePortsProps> = ({ ports, portForwards, loadingPorts, onPortForward }) => {
+const ServicePorts: React.FC<ServicePortsProps> = ({ ports, cluster, namespace, serviceName }) => {
   return (
     <div className="service-ports">
       {ports.map((port: any, idx: number) => {
-        const portKey = `${port.port}`;
-        const isForwarded = !!portForwards[portKey];
-        const isLoading = loadingPorts.has(portKey);
-
         return (
           <div key={idx} className="service-port-row">
             <span className="port-name">{port.name || 'port'}</span>
@@ -30,14 +24,7 @@ const ServicePorts: React.FC<ServicePortsProps> = ({ ports, portForwards, loadin
               {port.nodePort && <span className="port-node">:{port.nodePort}</span>}
               <span className="port-proto">{port.protocol}</span>
             </span>
-            <button
-              className={`port-fwd-btn ap-btn ap-btn--sm ${isForwarded ? 'active' : ''}`}
-              onClick={(e) => { e.stopPropagation(); if (!isLoading) onPortForward(port.port); }}
-              disabled={isLoading}
-              title={isForwarded ? `localhost:${portForwards[portKey].localPort}` : 'Forward port'}
-            >
-              {isLoading ? '...' : isForwarded ? portForwards[portKey].localPort : 'Forward'}
-            </button>
+            <ForwardButton cluster={cluster} namespace={namespace} protocol={port.protocol} kind="Service" name={serviceName} port={port.port} />
           </div>
         );
       })}

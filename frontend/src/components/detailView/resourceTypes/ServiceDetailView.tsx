@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { GlobeIcon, Share2Icon, CheckCircledIcon } from '@radix-ui/react-icons';
 import PropertyRow from '../../common/PropertyRow';
 import PropertyGroup from '../shared/PropertyGroup';
@@ -8,31 +8,11 @@ import EventsSection from '../shared/EventsSection';
 import ServicePorts from '../../ServicePorts';
 import ClipboardCopy from '../../common/ClipboardCopy';
 import { Tooltip } from '../../common/Tooltip';
-import api from '../../../services/api';
 import { DetailViewPropsWithCluster } from '../../../types/detailView';
 import './ServiceDetailView.css';
 
 const ServiceDetailView: React.FC<DetailViewPropsWithCluster> = ({ resource, cluster, handleResourceClick }) => {
   const { metadata = {}, spec = {}, status = {} } = resource;
-  const [portForwards, setPortForwards] = useState<Record<string, any>>({});
-  const [loadingPorts, setLoadingPorts] = useState<Set<string>>(new Set());
-
-  const handlePortForward = async (port: number) => {
-    const portKey = `${port}`;
-    setLoadingPorts(prev => new Set(prev).add(portKey));
-    try {
-      if (portForwards[portKey]) {
-        await api.stopPortForward(portForwards[portKey].id);
-        setPortForwards(prev => { const next = { ...prev }; delete next[portKey]; return next; });
-      } else {
-        const result = await api.createServicePortForward(cluster, metadata.namespace, metadata.name, port);
-        setPortForwards(prev => ({ ...prev, [portKey]: result }));
-        window.open(`http://localhost:${result.localPort}`, '_blank');
-      }
-    } catch (e) { console.error('Port forward failed:', e); }
-    finally { setLoadingPorts(prev => { const next = new Set(prev); next.delete(portKey); return next; }); }
-  };
-
   const selectorString = spec.selector ? Object.entries(spec.selector).map(([k, v]) => `${k}=${v}`).join(',') : '';
 
   return (
@@ -64,9 +44,6 @@ const ServiceDetailView: React.FC<DetailViewPropsWithCluster> = ({ resource, clu
                 serviceName={metadata.name}
                 namespace={metadata.namespace}
                 cluster={cluster}
-                portForwards={portForwards}
-                loadingPorts={loadingPorts}
-                onPortForward={handlePortForward}
               />
             </div>
           </PropertyGroup>

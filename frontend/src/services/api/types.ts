@@ -26,6 +26,10 @@ export interface ClusterInfo {
 }
 
 export interface PortForward {
+  kind: 'Pod' | 'Service';
+  name: string;
+  port: number;
+  busy: boolean;
   id: string;
   cluster: string;
   namespace: string;

@@ -1,0 +1,182 @@
+.pf-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  color: var(--text);
+  font-size: 13px;
+}
+.pf-tools,
+.pf-form,
+.pf-confirm,
+.pf-actions,
+.pf-address,
+.pf-address button,
+.pf-ports,
+.pf-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pf-tools,
+.pf-form,
+.pf-confirm {
+  flex-wrap: wrap;
+}
+.pf-tools input {
+  max-width: 245px;
+  flex: 1 1 155px;
+}
+.pf-tools select {
+  max-width: 210px;
+}
+.pf-summary {
+  color: var(--text2);
+  font-size: 12px;
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+.pf-form,
+.pf-confirm {
+  padding: 14px;
+}
+.pf-form {
+  align-items: flex-end;
+}
+.pf-form strong {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+  align-self: center;
+}
+.pf-form label {
+  color: var(--text2);
+  font-size: 12px;
+  display: grid;
+  gap: 4px;
+  width: 108px;
+}
+.pf-form label input {
+  width: 100%;
+  font-family: var(--font-mono);
+}
+.pf-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  color: var(--text2);
+  padding: 58px 12px;
+  text-align: center;
+}
+.pf-empty strong {
+  font-size: 14px;
+  color: var(--text);
+}
+.pf-table {
+  overflow: auto;
+}
+.pf-table table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+}
+.pf-table th,
+.pf-table td {
+  padding: 10px 12px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.pf-table th {
+  color: var(--text2);
+  font-size: 12px;
+  font-weight: 500;
+  position: sticky;
+  top: 0;
+  background: var(--toolbar);
+  z-index: 1;
+}
+.pf-table td {
+  border-top: 1px solid var(--hair);
+}
+.pf-table tr:hover td {
+  background: var(--hover);
+}
+.pf-table small {
+  display: block;
+  color: var(--text2);
+  margin-top: 3px;
+  font-size: 11.5px;
+}
+.pf-address,
+.pf-address button,
+.pf-ports {
+  font: 12px var(--font-mono);
+  gap: 5px;
+}
+.pf-address button:first-child {
+  cursor: pointer;
+  color: var(--blue);
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.pf-address button:first-child:hover {
+  text-decoration: underline;
+}
+.pf-actions {
+  justify-content: flex-end;
+  gap: 2px;
+}
+.pf-state {
+  font-size: 12px;
+  gap: 6px;
+}
+.pf-state::before {
+  content: '';
+  border-radius: 50%;
+  background: var(--text3);
+  width: 7px;
+  height: 7px;
+}
+.pf-state[data-active='true']::before {
+  background: var(--green);
+}
+.net-header {
+  flex-wrap: wrap;
+}
+.net-views {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.net-views button {
+  white-space: nowrap;
+}
+.net-views .ap-badge {
+  margin-left: 5px;
+}
+.pf-table summary {
+  cursor: pointer;
+}
+.pf-table summary::marker {
+  color: var(--text3);
+  font-size: 10px;
+}
+.pf-table dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 5px 12px;
+  font-size: 12px;
+  margin: 10px 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 340px;
+}
+.pf-table dt {
+  color: var(--text2);
+}
+.pf-table dd {
+  margin: 0;
+  min-width: 0;
+}
+.pf-table details[open] + small {
+  display: none;
+}

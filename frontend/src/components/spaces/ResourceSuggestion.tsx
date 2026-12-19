@@ -8,6 +8,13 @@ import {
   ReaderIcon,
 } from '@radix-ui/react-icons';
 import { apiClient } from '../../services/api/client';
+import {
+  createForward,
+  openForward,
+  localAddress,
+} from '../network/forwardStore';
+import { notifyApp } from '../../services/appNotifications';
+import { getErrorMessage } from '../../utils/errorMessage';
 import { fetchLatestResource } from '../../services/api/resources';
 import {
   clearMetricsProviderAvailabilityCache,
@@ -37,7 +44,16 @@ type Target = {
   namespace?: string;
   name: string;
   uid: string;
-  view: 'overview' | 'logs' | 'previous_logs' | 'metrics' | 'tenant';
+  view:
+    | 'overview'
+    | 'logs'
+    | 'previous_logs'
+    | 'metrics'
+    | 'tenant'
+    | 'forward';
+  port?: number;
+  localPort?: number;
+  browser?: 'http' | 'https';
   container?: string;
   provider?: 'prometheus' | 'mimir';
   source?: string;
@@ -46,6 +62,7 @@ type Target = {
   range?: string;
 };
 const actions = {
+  forward: 'Start forwarding',
   tenant: 'Save tenant',
   overview: 'Open resource',
   logs: 'Open logs',
@@ -87,6 +104,32 @@ export async function follow(t: Target, browse: () => void) {
     );
   if (Date.parse(t.expires) <= Date.now())
     throw new SuggestionError('This suggestion expired.');
+  if (t.view === 'forward') {
+    if (!namespace || !t.port || (kind !== 'Pod' && kind !== 'Service'))
+      throw new SuggestionError('Invalid forward target.');
+    const row = await createForward(
+      { cluster, namespace, kind, name, port: t.port },
+      t.localPort,
+    );
+    if (t.browser) openForward(row.localPort, t.browser === 'https');
+    notifyApp(
+      'forward-started',
+      {
+        type: 'success',
+        message:
+          localAddress(row.localPort) +
+          ' → ' +
+          namespace +
+          '/' +
+          name +
+          ':' +
+          t.port +
+          ' · Manage in Network → Port forwards',
+      },
+      { ignoreGlobalGap: true, cooldownMs: 0 },
+    );
+    return;
+  }
   const { group, version } = parseApiVersion(apiVersion);
   const resource = {
     group,
@@ -221,9 +264,11 @@ export default function ResourceSuggestion({ onOpen }: { onOpen: () => void }) {
       setError(
         e instanceof SuggestionError
           ? e.message
-          : tenant
-            ? 'Could not save the Mimir tenant. Check Metrics settings and retry.'
-            : 'Could not verify or open this resource. Check cluster access and retry.',
+          : t.view === 'forward'
+            ? getErrorMessage(e, 'Could not start port forwarding.')
+            : tenant
+              ? 'Could not save the Mimir tenant. Check Metrics settings and retry.'
+              : 'Could not verify or open this resource. Check cluster access and retry.',
       );
     } finally {
       setBusy(false);
@@ -241,11 +286,13 @@ export default function ResourceSuggestion({ onOpen }: { onOpen: () => void }) {
       <div className="ro-head">
         <Icon />
         <strong>
-          {tenant
-            ? 'Mimir tenant'
-            : chart
-              ? 'Metrics suggestion'
-              : 'Open in Kanivet'}
+          {t.view === 'forward'
+            ? 'Port forward'
+            : tenant
+              ? 'Mimir tenant'
+              : chart
+                ? 'Metrics suggestion'
+                : 'Open in Kanivet'}
         </strong>
         <span title={t.client}>{t.client}</span>
         {items.length > 1 && (
@@ -290,6 +337,19 @@ export default function ResourceSuggestion({ onOpen }: { onOpen: () => void }) {
             . The metrics provider stays the same.
           </div>
         )}
+        {t.view === 'forward' && (
+          <div className="ro-evidence">
+            Forward{' '}
+            {t.localPort
+              ? localAddress(t.localPort)
+              : 'a free port on 127.0.0.1'}{' '}
+            to {t.kind} port {t.port}
+            {t.browser
+              ? ' and open ' + t.browser.toUpperCase() + ' in your browser'
+              : ''}
+            .
+          </div>
+        )}
         {t.container && (
           <div className="ro-location">Container · {t.container}</div>
         )}
@@ -318,7 +378,9 @@ export default function ResourceSuggestion({ onOpen }: { onOpen: () => void }) {
               : 'Opening…'
             : tenant && !t.tenant
               ? 'Clear tenant'
-              : actions[t.view]}
+              : t.view === 'forward' && t.browser
+                ? 'Forward and open'
+                : actions[t.view]}
           {!tenant && <ArrowRightIcon />}
         </button>
       </div>
