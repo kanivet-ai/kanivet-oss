@@ -3,7 +3,7 @@ import api from '../services/api';
 import { ListSync, RealtimeSlice, StoreState, TopicHealth } from './types';
 import { PAGE_KINDS } from './pageKinds';
 import { isRolloutComplete } from './utils';
-import { notifyRolloutComplete } from '../services/islandNotifications';
+import { notifyRolloutComplete } from '../services/appNotifications';
 import {
   applyRealtimeEvents,
   findItem,

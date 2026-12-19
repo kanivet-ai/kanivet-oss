@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({
   cleanups: [] as Array<() => void>,
   loadAuthSummary: vi.fn(),
   beginLogin: vi.fn(),
-  islandNotify: vi.fn(),
+  notifyApp: vi.fn(),
   sessions: [] as any[],
   authLoaded: true,
 }));
@@ -34,8 +34,8 @@ vi.mock('../store', () => ({
     }),
 }));
 
-vi.mock('../services/islandNotifications', () => ({
-  islandNotify: state.islandNotify,
+vi.mock('../services/appNotifications', () => ({
+  notifyApp: state.notifyApp,
 }));
 
 vi.mock('../services/cloudService', () => ({
@@ -48,7 +48,7 @@ afterEach(() => {
   state.cleanups.splice(0).forEach((cleanup) => cleanup());
   state.loadAuthSummary.mockReset();
   state.beginLogin.mockReset();
-  state.islandNotify.mockReset();
+  state.notifyApp.mockReset();
   vi.useRealTimers();
 });
 

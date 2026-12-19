@@ -1,3 +1,4 @@
+import { core, openSpaces } from './spaces/bridge';
 import React, { useEffect, useState, useRef } from 'react';
 import { ClusterSelector } from './ClusterSelector';
 import { QuickClusterSearch } from './QuickClusterSearch';
@@ -101,6 +102,9 @@ export const ClusterSelectorModal: React.FC<ClusterSelectorModalProps> = ({
               Cloud Discovery
             </button>
           </div>
+          {core && (
+            <button className="ap-btn ap-btn--sm" onClick={() => { onClose(); openSpaces(); }}>Spaces</button>
+          )}
           <button
             className="cluster-selector-modal-close"
             onClick={onClose}

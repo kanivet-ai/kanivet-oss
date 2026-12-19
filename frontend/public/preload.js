@@ -1,10 +1,19 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
-  writeLog: (message) => ipcRenderer.invoke('write-log', message),
-  island: {
-    notify: (opts) => ipcRenderer.invoke('island:notify', opts),
+  herdr: {
+    request: (action, params) => ipcRenderer.invoke('herdr:request', action, params),
+    input: (id, action, value) => ipcRenderer.send('herdr:input', id, action, value),
+    listen: (callback, viewer) => {
+      // Filter before contextBridge copies the payload into the page.
+      const listener = (_, id, event, data) => {
+        if (viewer === undefined || viewer === id) callback(id, event, data);
+      };
+      ipcRenderer.on('herdr:stream', listener);
+      return () => ipcRenderer.removeListener('herdr:stream', listener);
+    },
   },
+  writeLog: (message) => ipcRenderer.invoke('write-log', message),
   ai: {
     pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
     openEditorUrl: (url) => ipcRenderer.invoke('shell:openEditorUrl', url),

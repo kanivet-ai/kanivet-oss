@@ -117,6 +117,7 @@ function loadElectronMain(t) {
       app,
       BrowserWindow: FakeBrowserWindow,
       ipcMain: {
+        on() {},
         handle(channel, handler) {
           ipcHandlers.set(channel, handler);
         },
@@ -173,7 +174,6 @@ test('startup activate race does not create a duplicate frontend window', async 
     runLegacyHostedIdentityCleanupImpl: () => ({ errorCount: 0 }),
     startBackendImpl: () => backendStartup.promise,
     createTrayImpl: () => {},
-    initDynamicIslandImpl: () => {},
     startPeriodicUpdateCheckImpl: () => {},
   });
 
@@ -223,7 +223,6 @@ test('the window opens while the backend starts, and the renderer can pull the p
     settingsStoreImpl: new FakeStore(),
     startBackendImpl: () => backendStartup.promise,
     createTrayImpl: () => {},
-    initDynamicIslandImpl: () => {},
     startPeriodicUpdateCheckImpl: () => {},
   });
   assert.equal(BrowserWindow.instances.length, 1);
@@ -254,7 +253,6 @@ test('the renderer still gets an answer when the backend never reports a port', 
         throw new Error('spawn EACCES');
       },
       createTrayImpl: () => {},
-      initDynamicIslandImpl: () => {},
       startPeriodicUpdateCheckImpl: () => {},
     }),
   );
@@ -276,7 +274,6 @@ test('the renderer gets the port even when the rest of startup fails', async (t)
       createTrayImpl: () => {
         throw new Error('tray unavailable');
       },
-      initDynamicIslandImpl: () => {},
       startPeriodicUpdateCheckImpl: () => {},
     }),
   );

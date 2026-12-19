@@ -14,7 +14,7 @@ vi.mock('../services/api', () => ({
     getResourceEvents: (...args: any[]) => api.getResourceEvents(...args),
   },
 }));
-vi.mock('../services/islandNotifications', () => ({
+vi.mock('../services/appNotifications', () => ({
   notifyDrainComplete: () => {},
   notifyRolloutComplete: () => {},
 }));

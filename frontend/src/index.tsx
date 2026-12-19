@@ -34,9 +34,6 @@ if (typeof window !== 'undefined' && !(window as any).electronAPI) {
   (window as any).electronAPI = {
     writeLog: (msg: string) => console.log('[Log]', msg),
     onClearCache: () => () => {},
-    island: {
-      notify: async () => undefined,
-    },
     backend: {
       onPortChanged: () => () => {},
     },

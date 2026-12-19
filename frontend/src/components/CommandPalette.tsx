@@ -1,3 +1,4 @@
+import { core, openSpaces } from './spaces/bridge';
 import { IMAGE_REF_KIND, imagePaletteResults, imageRefFromQuery } from './images/imagePalette';
 import { openImageTab } from './images/openImageTab';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
@@ -146,6 +147,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose }) => {
       description: 'Open a container image: config, layers and files',
       category: 'Commands',
     },
+    ...(core ? [{ id: 'open-spaces', name: 'Open Spaces', description: 'Herdr agents and terminals', category: 'Commands' }] : []),
     ...AI_PALETTE_COMMANDS,
   ];
   const topologyModeRef = useRef(false);
@@ -644,6 +646,11 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose }) => {
       if (id === 'inspect-image') {
         handleInputChange({ target: { value: '> inspect image ' } } as React.ChangeEvent<HTMLInputElement>);
         inputRef.current?.focus();
+        return;
+      }
+      if (id === 'open-spaces') {
+        onClose();
+        openSpaces();
         return;
       }
       if (runAIPaletteCommand(id, currentTab)) {

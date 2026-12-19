@@ -7,16 +7,18 @@ interface PodLogsProps {
   containers?: any[];
   initContainers?: any[];
   initialContainer?: string;
+  initialPrevious?: boolean;
   active?: boolean;
 }
 
-const PodLogs = ({ cluster, namespace, name, containers, initContainers, initialContainer, active }: PodLogsProps) => (
+const PodLogs = ({ cluster, namespace, name, containers, initContainers, initialContainer, initialPrevious, active }: PodLogsProps) => (
   <LogViewer
     cluster={cluster}
     namespace={namespace}
     name={name}
     kind="pod"
     initialContainer={initialContainer}
+    initialPrevious={initialPrevious}
     active={active}
     containers={[
       ...(containers || []).map((c: any) => ({ name: c.name, init: false })),

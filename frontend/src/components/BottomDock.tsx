@@ -304,7 +304,7 @@ const BottomDock = () => {
                   }}
                 >
                   {tab.type === 'logs' && (
-                    <PodLogs key={tab.resource.initialContainer} initialContainer={tab.resource.initialContainer}
+                    <PodLogs key={tab.resource.suggestionId || tab.resource.initialContainer} initialPrevious={tab.resource.initialPrevious} initialContainer={tab.resource.initialContainer}
                       cluster={tab.cluster}
                       namespace={tab.resource.metadata?.namespace || 'default'}
                       name={tab.resource.metadata?.name || ''}

@@ -10,7 +10,7 @@
     "build:standalone": "vite build",
     "preview": "vite preview",
     "test": "npm run test:node && npm run test:unit",
-    "test:node": "node --test public/legacyHostedIdentityMigration.test.js public/windowState.test.js public/backendLog.test.js public/electron.test.js public/preload.test.js src/utils/legacyChatSessionMigration.test.js",
+    "test:node": "node --test public/herdr.test.js public/legacyHostedIdentityMigration.test.js public/windowState.test.js public/backendLog.test.js public/electron.test.js public/preload.test.js src/utils/legacyChatSessionMigration.test.js",
     "test:unit": "vitest run",
     "typecheck": "tsc --noEmit",
     "electron": "electron .",
@@ -34,7 +34,8 @@
   },
   "build": {
     "appId": "com.kanivet.app",
-    "productName": "kanivet",
+    "afterPack": "./scripts/bundle-core.cjs",
+    "productName": "Kanivet",
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -42,6 +43,8 @@
     "files": [
       "build/**/*",
       "public/backendLog.js",
+      "public/herdr.js",
+      "public/herdrPrograms.json",
       "public/electron.js",
       "public/legacyHostedIdentityMigration.js",
       "public/preload.js",
@@ -134,7 +137,6 @@
     "chart.js": "^4.5.0",
     "chartjs-plugin-zoom": "^2.2.0",
     "clsx": "^2.0.0",
-    "electron-dynamic-island": "^1.1.0",
     "electron-store": "^8.1.0",
     "electron-updater": "^6.6.2",
     "js-yaml": "^4.1.0",
@@ -148,6 +150,7 @@
     "xterm-addon-fit": "^0.8.0",
     "xterm-addon-search": "^0.13.0",
     "xterm-addon-web-links": "^0.9.0",
+    "xterm-addon-webgl": "^0.16.0",
     "zustand": "^4.4.7"
   },
   "devDependencies": {

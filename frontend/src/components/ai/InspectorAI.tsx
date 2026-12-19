@@ -1,3 +1,5 @@
+import {core,openSpaces,resourceDraft} from '../spaces/bridge';
+import {LayersIcon} from '@radix-ui/react-icons';
 import { useInvestigations, caseKey } from '../health/investigation';
 import { useIssues } from '../health/healthStore';
 import { issueInvestigateSeed } from './aiContext';
@@ -41,6 +43,13 @@ const ScopedAsk = ({ cluster, r, uid }: { cluster: string; r: AIRef; uid?: strin
     );
   return (
     <>
+      {core && (
+        <button className="quick-action-btn" title="Review a resource reference before pasting it into a Herdr session"
+          onClick={() => openSpaces(resourceDraft(cluster, r))}>
+          <span className="ap-action-icon"><LayersIcon /></span>
+          <span className="ap-action-label">Ask in Spaces</span>
+        </button>
+      )}
       {issue && (
         <AIButton
           variant="action"

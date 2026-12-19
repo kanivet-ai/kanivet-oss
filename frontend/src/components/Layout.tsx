@@ -1,6 +1,9 @@
+import ResourceSuggestion from './spaces/ResourceSuggestion';
+import { useSpacesShortcut } from './spaces/useSpacesShortcut';
+import { useBackgroundAgents } from './spaces/agentAlerts';
+import SpaceSettings from './spaces/SpaceSettings';
 import { restoreSelectedRow } from '../store/waitForListItem';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { notifyWelcome } from '../services/islandNotifications';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import TreeSidebar from './TreeSidebar';
 import CenterPaneSplitContainer from './CenterPaneSplitContainer';
 import TabBar from './TabBar';
@@ -60,7 +63,35 @@ const PaneBoundary = ({ view, children }: { view: (s: StoreState) => string; chi
   return <ViewErrorBoundary resetKey={resetKey}>{children}</ViewErrorBoundary>;
 };
 
+const Spaces = lazyView(() => import('./spaces/Spaces'));
+
 const Layout = () => {
+  const [spacesOpen, setSpacesOpen] = useState(() => {
+    try { return !!(window as any).electronAPI?.herdr && localStorage.getItem('kanivet.spaces.open') === '1'; }
+    catch { return false; }
+  });
+  useBackgroundAgents(spacesOpen);
+  const [browse, setBrowse] = useState(false);
+  const showCluster = !spacesOpen || browse;
+  const toggleSpaces = useCallback(() => {
+    if (browse) setBrowse(false);
+    else setSpacesOpen(v => !v);
+  }, [browse]);
+  useSpacesShortcut(toggleSpaces);
+  const [evidence, setEvidence] = useState('');
+  useEffect(() => {
+    const open = (event: Event) => {
+      const text = (event as CustomEvent).detail;
+      if (typeof text === 'string') setEvidence(text);
+      setBrowse(false);
+      setSpacesOpen(true);
+    };
+    window.addEventListener('kanivet:spaces', open);
+    return () => window.removeEventListener('kanivet:spaces', open);
+  }, []);
+  useEffect(() => {
+    try { localStorage.setItem('kanivet.spaces.open', spacesOpen ? '1' : '0'); } catch { /* session only */ }
+  }, [spacesOpen]);
   const {
     loadClusters,
     loadClusterAliases,
@@ -135,6 +166,14 @@ const Layout = () => {
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [showClusterSelector, setShowClusterSelector] = useState(false);
   const [showThemeSettings, setShowThemeSettings] = useState(false);
+  useEffect(() => {
+    const show = () => {
+      setShowThemeSettings(true);
+      requestAnimationFrame(() => document.querySelector('.space-settings')?.scrollIntoView({block:'nearest'}));
+    };
+    window.addEventListener('kanivet:space-settings', show);
+    return () => window.removeEventListener('kanivet:space-settings', show);
+  }, []);
   const [showComponentLibrary, setShowComponentLibrary] = useState(false);
   const { focusArea, hasListItems, hasDetailData, hasDetailTabs, isDetailsPanelCollapsed } = useStore(useShallow((s) => {
     const t = s.getCurrentTabState();
@@ -151,7 +190,7 @@ const Layout = () => {
   }, []);
 
   useEffect(() => {
-    loadClusters().then(() => notifyWelcome(useStore.getState().clusters.length)).catch(() => {});
+    loadClusters().catch(() => {});
     loadClusterAliases();
     hydrateFromStorage();
   }, [loadClusters, loadClusterAliases, hydrateFromStorage]);
@@ -178,11 +217,11 @@ const Layout = () => {
 
   // Auto-open cluster selector when no tabs are open
   useEffect(() => {
-    if (activeTabs.length === 0 && !currentTab) {
+    if (!spacesOpen && activeTabs.length === 0 && !currentTab) {
       const timer = setTimeout(() => setShowClusterSelector(true), 100);
       return () => clearTimeout(timer);
     }
-  }, [activeTabs.length, currentTab]);
+  }, [activeTabs.length, currentTab, spacesOpen]);
 
   useEffect(() => {
     if (!showThemeSettings && !showComponentLibrary) return;
@@ -630,10 +669,24 @@ const Layout = () => {
       <ToastContainer>
         <UpdateBanner />
       </ToastContainer>
-      <TabBar onOpenSettings={() => setShowThemeSettings(true)} />
+      <TabBar
+        spacesOpen={spacesOpen}
+        browsingCluster={browse}
+        onClusterTabClick={() => { if (spacesOpen) setBrowse(true); }}
+        toggleSpaces={toggleSpaces}
+        onOpenSettings={() => setShowThemeSettings(true)}
+      />
       <FeatureTour />
       <div className="layout-body">
-        <div className="main-content">
+        <ResourceSuggestion onOpen={() => { if (spacesOpen) setBrowse(true); }} />
+        {spacesOpen && (
+          <Spaces browse={browse} setBrowse={setBrowse} evidence={evidence} clearEvidence={() => setEvidence('')}
+            inspector={currentTab && (hasDetailData || hasDetailTabs) ? (
+              <PaneBoundary view={detailView}><DetailView /></PaneBoundary>
+            ) : null}
+          />
+        )}
+        <div className="main-content" style={!showCluster ? { display: 'none' } : undefined}>
           <TreeSidebar />
           <div style={{ display: 'flex', flex: 1, overflow: 'hidden', position: 'relative' }}>
             {!currentTab ? (
@@ -671,7 +724,7 @@ const Layout = () => {
                   </PaneBoundary>
                   <BottomDock />
                 </div>
-                {(hasDetailData || hasDetailTabs) && (
+                {showCluster && (hasDetailData || hasDetailTabs) && (
                   <PaneBoundary view={detailView}>
                     <DetailView />
                   </PaneBoundary>
@@ -733,6 +786,7 @@ const Layout = () => {
               </svg>
             </button>
             <ThemeSettings onOpenComponentLibrary={() => setShowComponentLibrary(true)} />
+            <SpaceSettings />
           </div>
         </div>
       )}

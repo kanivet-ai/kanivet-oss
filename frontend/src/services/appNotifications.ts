@@ -1,23 +1,22 @@
-export interface IslandOptions {
+export interface AppNotice {
   type: 'success' | 'error' | 'info' | 'warning';
   message: string;
-  icon?: string;
   duration?: number;
 }
 
-export interface IslandRules {
+export interface NoticeRules {
   cooldownMs?: number;
   backgroundOnly?: boolean;
   ignoreGlobalGap?: boolean;
 }
 
-export const createIslandGate = (deps: { now?: () => number; hasFocus?: () => boolean } = {}) => {
+export const createNoticeGate = (deps: { now?: () => number; hasFocus?: () => boolean } = {}) => {
   const now = deps.now || (() => Date.now());
   const hasFocus = deps.hasFocus || (() => typeof document !== 'undefined' && document.hasFocus());
   const lastByKey = new Map<string, number>();
   let lastGlobal = -Infinity;
   return {
-    allows(key: string, rules: IslandRules = {}): boolean {
+    allows(key: string, rules: NoticeRules = {}): boolean {
       if (rules.backgroundOnly && hasFocus()) return false;
       const t = now();
       const last = lastByKey.get(key);
@@ -35,39 +34,32 @@ export const createIslandGate = (deps: { now?: () => number; hasFocus?: () => bo
   };
 };
 
-const gate = createIslandGate();
+const gate = createNoticeGate();
 
-export const islandNotify = (key: string, opts: IslandOptions, rules?: IslandRules) => {
-  const island = (window as any).electronAPI?.island;
-  if (!island?.notify) return;
-  if (!gate.allows(key, rules)) return;
-  Promise.resolve(island.notify(opts)).catch(() => {});
+export const notifyApp = (key: string, opts: AppNotice, rules?: NoticeRules) => {
+  if (typeof window === 'undefined' || !gate.allows(key, rules)) return;
+  if (rules?.backgroundOnly) {
+    // Opt-in agent alerts use the OS notification center. The chime has its own setting.
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      new Notification('Kanivet', { body: opts.message, tag: key, silent: true });
+    }
+    return;
+  }
+  window.dispatchEvent(new CustomEvent<AppNotice>('kanivet:notice', { detail: opts }));
 };
 
-export const notifyWelcome = (clusterCount: number) =>
-  islandNotify(
-    'welcome',
-    {
-      type: 'info',
-      message: clusterCount > 0 ? `Kanivet ready — ${clusterCount} cluster${clusterCount === 1 ? '' : 's'}` : 'Kanivet ready',
-      icon: 'check',
-      duration: 3500,
-    },
-    { cooldownMs: Number.MAX_SAFE_INTEGER }
-  );
-
 export const notifyRolloutComplete = (name: string) =>
-  islandNotify(
+  notifyApp(
     `rollout:${name}`,
-    { type: 'success', message: `${name} rolled out`, icon: 'check', duration: 4000 },
+    { type: 'success', message: `${name} rolled out`, duration: 4000 },
     { cooldownMs: 120000 }
   );
 
 export const notifyDrainComplete = (node: string, ok: boolean) =>
-  islandNotify(
+  notifyApp(
     `drain:${node}`,
     ok
-      ? { type: 'success', message: `Node ${node} drained`, icon: 'check', duration: 4500 }
+      ? { type: 'success', message: `Node ${node} drained`, duration: 4500 }
       : { type: 'error', message: `Drain failed on ${node}`, duration: 5000 },
     { cooldownMs: 30000 }
   );

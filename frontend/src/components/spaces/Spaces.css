@@ -1,0 +1,897 @@
+/* Keep normal text and xterm's cell measurements in the user's monospace face. */
+@font-face {
+  font-family: 'Kanivet Symbols';
+  src: url('./SymbolsNerdFont-Regular.ttf') format('truetype');
+  unicode-range: U+E000-F8FF, U+F0000-FFFFD;
+  font-display: swap;
+}
+
+.ks,
+.ks-center,
+.ks-sidebar,
+.ks-pane,
+.ks-panes,
+.ks-inspector,
+.ks-line,
+.ks button,
+.ks-strip,
+.ks-empty {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.ks,
+.ks-center,
+.ks-pane,
+.ks-panes,
+.ks-xterm,
+.ks-strip,
+.ks-repo {
+  flex: 1;
+}
+.ks,
+.ks * {
+  box-sizing: border-box;
+}
+.ks {
+  font: var(--font-base) / 1.45 var(--font-sans);
+  background: var(--content);
+  overflow: hidden;
+}
+.ks button,
+.ks-line {
+  align-items: center;
+  gap: 7px;
+}
+.ks button {
+  font: inherit;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  border: none;
+  border-radius: var(--radius-sm, 6px);
+  padding: 6px 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.ks button:hover,
+.ks button:focus-visible {
+  background: var(--hover);
+  color: var(--text);
+}
+.ks button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ks :focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.ks .xterm textarea {
+  outline: none;
+}
+.ks svg {
+  flex: none;
+}
+.ks-line > span,
+.ks-entry > span,
+.ks-strip span,
+.ks small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.ks-line > span,
+.ks-entry > span {
+  flex: 1;
+}
+.ks small,
+.ks-label,
+.ks-path,
+.ks-footer,
+.ks-dialog p {
+  color: var(--text2);
+  font-size: var(--font-sm);
+}
+.ks-sidebar,
+.ks-center,
+.ks-pane,
+.ks-empty,
+.ks-panes.vertical {
+  flex-direction: column;
+}
+.ks {
+  --rail: var(--sidebar);
+  --surface: var(--content);
+  --selection: var(--blue-soft);
+  font-size: 12.5px;
+}
+.ks-sidebar {
+  background: var(--rail);
+  border-right: 1px solid var(--hair);
+  width: clamp(210px, 17vw, 262px);
+  padding: 8px 8px 0;
+  flex: none;
+  overflow: auto;
+}
+.ks-sidebar svg,
+.ks-bar svg,
+.ks-path > button svg {
+  width: 14px;
+  height: 14px;
+}
+.ks-sidebar .ks-search {
+  border-radius: 6px;
+  border-color: var(--hair);
+  padding: 4px 8px;
+  height: 28px;
+  margin-bottom: 2px;
+}
+.ks-sidebar .ks-search input::placeholder {
+  color: var(--text2);
+}
+.ks-line {
+  flex: none;
+}
+.ks input,
+.ks select,
+.ks-dialog textarea,
+.ks-search {
+  font: inherit;
+  color: var(--text);
+  background: var(--hover);
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  padding: 8px 10px;
+  width: 100%;
+  min-width: 0;
+}
+.ks .ks-search input {
+  border: none;
+  background: none;
+  padding: 0;
+  outline: none;
+}
+.ks-search {
+  color: var(--text2);
+  margin-bottom: 6px;
+}
+.ks-search:focus-within {
+  border-color: var(--blue);
+}
+.ks-label {
+  padding: 3px 2px 2px 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  gap: 1px;
+}
+.ks-label button {
+  padding: 5px;
+}
+.ks-entry {
+  width: 100%;
+  text-align: left;
+}
+.ks-sidebar .ks-entry {
+  height: 29px;
+  border-radius: 7px;
+  padding: 0 8px;
+  color: var(--text2);
+}
+.ks-sidebar .ks-entry b {
+  font-weight: 550;
+  color: var(--text);
+}
+.ks-sidebar .ks-entry small {
+  font-size: 11px;
+  max-width: 48%;
+}
+.ks-sidebar .ks-spaces .ks-entry {
+  color: var(--text);
+}
+.ks-sidebar .chosen,
+.ks-sidebar .chosen:hover {
+  background: var(--selection);
+  color: var(--text);
+}
+.ks-square {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  flex: none;
+  margin: 0 4px 0 2px;
+}
+.ks-program {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.ks-group {
+  width: 100%;
+  justify-content: space-between;
+}
+.ks-agents .ks-group {
+  font-size: 11px;
+  color: var(--text2);
+  height: 26px;
+}
+.ks-agents .working,
+.ks-agents .blocked {
+  color: var(--orange);
+}
+.ks-agents .error {
+  color: var(--red);
+}
+.ks-sidebar .ks-dot,
+.ks-strip .ks-dot {
+  width: 6px;
+  height: 6px;
+}
+.ks-dot.idle {
+  background: none;
+  border: 1px solid var(--text3);
+}
+.ks-strip .ks-dot.idle {
+  display: none;
+}
+.ks .ks-dot.working {
+  background: transparent;
+  border: 1.5px solid var(--orange);
+  border-top-color: transparent;
+  width: 10px;
+  height: 10px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ks-dot.working {
+    animation: ks-spin 1.2s linear infinite;
+  }
+}
+@keyframes ks-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.ks-dot {
+  width: 7px;
+  height: 7px;
+  display: inline-block;
+  border-radius: 50%;
+  background: var(--text3);
+  flex: none;
+}
+.ks-dot.working,
+.ks-dot.live {
+  background: var(--green);
+}
+.ks-dot.done {
+  background: var(--blue);
+}
+.ks-dot.blocked {
+  background: var(--orange);
+}
+.ks-dot.error {
+  background: var(--red);
+}
+.ks-spaces,
+.ks-agents,
+.ks-shells {
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.ks-spaces {
+  flex: 1 1 auto;
+  min-height: 30px;
+  max-height: calc(50% - 60px);
+  margin-bottom: 8px;
+}
+.ks-spaces + .ks-label {
+  border-top: 1px solid var(--hair);
+  padding-top: 7px;
+}
+.ks-agents {
+  flex: 0 1 auto;
+  min-height: 85px;
+  max-height: 55vh;
+  margin-bottom: 10px;
+}
+.ks-agents > small {
+  padding: 10px;
+}
+.ks-shells {
+  max-height: 24vh;
+  min-height: 30px;
+  flex: 0 1 auto;
+}
+.ks-bottom {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-top: 1px solid var(--hair);
+  margin-top: auto;
+  padding: 3px 0;
+  flex: none;
+}
+.ks-bottom button {
+  flex: 0 1 auto;
+  min-width: 28px;
+  padding: 5px;
+  color: var(--text2);
+  font-size: 11.5px;
+  gap: 5px;
+}
+.ks-bottom button:first-child {
+  margin-right: auto;
+}
+.ks-bottom button:last-child {
+  flex: none;
+}
+.ks-bottom span,
+.ks-pop button span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ks-center {
+  position: relative;
+  background: var(--rail);
+  padding-right: 0;
+  container-type: inline-size;
+}
+.ks-heading {
+  border-bottom: 1px solid var(--hair);
+  min-height: 32px;
+}
+.ks-bar {
+  padding: 0 6px;
+  background: var(--win);
+  border-bottom: 1px solid var(--hair);
+  gap: 2px;
+  color: var(--text2);
+  height: 37px;
+}
+.ks-bar > button {
+  padding: 5px 7px;
+  font-size: 12px;
+}
+.ks-strip {
+  flex: 0 1 auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+  align-self: stretch;
+}
+.ks-strip::-webkit-scrollbar {
+  display: none;
+}
+.ks-tab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  border-radius: 0;
+  border-right: 1px solid var(--hair);
+  max-width: 212px;
+  position: relative;
+}
+.ks-tab:not(.on):is(:hover, :focus-within) {
+  background: var(--hover);
+  color: var(--text);
+}
+.ks-tab > button:is(:hover, :focus-visible) {
+  background: transparent;
+}
+.ks-tab > button:first-child {
+  height: 100%;
+  padding: 0 8px 0 12px;
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+}
+.ks-tab.on {
+  box-shadow: inset 0 2px var(--blue);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+}
+.ks-tab:not(.on) .ks-program {
+  opacity: 0.72;
+}
+.ks-tab .ks-close {
+  padding: 5px;
+  margin-right: 4px;
+  color: var(--text2);
+}
+.ks-tab .ks-close:is(:hover, :focus-visible) {
+  color: var(--text);
+}
+.ks-tab .ks-close:hover svg {
+  stroke: currentColor;
+  stroke-width: 0.6px;
+}
+.ks-tab .ks-close svg {
+  width: 11px;
+  height: 11px;
+}
+.ks-tab:not(.on) .ks-close {
+  opacity: 0;
+  pointer-events: none;
+}
+.ks-tab:not(.on):is(:hover, :focus-within) .ks-close {
+  opacity: 1;
+  pointer-events: auto;
+}
+.ks button.on {
+  background: var(--selection);
+  color: var(--text);
+}
+.ks-work {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  background: var(--surface);
+  border-radius: 0;
+  overflow: hidden;
+}
+.ks-side {
+  position: relative;
+  display: flex;
+  width: min(42%, 520px);
+  border-left: 1px solid var(--hair);
+  background: var(--card);
+}
+.ks-side .ks-heading {
+  padding-right: 25px;
+  font-size: 12px;
+}
+.ks-side .ks-side-close {
+  position: absolute;
+  right: 6px;
+  top: 15px;
+  padding: 5px;
+}
+@container (max-width:670px) {
+  .ks-bar > button[aria-pressed]:has(.ks-caption) .ks-caption {
+    display: none;
+  }
+  .ks-side {
+    position: absolute;
+    right: 0;
+    top: 37px;
+    bottom: 28px;
+    width: min(95%, 390px);
+    z-index: 6;
+    box-shadow: -8px 0 18px #0002;
+  }
+}
+.ks-path,
+.ks-footer {
+  padding: 2px 12px;
+  font-size: 12px;
+}
+.ks-path {
+  height: 32px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--hair);
+}
+.ks-path b {
+  color: var(--text);
+  font-weight: 550;
+}
+.ks-path button,
+.ks-footer button {
+  padding: 4px;
+}
+.ks-footer {
+  font-size: 11px;
+}
+.ks-pane {
+  position: relative;
+  background: var(--content);
+  overflow: hidden;
+}
+.ks-pane + .ks-pane {
+  border-left: 1px solid var(--hair);
+  border-top: 1px solid var(--hair);
+}
+.ks-pane.is-focused .ks-path {
+  background: var(--surface);
+}
+.ks-xterm {
+  min-height: 0;
+  background: var(--content);
+  padding: 10px 6px 6px 12px;
+  overflow: hidden;
+}
+:root:not([data-theme='light']) .ks-xterm {
+  background: #21252b;
+}
+.ks-terminal-host,
+.ks-xterm .xterm {
+  height: 100%;
+}
+.ks-xterm .xterm-viewport {
+  scrollbar-width: thin;
+}
+.ks-find {
+  position: absolute;
+  top: 38px;
+  right: 10px;
+  z-index: 5;
+  background: var(--card);
+  border-radius: 9px;
+  padding: 5px;
+}
+.ks-warning,
+.ks-connection {
+  color: var(--orange);
+  padding: 6px 12px;
+  overflow-wrap: anywhere;
+}
+.ks-connection {
+  position: absolute;
+  bottom: 15px;
+  left: 15px;
+  background: var(--card);
+  border-radius: 8px;
+}
+.ks-inspector {
+  max-width: min(42vw, calc(100% - 600px));
+  overflow: hidden;
+}
+.ks-footer {
+  min-height: 28px;
+}
+.ks-empty {
+  margin: auto;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  padding: 24px;
+  color: var(--text2);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.ks-empty > svg {
+  width: 36px;
+  height: 36px;
+  color: var(--blue);
+}
+.ks-empty h2 {
+  color: var(--text);
+  font-size: var(--font-xl);
+  margin: 0;
+}
+.ks-empty p {
+  margin: 0;
+}
+.ks-empty .ks-line {
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 100%;
+}
+.ks-empty button,
+.ks-dialog button {
+  background: var(--hover);
+}
+.ks .ks-primary {
+  background: var(--blue);
+  color: white;
+}
+.ks .ks-danger {
+  background: var(--red);
+  color: white;
+}
+.ks-dialog {
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--hair);
+  border-radius: 15px;
+  width: min(460px, 90vw);
+  max-height: 85vh;
+  padding: 18px;
+  box-shadow: 0 16px 70px #0005;
+  margin: auto;
+}
+.ks-dialog::backdrop {
+  background: #0005;
+}
+.ks-heading {
+  font-size: var(--font-md);
+  font-weight: 600;
+  padding: 0 0 8px;
+  margin-bottom: 12px;
+}
+.ks-dialog label {
+  display: block;
+  margin: 10px 0;
+}
+.ks-dialog input,
+.ks-dialog select {
+  margin-top: 4px;
+}
+.ks-dialog textarea {
+  min-height: 180px;
+  font-family: var(--font-mono);
+  font-size: var(--font-sm);
+  margin-bottom: 12px;
+}
+.ks-dialog [role='alert'],
+.ks-repo [role='alert'] {
+  color: var(--red);
+  overflow-wrap: anywhere;
+}
+.ks-repo {
+  overflow: auto;
+  padding: 16px;
+  user-select: text;
+}
+.ks-repo pre,
+.ks-repo > button {
+  font: var(--font-sm) / 1.65 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ks-repo > button {
+  width: 100%;
+  text-align: left;
+}
+.ks-add {
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 10%, transparent);
+}
+.ks-del {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+}
+
+.ks-panes {
+  position: relative;
+}
+.ks-divider {
+  position: absolute;
+  top: 0;
+  width: 6px;
+  bottom: 0;
+  cursor: col-resize;
+  transform: translateX(-50%);
+  z-index: 4;
+  touch-action: none;
+}
+.vertical > .ks-divider {
+  height: 6px;
+  width: 100%;
+  left: 0;
+  bottom: auto;
+  cursor: row-resize;
+  transform: translateY(-50%);
+}
+.ks-divider:hover,
+.ks-divider:focus-visible {
+  background: var(--blue-soft);
+}
+.ks-inspector .detail-view {
+  max-width: 100%;
+}
+/* Let cluster content and the session footer share the column beside Spaces. */
+.layout-body:has(> .ks-browse) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.ks.ks-browse {
+  display: contents;
+}
+.ks-browse > .ks-sidebar {
+  grid-area: 1 / 1 / 3 / 2;
+}
+.ks-browse + .main-content {
+  grid-area: 1 / 2;
+}
+.ks-browse > .ks-center {
+  grid-area: 2 / 2;
+}
+.ks-browse > .ks-center > :not(.ks-footer) {
+  display: none;
+}
+
+.ks-inspector {
+  flex: 0 1 auto;
+}
+.ks-dialog form > input {
+  margin: 8px 0;
+}
+.ks-dialog .ks-line {
+  flex-wrap: wrap;
+}
+.ks-session {
+  position: relative;
+}
+.ks-session .ks-peek {
+  display: none;
+  position: absolute;
+  right: 0;
+  top: 2px;
+  background: var(--win);
+  height: 25px;
+}
+.ks-session:is(:hover, :focus-within) .ks-peek {
+  display: flex;
+}
+.ks-session:is(:hover, :focus-within) .ks-entry {
+  padding-right: 8px;
+}
+.ks-preview {
+  font: var(--font-sm) / 1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 50vh;
+  overflow: auto;
+  user-select: text;
+  padding: 10px;
+  background: var(--content);
+  border-radius: 8px;
+}
+
+@font-face {
+  font-family: 'Kanivet Mono';
+  src: url('./JetBrainsMono-Variable.ttf') format('truetype');
+  font-weight: 100 800;
+}
+@font-face {
+  font-family: 'Kanivet Mono';
+  src: url('./JetBrainsMono-Italic-Variable.ttf') format('truetype');
+  font-weight: 100 800;
+  font-style: italic;
+}
+.ks-xterm .xterm-rows {
+  font-variant-ligatures: none;
+}
+.ks-symbol {
+  position: relative;
+  display: inline-block;
+  vertical-align: top;
+  height: 100%;
+  pointer-events: none;
+}
+.ks-symbol svg {
+  position: absolute;
+  overflow: visible;
+  z-index: 1;
+  fill: currentColor;
+  font: normal 400 100px 'Kanivet Symbols';
+  letter-spacing: normal;
+}
+
+.ks-pop {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(250px, 95vw);
+  max-height: min(490px, 90vh);
+  padding: 5px;
+  border-radius: 11px;
+  background: var(--card);
+  font-size: 12.8px;
+  overflow-y: auto;
+}
+.ks-pop::backdrop {
+  background: transparent;
+}
+.ks-pop > .ks-heading {
+  display: none;
+}
+.ks-pop button {
+  width: 100%;
+  height: 31px;
+  gap: 10px;
+  padding: 0 9px;
+  border-radius: 7px;
+  background: transparent;
+  text-align: left;
+}
+.ks-pop button:hover:not(:disabled),
+.ks-pop button:focus-visible {
+  background: var(--selection);
+  outline: none;
+}
+.ks-pop button span {
+  flex: 1;
+}
+.ks-pop button small {
+  margin-left: auto;
+  font-size: 11px;
+}
+.ks-pop > small,
+.ks-pop > p {
+  display: block;
+  padding: 7px 9px 3px;
+  font-size: 11px;
+  margin: 0;
+}
+.ks-pop hr {
+  border: none;
+  border-top: 1px solid var(--hair);
+  margin: 5px 4px;
+}
+.ks-pop .ks-trees {
+  padding: 6px;
+}
+.ks-trees strong,
+.ks-trees small {
+  display: block;
+  margin: 6px 0;
+}
+.ks-pop:has(.ks-trees) {
+  width: min(410px, 90vw);
+}
+.ks-pop .ks-actions button[title='End program'] {
+  color: var(--red);
+}
+.ks-center {
+  position: relative;
+}
+.ks-entry .ks-id {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.ks-footer .ks-cluster input {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--blue);
+  appearance: auto;
+}
+.ks-footer .ks-cluster:hover {
+  color: var(--text);
+}
+.ks-footer .ks-cluster {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px;
+  cursor: pointer;
+  min-width: 24px;
+  max-width: 40%;
+}
+.ks-cluster span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ks-sidebar .ks-label {
+  color: var(--text);
+  font-weight: 600;
+}
+.ks-sidebar .chosen .ks-program,
+.ks-sidebar .chosen .ks-square {
+  color: var(--blue);
+}
+.ks-sidebar .chosen {
+  box-shadow: inset 2px 0 var(--blue);
+}
+.ks-path {
+  background: var(--win);
+}
+.ks-footer {
+  border-top: 1px solid var(--hair);
+  background: var(--win);
+}
+.ks-bar .ks-plus {
+  padding: 5px;
+  margin-inline: 3px;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+}
+.ks-xterm.ks-hide-scroll .xterm-viewport {
+  scrollbar-width: none;
+}

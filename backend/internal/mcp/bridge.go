@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/kanivet/backend/internal/mcp/install"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -100,4 +101,19 @@ func readSettingsFile(path string) (Settings, error) {
 		return st, fmt.Errorf("parse %s: %w", path, err)
 	}
 	return st, nil
+}
+
+// PreferredDesktopPort keeps previously installed HTTP clients connected across launches.
+func PreferredDesktopPort() int {
+	st, err := readSettingsFile(filepath.Join(DefaultStateDir(), "mcp.json"))
+	if err != nil || !st.Enabled || st.Token == "" {
+		return 0
+	}
+	if port := install.CodexPort(install.DefaultEnv(), st.Token); port != 0 {
+		return port
+	}
+	if st.Port >= 1024 && st.Port <= 65535 {
+		return st.Port
+	}
+	return 0
 }

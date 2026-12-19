@@ -1,0 +1,224 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { Core, summary, frame, registerHerdr } = require('./herdr');
+
+test('desktop agents use the core identity, space and shared labels, not the foreground binary name', () => {
+  const t = summary({
+    address: 'lab/t2',
+    foreground: { name: '2.1.352', cwd: '/work' },
+    status: { app: 'claude-code', state: 'blocked' },
+    labels: {
+      'herdr.space': 'sp1',
+      where: 'Lab / 1',
+      'herdr.seen': '2',
+      'herdr.pinned': '1',
+    },
+    turn: 3,
+  });
+  assert.equal(t.program, 'claude');
+  assert.equal(t.status, 'blocked');
+  assert.equal(t.spaceName, 'Lab');
+  assert.equal(t.space, 'sp1');
+  assert.equal(t.machine, 'lab');
+  assert.equal(t.pinned, true);
+  assert.equal(t.seen, 2);
+  assert.equal(t.cwd, '/work');
+  assert.equal(
+    summary({ address: 't4', argv: ['zsh'], state: 'live' }).program,
+    'shell',
+  );
+});
+function fake() {
+  const sent = [],
+    events = [];
+  const core = new Core((...args) => events.push(args));
+  core.child = { stdin: { write: (v) => sent.push(v) }, kill() {} };
+  core.buf = Buffer.alloc(0);
+  return { core, sent, events };
+}
+const hello = Buffer.from('{"result":{"framed":true}}\n');
+const reply = (id, channel) =>
+  frame(0, 0, Buffer.from(JSON.stringify({ id, result: { channel } })));
+test('fragmented handshake and early repaint, concurrent channels, credit and detach', async () => {
+  const { core, sent, events } = fake();
+  const params = { cols: 80, rows: 30, terminal: 't1', id: 'a' };
+  const a = core.request('attach', params);
+  const b = core.request('attach', { ...params, id: 'b', terminal: 'lab/t2' });
+  const stream = Buffer.concat([
+    hello,
+    frame(7, 0, Buffer.from('early')),
+    reply(2, 8),
+    reply(1, 7),
+    frame(8, 0, Buffer.from('later')),
+  ]);
+  for (const byte of stream) core.receive(Buffer.from([byte]));
+  await Promise.all([a, b]);
+  assert.deepEqual(
+    events
+      .filter((e) => e[1] === 'data')
+      .map(([id, , v]) => [id, v.toString()]),
+    [
+      ['a', 'early'],
+      ['b', 'later'],
+    ],
+  );
+  core.input('a', 'credit', 5);
+  assert.deepEqual(sent.at(-1), frame(7, 1, Buffer.from([5, 0, 0, 0])));
+  core.input('b', 'resize', { cols: 90, rows: 22 });
+  assert.deepEqual(sent.at(-1), frame(8, 3, Buffer.from([90, 0, 22, 0])));
+  core.input('a', 'detach');
+  core.input('a', 'input', 'should not be sent');
+  assert.deepEqual(sent.at(-1), frame(7, 2, Buffer.alloc(0)));
+  core.input('b', 'binary', '\x1b[M\x60\xe9\x27');
+  assert.deepEqual(sent.at(-1), frame(8, 0, Buffer.from([27, 91, 77, 96, 233, 39])));
+  core.input('b', 'input', 'é');
+  assert.deepEqual(sent.at(-1), frame(8, 0, Buffer.from('é')));
+  core.close();
+});
+test('unmount before attach response never leaves an attached viewer', async () => {
+  const { core, sent, events } = fake();
+  const attaching = core.request('attach', {
+    id: 'left',
+    terminal: 't1',
+    cols: 80,
+    rows: 30,
+  });
+  core.input('left', 'detach');
+  core.receive(Buffer.concat([hello, reply(1, 99)]));
+  await attaching;
+  assert.equal(events.length, 0);
+  assert.deepEqual(sent.at(-1), frame(99, 2, Buffer.alloc(0)));
+  core.close();
+});
+test('reject invalid operations and frame sources before connecting', async () => {
+  const c = new Core(() => {});
+  await assert.rejects(
+    c.request('run', { program: 'sh -c something' }),
+    /Unknown program/,
+  );
+  await assert.rejects(
+    c.request('attach', { terminal: 't1', cols: -1 }),
+    /Invalid viewer/,
+  );
+  await assert.rejects(
+    c.request('repo', { view: 'show', file: '../secret' }),
+    /Invalid path/,
+  );
+  await assert.rejects(
+    c.request('label', { terminal: 't1', key: 'herdr.space', value: 'zap' }),
+    /Invalid label/,
+  );
+  assert.ok(!c.child);
+  let request;
+  const wc = { mainFrame: { url: 'file:///tmp/other.html' } };
+  registerHerdr(
+    {
+      handle(_, fn) {
+        request = fn;
+      },
+      on() {},
+    },
+    () => ({ isDestroyed: () => false, webContents: wc }),
+    () => 'file:///app/index.html',
+  );
+  assert.throws(
+    () => request({ sender: wc, senderFrame: wc.mainFrame }, 'list'),
+    /Untrusted/,
+  );
+  assert.throws(
+    () =>
+      request(
+        { sender: wc, senderFrame: { url: 'file:///app/index.html' } },
+        'list',
+      ),
+    /Untrusted/,
+  );
+});
+test('launch maps only catalog argv and enables recovery without inheriting parent', async () => {
+  const c = new Core(() => {});
+  c.rpc = async (method, p) => {
+    assert.equal(method, 'terminal.run');
+    assert.deepEqual(p.argv, ['codex', '--no-daemon']);
+    assert.equal(p.keep, true);
+    assert.equal(p.no_parent, true);
+    assert.equal(p.on, 'dev');
+    assert.equal(p.labels['kanivet.space'], 'a');
+    assert.equal(p.cwd, '/a b');
+    return { address: 'dev/t7', labels: p.labels };
+  };
+  assert.equal(
+    (
+      await c.request('run', {
+        program: 'codex',
+        space: 'a',
+        name: 'A',
+        machine: 'dev',
+        cwd: '/a b',
+      })
+    ).id,
+    'dev/t7',
+  );
+});
+
+test('bursts preserve byte order and never coalesce across viewers or close', () => {
+  const { core, events } = fake();
+  core.receive(hello);
+  core.channels.set(1, 'left');
+  core.channels.set(2, 'right');
+  const data = (id, text) => frame(id, 0, Buffer.from(text));
+  core.receive(
+    Buffer.concat([
+      data(1, 'a'),
+      data(1, 'b'),
+      data(2, 'c'),
+      data(1, 'd'),
+      frame(1, 2, Buffer.alloc(0)),
+    ]),
+  );
+  assert.deepEqual(
+    events.map(([id, event, payload]) => [
+      id,
+      event === 'closed' ? event : payload.toString(),
+    ]),
+    [
+      ['left', 'ab'],
+      ['right', 'c'],
+      ['left', 'd'],
+      ['left', 'closed'],
+    ],
+  );
+});
+
+test('fragmented payload completed alongside a second frame is delivered exactly once', () => {
+  const { core, events } = fake();
+  core.receive(hello);
+  core.channels.set(1, 'left');
+  const payload = Buffer.alloc(102400, 7);
+  const packet = frame(1, 0, payload);
+  core.receive(packet.subarray(0, 100));
+  core.receive(packet.subarray(100, 300));
+  core.receive(
+    Buffer.concat([packet.subarray(300), frame(1, 0, Buffer.from('tail'))]),
+  );
+  assert.deepEqual(
+    events.map((e) => e[2]),
+    [payload, Buffer.from('tail')],
+  );
+});
+
+test('temporary screenshots are privately staged with a generated name', async () => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const core = new Core(() => {});
+  await assert.rejects(core.request('stageScreenshot', { bytes: Buffer.from('text') }), /PNG/);
+  const bytes = Buffer.from('89504e470d0a1a0a0000000d', 'hex');
+  const saved = await core.request('stageScreenshot', { bytes });
+  try {
+    assert.equal(path.basename(saved), 'screenshot.png');
+    assert.deepEqual(await fs.readFile(saved), bytes);
+    if (process.platform !== 'win32') assert.equal((await fs.stat(saved)).mode & 0o077, 0);
+  } finally {
+    await fs.unlink(saved);
+    await fs.rmdir(path.dirname(saved));
+  }
+});

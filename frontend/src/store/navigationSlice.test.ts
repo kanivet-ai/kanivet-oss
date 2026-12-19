@@ -8,7 +8,7 @@ vi.mock('../services/api', () => ({ default: {
   getNamespaces: vi.fn().mockResolvedValue(['a', 'b']),
   getResourceDetails: vi.fn(), getResourceEvents: vi.fn().mockResolvedValue([]),
 } }));
-vi.mock('../services/islandNotifications', () => ({ notifyDrainComplete: vi.fn(), notifyRolloutComplete: vi.fn() }));
+vi.mock('../services/appNotifications', () => ({ notifyDrainComplete: vi.fn(), notifyRolloutComplete: vi.fn() }));
 vi.mock('./realtimeSlice', () => ({ itemsTopic: (cluster: string, r: any) => `items:${cluster}:${r.group || ''}:${r.version}:${r.name}:`, liveItemsFor: () => undefined }));
 
 const { default: api } = await import('../services/api');
