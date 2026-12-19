@@ -13,9 +13,7 @@ import { whenIdle } from './idle';
 /*
   Views that are not on the first screen live in their own chunks, so startup
   only parses what it paints. Once that has painted,
-  prefetchLazyViewsWhenIdle() loads the chunks one per idle slot: by the time
-  someone opens a view its code is already in, and it renders directly, with
-  no Suspense fallback ("idle until urgent").
+  prefetchLazyViewsWhenIdle() warms only opted-in views, one per idle slot.
 
   `lazyView(() => import('./X'))` returns a component that renders X, and a
   `preload()` to warm it on intent.
@@ -92,7 +90,7 @@ const drainPrefetchQueue = () => {
   schedulePrefetch();
 };
 
-/** Load every lazy view, one per idle slot. Views defined later (inside a chunk loaded meanwhile) join the queue. */
+/** Load opted-in views, one per idle slot. Views defined later (inside a chunk loaded meanwhile) join the queue. */
 export function prefetchLazyViewsWhenIdle(): void {
   prefetchStarted = true;
   drainPrefetchQueue();
@@ -101,7 +99,7 @@ export function prefetchLazyViewsWhenIdle(): void {
 export function lazyView<C extends ComponentType<any>>(
   load: () => Promise<{ default: C }>,
   fallback: ReactNode | ((props: ComponentProps<C>) => ReactNode) = null,
-  { idlePrefetch = true }: { idlePrefetch?: boolean } = {},
+  { idlePrefetch = false }: { idlePrefetch?: boolean } = {},
 ): LazyView<C> {
   type P = ComponentProps<C>;
   let loaded: C | null = null;

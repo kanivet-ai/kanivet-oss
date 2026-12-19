@@ -76,7 +76,7 @@ const IncidentTimelineToolbar: React.FC<Props> = ({ filters, namespaces, kinds, 
       <input
         type="text"
         className="ap-input"
-        placeholder="Search..."
+        placeholder="Filter events…"
         value={filters.search || ''}
         onChange={(e) => onChange({ search: e.target.value })}
       />

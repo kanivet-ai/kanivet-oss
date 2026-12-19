@@ -3,7 +3,6 @@ package storage
 import (
 	"container/heap"
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -15,7 +14,6 @@ import (
 )
 
 var (
-	tokenizeRegex = regexp.MustCompile(`[^a-z0-9]+`)
 	abbreviations = map[string]bool{
 		"k8s": true, "api": true, "svc": true, "pv": true, "pvc": true,
 		"ns": true, "sa": true, "cm": true, "ds": true, "rs": true,
@@ -1955,13 +1953,17 @@ func (idx *MemoryIndex) updateStatsIncrementalLocked(d *IndexData) {
 
 // tokenize converts a string into searchable tokens with Kubernetes-aware parsing
 func tokenize(text string) []string {
+	if text == "" {
+		return []string{}
+	}
 	original := text
 	text = strings.ToLower(text)
-	parts := tokenizeRegex.Split(text, -1)
-	tokens := make([]string, 0, len(parts)*3)
-	if len(original) > 0 {
-		tokens = append(tokens, strings.ToLower(original))
+	if len(text) <= maxTermLen && original == text && strings.IndexFunc(text, tokenSeparator) < 0 {
+		return []string{text}
 	}
+	parts := strings.FieldsFunc(text, tokenSeparator)
+	tokens := make([]string, 0, len(parts)*3)
+	tokens = append(tokens, text)
 	for _, sp := range splitCamelCaseAdvanced(original) {
 		if len(sp) >= 2 {
 			tokens = append(tokens, sp)
@@ -1972,8 +1974,7 @@ func tokenize(text string) []string {
 			continue
 		}
 		tokens = append(tokens, part)
-		subparts := splitCamelCaseAdvanced(part)
-		tokens = append(tokens, subparts...)
+		// Lowercase ASCII parts cannot contain camel-case boundaries.
 	}
 	seen := make(map[string]bool, len(tokens))
 	unique := make([]string, 0, len(tokens))
@@ -1995,9 +1996,18 @@ func tokenize(text string) []string {
 // Prefix and substring matching against other fields still happens at scoring
 // time (calculatePrefixScore/calculateSubstringScore), so coverage is intact.
 func prefixTokens(text string) []string {
-	parts := tokenizeRegex.Split(strings.ToLower(text), -1)
-	seen := make(map[string]bool)
-	var out []string
+	parts := strings.FieldsFunc(strings.ToLower(text), tokenSeparator)
+	if len(parts) == 0 {
+		return nil
+	}
+	// A word contributes at most five prefixes. Bound the initial capacity
+	// for very long names with many short or repeated words.
+	capacity := 5 * len(parts)
+	if capacity > 32 {
+		capacity = 32
+	}
+	seen := make(map[string]bool, capacity)
+	out := make([]string, 0, capacity)
 	for _, part := range parts {
 		for i := 2; i <= len(part) && i <= 6; i++ {
 			p := part[:i]
@@ -2007,7 +2017,15 @@ func prefixTokens(text string) []string {
 			}
 		}
 	}
+	if len(out) == 0 {
+		return nil
+	}
 	return out
+}
+
+// All callers pass lowercased text. Match the original [^a-z0-9]+ separators.
+func tokenSeparator(r rune) bool {
+	return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
 }
 
 // splitCamelCaseAdvanced splits camelCase words with better handling of abbreviations

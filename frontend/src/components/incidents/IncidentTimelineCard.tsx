@@ -33,7 +33,7 @@ const IncidentTimelineCard: React.FC<Props> = ({ entry, onOpenResource, related,
       <div className="incident-card-header">
         <span className={`incident-severity-badge severity-${entry.severity}`}>{entry.severity}</span>
         <span className="incident-reason">{entry.reason}</span>
-        {entry.count > 1 && <span className="incident-count">×{entry.count}</span>}
+        {entry.count > 1 && <span className="incident-count" title="Reported occurrences can include repeats before this window">{entry.count} occurrences</span>}
         <span className="incident-time">{formatAge(entry.lastTimestamp)}</span>
         {cluster && (
           <InvestigateButton

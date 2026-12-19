@@ -11,6 +11,9 @@ const (
 )
 
 type TimelineFilters struct {
+	Before         time.Time
+	BeforeID       uint
+	EventsOnly     bool
 	Cluster        string
 	Since          time.Time
 	Until          time.Time
@@ -51,6 +54,13 @@ type TimelineSummary struct {
 }
 
 type TimelineResponse struct {
+	Next      string     `json:"next,omitempty"`
+	Truncated bool       `json:"truncated"`
+	Matched   int        `json:"matched"`
+	Groups    int        `json:"groups"`
+	Oldest    *time.Time `json:"oldest,omitempty"`
+	Warning   string     `json:"warning,omitempty"`
+
 	Entries []TimelineEntry `json:"entries"`
 	Summary TimelineSummary `json:"summary"`
 	// Changes are the resource changes correlated with entries.

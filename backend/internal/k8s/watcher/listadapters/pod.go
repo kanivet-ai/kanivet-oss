@@ -42,6 +42,11 @@ func compactContainerStatuses(raw []interface{}) []map[string]interface{} {
 			continue
 		}
 		slim := map[string]interface{}{"name": m["name"], "state": m["state"], "ready": m["ready"]}
+		if t := getMap(getMap(m, "lastState"), "terminated"); t != nil {
+			if reason, ok := t["reason"].(string); ok && reason != "" {
+				slim["previousReason"] = reason
+			}
+		}
 		if rc, ok := m["restartCount"]; ok {
 			slim["restartCount"] = rc
 		}

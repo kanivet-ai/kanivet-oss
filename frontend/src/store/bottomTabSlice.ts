@@ -45,7 +45,12 @@ export const createBottomTabSlice: StateCreator<StoreState, [], [], BottomTabSli
       const existingTab = bottomTabs.find((tab) =>
         tab.type === type && tab.cluster === cluster && sameBottomObject(tab.resource, resource)
       );
-      if (existingTab) { set({ activeBottomTab: existingTab.id }); return; }
+      if (existingTab) {
+        set({ activeBottomTab: existingTab.id, ...(type==='logs' && resource.initialContainer ? {
+          bottomTabs:bottomTabs.map(t=>t===existingTab?{...t,resource}:t)
+        }:{}) });
+        return;
+      }
     }
 
     const kind = resource.kind || '';

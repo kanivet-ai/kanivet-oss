@@ -68,6 +68,9 @@ export interface ChangeHistory {
 }
 
 export interface ChangeFeed {
+  kinds?:string[];
+  collected?:string;
+  truncated?:boolean;
   cluster: string;
   since: string;
   entries: ChangeEntry[];
@@ -80,5 +83,6 @@ export interface ChangeFeedFilters {
   categories?: ChangeCategory[];
   sources?: ChangeSource[];
   since?: Date;
+  until?: Date;
   limit?: number;
 }

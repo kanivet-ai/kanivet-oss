@@ -98,6 +98,8 @@ const ResourceControlsBar = ({
       {showSearch && (
         <div className="search-container">
           <SearchInput
+            suggestions={resourceKind.toLowerCase()==='pod'?['reason:CrashLoopBackOff','reason:ImagePullBackOff','previous:OOMKilled','status:Running','node:','restarts:1','namespace:']:undefined}
+            placeholder={resourceKind.toLowerCase() === 'pod' ? "Filter pods · reason: or restarts:" : "Filter rows by name or status…"}
             ref={searchInputRef}
             value={searchQuery}
             onChange={onSearchChange!}

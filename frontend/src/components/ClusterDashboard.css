@@ -10,10 +10,160 @@
   gap: 14px;
 }
 
+.cluster-dashboard > .health-summary {
+  margin: 0;
+}
+
+.cluster-prompt {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  flex: none;
+  padding: 16px 20px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, #8576fa 28%, var(--border));
+  background:
+    radial-gradient(ellipse at 50% 0%, #9076ff32, transparent 75%), var(--card);
+}
+
+.cluster-prompt-art {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 64px;
+  overflow: hidden;
+  z-index: -1;
+  pointer-events: none;
+  mask-image: linear-gradient(90deg, black, transparent calc(50% - 60px),
+    transparent calc(50% + 60px), black);
+}
+
+.cluster-prompt-art svg {
+  position: absolute;
+  width: 118%;
+  height: 100%;
+  right: -9%;
+  color: #9474fc;
+}
+
+.cluster-prompt-art svg + svg {
+  color: #439ffd;
+  transform: scaleY(-1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cluster-prompt-art svg {
+    animation: cluster-ribbon 9s ease-in-out infinite alternate paused;
+  }
+
+  .cluster-prompt-art svg + svg {
+    animation-duration: 12s;
+    animation-direction: alternate-reverse;
+  }
+
+  .cluster-prompt.in-view .cluster-prompt-art svg {
+    animation-play-state: running;
+  }
+}
+
+@keyframes cluster-ribbon {
+  from { translate: -6% -5%; rotate: -2deg; }
+  to { translate: 6% 6%; rotate: 2deg; }
+}
+
+.cluster-prompt h3 {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  font-size: 20px;
+  letter-spacing: -.5px;
+  color: var(--text);
+}
+
+.cluster-prompt h3 span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #bc5bea, #785cff 50%, #298efc);
+  color: white;
+  box-shadow: 0 3px 14px #6052ec40;
+}
+
+.cluster-prompt-field {
+  display: flex;
+  box-sizing: border-box;
+  max-width: 820px;
+  margin-inline: auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 9px 8px 15px;
+  background: var(--content);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.cluster-prompt-field:focus-within {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 16%, transparent);
+}
+
+.cluster-prompt-field .ap-btn {
+  height: 32px;
+  flex: none;
+}
+
+.cluster-prompt-suggestions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  text-align: center;
+  min-height: 30px;
+  margin-top: 11px;
+  color: var(--text2);
+  font-size: 12px;
+}
+
+.cluster-prompt-suggestions button {
+  padding: 5px 10px;
+  font: inherit;
+  color: var(--text);
+  background: color-mix(in srgb, var(--card) 50%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  cursor: pointer;
+}
+
+.cluster-prompt-suggestions button:hover {
+  border-color: var(--blue);
+  background: var(--hover);
+}
+
+.cluster-prompt input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.cluster-prompt input::placeholder {
+  color: var(--text2);
+}
+
 /* ---- Header ------------------------------------------------------------ */
 .compact-dashboard-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
   padding: 0 2px 4px;
@@ -117,6 +267,7 @@
 
 /* ---- KPI tiles --------------------------------------------------------- */
 .compact-metrics-row {
+  flex: none;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: 14px;
@@ -1579,3 +1730,9 @@
 .compact-pie-chart[data-stale='true'] .compact-pie-visual {
   opacity: 0.55;
 }
+
+.compact-metrics-row {grid-template-columns:repeat(6,minmax(0,1fr));gap:1px;background:var(--hair);border-radius:8px;overflow:hidden}
+.compact-metrics-row .compact-metric-card {padding:10px;border-radius:0;box-shadow:none}
+.compact-metrics-row .compact-metric-subtitle {white-space:normal;overflow-wrap:anywhere}
+@media(max-width:1350px){.compact-metrics-row {grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:800px){.compact-metrics-row {grid-template-columns:repeat(2,minmax(0,1fr))}}

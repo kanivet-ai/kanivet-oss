@@ -25,7 +25,7 @@ const IncidentTimelineSummary: React.FC<Props> = ({ summary }) => (
     </div>
     <div className="summary-stat stat-total">
       <span className="stat-value">{summary.total}</span>
-      <span className="stat-label">Total events</span>
+      <span className="stat-label">Records before severity and routine filters</span>
     </div>
   </div>
 );

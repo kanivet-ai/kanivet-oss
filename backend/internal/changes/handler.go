@@ -86,6 +86,14 @@ func (h *Handler) feed(c *gin.Context) {
 			f.Since = t
 		}
 	}
+	if s := c.Query("until"); s != "" {
+		t, err := time.Parse(time.RFC3339, s)
+		if err != nil || t.Before(f.Since) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid end of range"})
+			return
+		}
+		f.Until = t
+	}
 	if l, err := strconv.Atoi(c.Query("limit")); err == nil {
 		f.Limit = l
 	}

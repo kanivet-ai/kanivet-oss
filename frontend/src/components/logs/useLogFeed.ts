@@ -31,9 +31,21 @@ export interface FeedOptions {
 
 const noSubscription = () => () => {};
 
-// `active` false (a tab kept mounted while hidden) stops re-rendering on new
-// lines; the buffer keeps filling and the view catches up when shown again.
-export function useLogFeed(o: FeedOptions, active = true) {
+// Short tab switches keep their stream. Longer absences release the Kubernetes
+// follow request unless inspecting history. Previous-instance logs are finite snapshots.
+export function useLogFeed(o: FeedOptions, active = true, preserveHistory = false) {
+  const [suspended, setSuspended] = useState(false);
+  const [resumedKey, setResumedKey] = useState<string>();
+  const background = !active && !preserveHistory && !o.previous;
+  useEffect(() => {
+    if (!background) {
+      setSuspended(false);
+      return;
+    }
+    const timer = setTimeout(() => setSuspended(true), 30_000);
+    return () => clearTimeout(timer);
+  }, [background]);
+
   const bufferRef = useRef<LogBuffer | null>(null);
   if (!bufferRef.current) bufferRef.current = new LogBuffer();
   const buffer = bufferRef.current;
@@ -47,6 +59,12 @@ export function useLogFeed(o: FeedOptions, active = true) {
   const key = `${o.kind}:${o.cluster}:${o.namespace}:${o.name}:${o.container}:${o.tailLines}:${o.previous ? 1 : 0}`;
 
   useEffect(() => {
+    if (suspended) {
+      setResumedKey(key);
+      buffer.clear();
+      return;
+    }
+    setResumedKey(old => old === key ? old : undefined);
     if (!o.cluster || !o.namespace || !o.name) return;
     const feed = createLogFeedState(buffer, { setStatus, setError, setEnd, setPods, setContainers });
 
@@ -68,9 +86,9 @@ export function useLogFeed(o: FeedOptions, active = true) {
       previous: o.previous,
     }, handler, feed.restart, feed.disconnect);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, suspended]);
 
   const version = useSyncExternalStore(active ? buffer.subscribe : noSubscription, buffer.getVersion);
 
-  return { buffer, version, pods, containers, status, error, end };
+  return { resumed: resumedKey === key, buffer, version, pods, containers, status, error, end };
 }

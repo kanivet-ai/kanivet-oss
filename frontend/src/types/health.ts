@@ -8,6 +8,8 @@ export interface HealthRef {
 }
 
 export interface HealthIssue {
+  evaluatedAt?: string;
+  trend?: string;
   id: string;
   rule: string;
   severity: HealthSeverity;
@@ -16,6 +18,14 @@ export interface HealthIssue {
   message: string;
   resource: HealthRef;
   affected?: HealthRef[];
+  virtualOwner?: string;
+  members?: {
+    name: string;
+    uid: string;
+    restarts: number;
+    readyPeer?: { name: string; restarts: number };
+    containers?: string[];
+  }[];
   count: number;
   since: string;
   source: 'state' | 'event';
@@ -74,6 +84,7 @@ export interface HealthNamespaceScore {
 }
 
 export interface HealthAuditReport {
+  excluded?: HealthRef[];
   score: number;
   resources: number;
   namespaces: HealthNamespaceScore[];
@@ -85,6 +96,7 @@ export interface HealthAuditReport {
 }
 
 export interface HealthIgnore {
+  expiresAt?: string;
   cluster: string;
   checkId: string;
   namespace?: string;

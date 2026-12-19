@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReloadIcon } from '@radix-ui/react-icons';
 import { addHealthIgnore, getHealthAudit, listHealthIgnores, removeHealthIgnore } from '../../services/api/health';
 import type { HealthAuditReport, HealthCategory, HealthCheckResult, HealthFinding, HealthIgnore } from '../../types/health';
@@ -21,16 +21,25 @@ export function useAudit(cluster: string) {
   const [report, setReport] = useState<HealthAuditReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const generation=useRef(0);
+  const scope=useRef('');
+
   const load = useCallback(async (opts: { refresh?: boolean; includeSystem?: boolean } = {}) => {
     if (!cluster) return;
+    const id=++generation.current;
+    const key=JSON.stringify([cluster,!!opts.includeSystem]);
+    if(scope.current!==key){scope.current=key;setReport(null);setError(null)}
     setLoading(true);
     try {
-      setReport(await getHealthAudit(cluster, opts));
+      const next=await getHealthAudit(cluster,opts);
+      if(id!==generation.current)return;
+      setReport(next);
       setError(null);
     } catch (e: any) {
+      if(id!==generation.current)return;
       setError(e?.response?.data?.error || e?.message || 'Failed to run the audit');
     } finally {
-      setLoading(false);
+      if(id===generation.current)setLoading(false);
     }
   }, [cluster]);
   return { report, error, loading, load };
@@ -50,6 +59,8 @@ const AuditPage: React.FC<{ cluster: string }> = ({ cluster }) => {
   const [includeSystem, setIncludeSystem] = useState(false);
   const [selectedCheck, setSelectedCheck] = useState<string | null>(null);
   const [ignores, setIgnores] = useState<HealthIgnore[]>([]);
+  const [days,setDays]=useState(7);
+  const [limit,setLimit]=useState(100);
   const [showIgnored, setShowIgnored] = useState(false);
 
   const auditActive = view !== 'cis';
@@ -64,7 +75,7 @@ const AuditPage: React.FC<{ cluster: string }> = ({ cluster }) => {
   const byResource = useMemo(() => findingsByResource(findings), [findings]);
 
   const ignore = async (f: HealthFinding, scope: 'resource' | 'namespace') => {
-    setIgnores(await addHealthIgnore(ignoreFor(cluster, f, scope)));
+    setIgnores(await addHealthIgnore({...ignoreFor(cluster, f, scope),expiresAt:days?new Date(Date.now()+days*86400000).toISOString():undefined}));
     await load({ includeSystem });
   };
   const unignore = async (ig: HealthIgnore) => {
@@ -90,7 +101,7 @@ const AuditPage: React.FC<{ cluster: string }> = ({ cluster }) => {
         <div className="health-toolbar-title">
           <h2>Audit</h2>
           <span className="health-toolbar-sub">
-            {report ? `${report.resources} workloads · ${report.findings.filter((f) => !f.ignored).length} findings` : cluster}
+            {report ? `${report.resources} workloads · ${findings.length} findings` : cluster}
           </span>
         </div>
         <div className="health-toolbar-controls">
@@ -103,13 +114,21 @@ const AuditPage: React.FC<{ cluster: string }> = ({ cluster }) => {
             <input type="checkbox" className="ap-checkbox" checked={showIgnored} onChange={(e) => setShowIgnored(e.target.checked)} />
             Show ignored
           </label>
+          <label>Ignore for <select aria-label="Exception duration" className="ap-select" value={days} onChange={e=>setDays(Number(e.target.value))}>
+            <option value="1">1 day</option><option value="7">7 days</option><option value="30">30 days</option><option value="0">No expiry</option>
+          </select></label>
           <button type="button" className="ap-icon-btn" title="Re-run audit" aria-label="Re-run audit" onClick={() => void load({ refresh: true, includeSystem })}>
             <ReloadIcon className={loading ? 'health-spin' : undefined} />
           </button>
         </div>
       </div>
 
+      {error && report && <div role="alert">Audit update failed · previous results shown. {error}</div>}
       <UnavailableNote kinds={report?.unavailable} />
+      {!!report?.excluded?.length && <details style={{padding:'6px 16px',fontSize:12}}>
+        <summary>{report.excluded.length} system workloads excluded from this audit</summary>
+        <div style={{maxHeight:130,overflow:'auto'}}>{report.excluded.map(r=><div key={refKey(r)}>{r.namespace} · {r.kind} <RefLink cluster={cluster} r={r}/></div>)}</div>
+      </details>}
 
       <div className="health-body">
         {error && !report && (
@@ -161,14 +180,15 @@ const AuditPage: React.FC<{ cluster: string }> = ({ cluster }) => {
               <>
                 <div className="ap-group-label health-section-label">
                   {selectedCheck ? `Resources failing "${checkById.get(selectedCheck)?.title}"` : 'Findings by resource'}
-                  {selectedCheck && <button type="button" className="ap-btn ap-btn--ghost ap-btn--sm" onClick={() => setSelectedCheck(null)}>Show all</button>}
+                  {selectedCheck && <button type="button" className="ap-btn ap-btn--ghost ap-btn--sm" onClick={() => setSelectedCheck(null)}>Clear filter</button>}
                   {selectedCheck && checkById.get(selectedCheck) && findings.some((f) => !f.ignored) && (
-                    <AIButton label="Fix all failing with AI" title={`Fix every resource failing "${checkById.get(selectedCheck)?.title}"`}
+                    <AIButton label="Review bulk fix scope" title={`Fix every resource failing "${checkById.get(selectedCheck)?.title}"`}
                       seed={() => auditBulkFixSeed(cluster, checkById.get(selectedCheck)!, findings.filter((f) => !f.ignored))} />
                   )}
                 </div>
+                <p>{findings.length} matching findings on {byResource.length} workloads · {includeSystem?'Including':'Excluding'} system namespaces</p>
                 {byResource.length === 0 && <HealthEmpty title="No findings" />}
-                {byResource.slice(0, 200).map((g) => (
+                {byResource.slice(0, limit).map((g) => (
                   <div key={refKey(g.resource)} className="ap-card health-card health-res-card">
                     <div className="health-res-head">
                       <SeverityDot severity={g.worst} />
@@ -181,6 +201,7 @@ const AuditPage: React.FC<{ cluster: string }> = ({ cluster }) => {
                     ))}
                   </div>
                 ))}
+                {limit<byResource.length && <button className="ap-btn" onClick={()=>setLimit(n=>n+100)}>Show more workloads</button>}
               </>
             )}
 
@@ -192,7 +213,7 @@ const AuditPage: React.FC<{ cluster: string }> = ({ cluster }) => {
                     <div key={`${ig.checkId}/${ig.namespace}/${ig.kind}/${ig.name}`} className="ap-card-row">
                       <span>{checkById.get(ig.checkId)?.title || ig.checkId}</span>
                       <span className="ap-card-row-value">
-                        {ig.name ? `${ig.kind} ${ig.namespace}/${ig.name}` : ig.namespace ? `namespace ${ig.namespace}` : 'whole cluster'}
+                        {ig.name ? `${ig.kind} ${ig.namespace}/${ig.name}` : ig.namespace ? `namespace ${ig.namespace}` : 'whole cluster'} · {ig.expiresAt?'Until '+new Date(ig.expiresAt).toLocaleString():'No expiry'}
                         <button type="button" className="ap-btn ap-btn--ghost ap-btn--sm" onClick={() => void unignore(ig)}>Restore</button>
                       </span>
                     </div>

@@ -102,7 +102,11 @@ func (h *Handler) GetTopologyOverview(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
 	defer cancel()
-	ov, err := h.Topology().ClusterOverview(ctx, cluster)
+	read := h.Topology().ClusterOverview
+	if c.Query("layer") == "pods" {
+		read = h.Topology().PodOverview
+	}
+	ov, err := read(ctx, cluster)
 	if err != nil {
 		h.respond(c, topologyStatus(err), nil, err)
 		return

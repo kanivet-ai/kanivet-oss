@@ -1,3 +1,5 @@
+import {useEvidence} from '../../hooks/useEvidence';
+import {getIncidentTimeline} from '../../services/api/incidents';
 import React, { useMemo, useState } from 'react';
 import type { CertificateInfo, CertStatus } from '../../types/certs';
 import { CertificateCard, RefLink, StatusBadge } from './CertificateCard';
@@ -181,15 +183,19 @@ const CertificatesPage: React.FC<{ cluster: string }> = ({ cluster }) => {
 
           <div className="cert-strip-wrap">
             <div className="cert-strip-label">Expiry over the next 90 days</div>
-            <div className="cert-strip" role="list">
+            <div className="cert-strip" role="group" aria-label="Filter by expiration">
               {bins.map((b, i) => (
                 <button
                   key={i}
-                  role="listitem"
+                  aria-label={b.label+' · '+b.certs.length+' certificates'}
+                  aria-pressed={binFilter===i}
                   className={`cert-bin cert-bin--${b.tone}${b.certs.length ? '' : ' empty'}${binFilter === i ? ' active' : ''}`}
                   style={{ ['--cert-bin-level' as any]: b.certs.length / maxBin }}
                   title={`${b.label}: ${b.certs.length} certificate${b.certs.length === 1 ? '' : 's'}`}
-                  onClick={() => setBinFilter((f) => (f === i ? null : i))}
+                  onClick={() => {
+                    setBinFilter(binFilter===i?null:i);
+                    setSelected(binFilter!==i && b.certs.length===1 ? b.certs[0].id : null);
+                  }}
                 >
                   <span className="cert-bin-count ap-tnum">{b.certs.length || ''}</span>
                 </button>
@@ -267,6 +273,7 @@ const CertificatesPage: React.FC<{ cluster: string }> = ({ cluster }) => {
                     <svg viewBox="0 0 12 12" width="10" height="10" stroke="currentColor" strokeWidth="1.8"><path d="m2.5 2.5 7 7m0-7-7 7" /></svg>
                   </button>
                 </div>
+                <RenewalTrail key={selectedCert.id} cluster={cluster} cert={selectedCert}/>
                 <CertificateCard cluster={cluster} cert={selectedCert} issues={issuesFor(selectedCert)} />
               </aside>
             )}
@@ -278,3 +285,24 @@ const CertificatesPage: React.FC<{ cluster: string }> = ({ cluster }) => {
 };
 
 export default CertificatesPage;
+
+function RenewalTrail({cluster,cert}:{cluster:string;cert:CertificateInfo}){
+ const ref=cert.certManager?.certificate || cert.owner;
+ const [open,setOpen]=useState(false);
+ const {kind,name,namespace}=ref;
+ const read=React.useCallback(async(signal:AbortSignal)=>{
+   if(!open)return null;
+   return getIncidentTimeline(cluster,{namespaces:namespace?[namespace]:undefined,kinds:[kind],search:name,since:new Date(Date.now()-14*86400000),eventsOnly:true,includeRoutine:true,limit:100},signal);
+ },[cluster,name,namespace,kind,open]);
+ const {data,error,loading,load}=useEvidence(read,0);
+ const rows=data?.entries.filter(e=>e.name===name && (e.namespace||'')===(namespace||'')) || [];
+ return <div style={{padding:10,fontSize:12}}>
+   <button className="ap-btn ap-btn--sm" aria-expanded={open} onClick={()=>setOpen(!open)}>Renewal evidence · {kind} events</button>
+   {open && <div>
+     <p>Last 14 days of stored events for {name}. Collection may have started later.</p>
+     {loading?'Reading events…':error?<button onClick={()=>void load()}>Events unavailable · Retry</button>:!rows.length?'No stored events. Renewal unconfirmed.':null}
+     {(data?.warning || data?.truncated || (data?.groups||0)>100) && <div>Partial event coverage</div>}
+     {rows.map(e=><div key={e.id}>{new Date(e.lastTimestamp).toLocaleString()} · {e.reason} ×{e.count}</div>)}
+   </div>}
+ </div>
+}

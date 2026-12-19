@@ -299,7 +299,9 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose }) => {
             return a.resource.kind.localeCompare(b.resource.kind);
           });
         }
-        setResults(ordered);
+        // Metrics are supplemental to the objects they measure.
+        const supplemental = (r: SearchResult) => /^(Pod|Node)Metrics$/i.test(r.resource.kind);
+        setResults([...ordered.filter(r=>!supplemental(r)), ...ordered.filter(supplemental)]);
         setSelectedIndex(0);
       } catch (error) {
         if (!request.isCurrent()) return;
@@ -703,6 +705,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose }) => {
       }
 
       case 'Escape':
+        e.stopPropagation();
         e.preventDefault();
         onClose();
         break;
@@ -945,7 +948,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose }) => {
             ref={inputRef}
             type="text"
             className="command-palette-input"
-            placeholder="Search resources by name, kind, or label..."
+            placeholder="Find anything by name, kind or label…"
             value={query}
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
@@ -1352,16 +1355,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose }) => {
                                 </span>
                               </>
                             )}
-                            {result.score && (
-                              <>
-                                <span className="command-palette-separator">
-                                  •
-                                </span>
-                                <span className="command-palette-score">
-                                  {Math.round(result.score * 10) / 10}
-                                </span>
-                              </>
-                            )}
+
                           </div>
                           {result.matches && result.matches.length > 0 && (
                             <div className="command-palette-result-matches">

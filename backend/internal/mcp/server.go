@@ -167,6 +167,11 @@ func (s *Service) guard(next http.Handler, full bool) http.Handler {
 			http.Error(w, "kanivet mcp: write tools are turned off; use /mcp-readonly or enable writes in Kanivet", http.StatusForbidden)
 			return
 		}
+		if !full {
+			if scope := r.URL.Query().Get("chatCluster"); scope != "" {
+				r = r.WithContext(context.WithValue(r.Context(), chatScopeKey{}, scope))
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -180,7 +185,16 @@ func isLoopback(remote string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-func (s *Service) resolveCluster(_ context.Context, requested string) (string, error) {
+type chatScopeKey struct{}
+
+func (s *Service) resolveCluster(ctx context.Context, requested string) (string, error) {
+	scope, _ := ctx.Value(chatScopeKey{}).(string)
+	if scope != "" {
+		if requested != "" && requested != scope {
+			return "", fmt.Errorf("tool request differs from the pinned chat cluster")
+		}
+		requested = scope
+	}
 	if s.deps.K8s == nil {
 		return requested, nil
 	}
@@ -195,6 +209,9 @@ func (s *Service) resolveCluster(_ context.Context, requested string) (string, e
 	if requested != "" {
 		if known[requested] {
 			return requested, nil
+		}
+		if scope != "" {
+			return "", fmt.Errorf("pinned cluster is no longer available")
 		}
 		// Accept a unique suffix match (EKS ARNs are long).
 		var match []string

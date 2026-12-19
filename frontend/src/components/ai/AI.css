@@ -567,20 +567,20 @@
 }
 
 .ai-step-tool {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 600;
+  flex: 1;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ai-tool-error {
+  color: var(--danger-fg);
+  font-size: 11px;
   flex: none;
 }
 
-.ai-step-args {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text3);
-  flex: 1;
-}
-
 .ai-step-detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 0 10px 10px 34px;
   display: flex;
   flex-direction: column;
@@ -595,6 +595,8 @@
 }
 
 .ai-step--thinking .ai-step-detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding-left: 28px;
 }
 

@@ -112,10 +112,13 @@ func parseClaudeLine(line []byte) parsed {
 	case "result":
 		p.final, _ = m["result"].(string)
 		p.cost, _ = m["total_cost_usd"].(float64)
-		if isErr, _ := m["is_error"].(bool); isErr {
+		// An error result can carry a nonempty message. It is not a final
+		// answer, even when the CLI reports a successful process exit.
+		if isErr, _ := m["is_error"].(bool); isErr || strings.TrimSpace(p.final) == "Not logged in · Please run /login" {
 			p.err = fmt.Sprint(m["subtype"])
 			if p.final != "" {
 				p.err = p.final
+				p.final = ""
 			}
 		}
 	}

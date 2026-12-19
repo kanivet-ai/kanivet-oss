@@ -342,3 +342,5 @@ body.resizing-height .bottom-dock-resize-handle::before {
   border: 2px solid var(--blue);
   pointer-events: none;
 }
+
+.dock-cluster {font:600 11px var(--font-mono); color:var(--text);max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0 10px}

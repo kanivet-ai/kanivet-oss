@@ -2,6 +2,7 @@ package incidents
 
 import (
 	"context"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -39,14 +40,24 @@ const correlationWindow = 2 * time.Hour
 // relatedName reports whether a change to changeName can explain an event on
 // eventName: same object, or the event's object is named after it (pods and
 // ReplicaSets of a Deployment, pods of a StatefulSet).
+var generatedSuffix = regexp.MustCompile(`^([a-z0-9]{4,10}-[a-z0-9]{5}|[0-9]+)$`)
+
 func relatedName(changeName, eventName string) bool {
-	return changeName == eventName || strings.HasPrefix(eventName, changeName+"-")
+	return changeName == eventName || (changeName != "" && strings.HasPrefix(eventName, changeName+"-") && generatedSuffix.MatchString(strings.TrimPrefix(eventName, changeName+"-")))
 }
 
 // correlateChanges keeps the changes that precede a non-routine warning or
 // critical entry in the same namespace and links each such entry to them,
 // newest change first.
 func correlateChanges(entries []TimelineEntry, changes []ChangeMarker) []ChangeMarker {
+	// An exact object name and at most two generated suffixes can match.
+	type key struct{ namespace, name string }
+	index := make(map[key][]int, len(changes))
+	for i := range changes {
+		c := &changes[i]
+		k := key{c.Namespace, c.Name}
+		index[k] = append(index[k], i)
+	}
 	used := map[string]bool{}
 	for i := range entries {
 		e := &entries[i]
@@ -57,25 +68,34 @@ func correlateChanges(entries []TimelineEntry, changes []ChangeMarker) []ChangeM
 		if start.IsZero() {
 			start = e.LastTimestamp
 		}
-		var rel []ChangeMarker
-		for _, c := range changes {
-			if c.Namespace != e.Namespace && c.Namespace != "" {
-				continue
+		var rel []int
+		name := e.Name
+		for depth := 0; depth <= 2 && name != ""; depth++ {
+			if relatedName(name, e.Name) {
+				for _, idx := range index[key{e.Namespace, name}] {
+					c := &changes[idx]
+					if c.Time.After(start) || c.Time.Before(start.Add(-correlationWindow)) {
+						continue
+					}
+					rel = append(rel, idx)
+				}
 			}
-			if c.Time.After(e.LastTimestamp) || c.Time.Before(start.Add(-correlationWindow)) {
-				continue
+			cut := strings.LastIndexByte(name, '-')
+			if cut < 0 {
+				break
 			}
-			if c.Namespace == "" || relatedName(c.Name, e.Name) {
-				rel = append(rel, c)
-			}
+			name = name[:cut]
 		}
-		sort.Slice(rel, func(a, b int) bool { return rel[a].Time.After(rel[b].Time) })
-		for _, c := range rel {
+		if len(rel) > 1 {
+			sort.SliceStable(rel, func(i, j int) bool { return changes[rel[i]].Time.After(changes[rel[j]].Time) })
+		}
+		for _, idx := range rel {
+			c := &changes[idx]
 			e.RelatedChanges = append(e.RelatedChanges, c.ID)
 			used[c.ID] = true
 		}
 	}
-	out := []ChangeMarker{}
+	out := make([]ChangeMarker, 0, len(used))
 	for _, c := range changes {
 		if used[c.ID] {
 			out = append(out, c)
@@ -100,8 +120,14 @@ func (s *Service) withChanges(ctx context.Context, cluster string, resp *Timelin
 		}
 	}
 	changes, err := s.changes.ChangesSince(ctx, cluster, earliest.Add(-correlationWindow))
-	if err != nil {
+	if err != nil && len(changes) == 0 {
+		resp.Warning = "Change history unavailable"
 		return
+	}
+	if err != nil {
+		resp.Warning = "Some change sources unavailable"
+	} else if len(changes) >= 2000 {
+		resp.Warning = "Change history may be incomplete (2,000 records)"
 	}
 	resp.Changes = correlateChanges(resp.Entries, changes)
 }

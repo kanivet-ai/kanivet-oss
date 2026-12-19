@@ -254,12 +254,28 @@ const TreeSidebar = ({ mode: _mode }: TreeSidebarProps = {}) => {
     });
   }, []);
   const searching = !!searchQuery;
-  const groups = useMemo(() => groupSidebar(clusterData), [clusterData]);
+  const [pins, setPins] = useState<string[]>(() => {
+    try { const saved = JSON.parse(localStorage.getItem('kanivet.sidebar.pins') || '[]'); return Array.isArray(saved) ? saved : []; }
+    catch { return []; }
+  });
+  const toggleSidebarPin = useCallback((id: string) => {
+    const removing = pins.includes(id);
+    const next = removing ? pins.filter(pin => pin !== id) : [...pins, id];
+    setPins(next);
+    if (!removing && collapsedSections.has('pinned')) toggleSection('pinned');
+    try {
+      localStorage.setItem('kanivet.sidebar.pins', JSON.stringify(next));
+    } catch { /* Keep pins for this session. */ }
+  }, [pins, collapsedSections, toggleSection]);
+
+  const ordered = useMemo(() => clusterData.map(node =>
+    pins.includes(node.id) && !node.disabled ? {...node, section: 'pinned'} : node), [clusterData, pins]);
+  const groups = useMemo(() => groupSidebar(ordered), [ordered]);
 
   // Keyboard navigation walks only what is on screen.
   const allNodesMemo = useMemo(
-    () => getAllNodes(visibleRoots(clusterData, collapsedSections, searching)),
-    [clusterData, collapsedSections, searching, getAllNodes],
+    () => getAllNodes(visibleRoots(ordered, collapsedSections, searching)),
+    [ordered, collapsedSections, searching, getAllNodes],
   );
 
   const nodeIndexMap = useMemo(() => {
@@ -626,7 +642,7 @@ const TreeSidebar = ({ mode: _mode }: TreeSidebarProps = {}) => {
           <input
             id="tree-search"
             type="text"
-            placeholder="Search resources (/ or ⌘F)"
+            placeholder="Filter kinds (/ or ⌘F)"
             value={localSearch}
             onChange={(e) => setLocalSearch(e.target.value)}
             className="search-input"
@@ -651,6 +667,7 @@ const TreeSidebar = ({ mode: _mode }: TreeSidebarProps = {}) => {
                     level={0}
                     searchQuery={searchQuery}
                     onNodeClick={handleNodeClick}
+                    onToggleSidebarPin={group.id === 'top' || group.id === 'bottom' ? undefined : toggleSidebarPin}
                     isLast={index === nodes.length - 1}
                   />
                 ));

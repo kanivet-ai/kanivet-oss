@@ -22,7 +22,7 @@ const AIButton: React.FC<Props> = ({ label, seed, title, variant = 'sm', classNa
     e.stopPropagation();
     e.preventDefault();
     const s = typeof seed === 'function' ? seed() : seed;
-    if (s) askAI(s);
+    if (s) askAI({ ...s, autoSend: false });
   };
   if (variant === 'action') {
     return (

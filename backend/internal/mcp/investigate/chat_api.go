@@ -30,6 +30,30 @@ func chatErr(c *gin.Context, err error, m *ChatManager) {
 func (m *ChatManager) RegisterChatRoutes(v1 *gin.RouterGroup) {
 	g := v1.Group("/ai")
 	g.GET("/chats", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"chats": m.List()}) })
+	// Read-only attachment preview. No chat, session or model is created.
+	g.POST("/context-preview", func(c *gin.Context) {
+		var in struct {
+			Cluster string        `json:"cluster"`
+			Context []ContextChip `json:"context"`
+		}
+		if err := c.ShouldBindJSON(&in); err != nil {
+			chatErr(c, err, m)
+			return
+		}
+		if err := validateScope(in.Cluster, in.Context); err != nil {
+			chatErr(c, err, m)
+			return
+		}
+		scrub := m.scrubber()
+		chips := m.enrichChips(c.Request.Context(), in.Cluster, in.Context, scrub)
+		for _, ch := range chips {
+			if ch.IncludeYAML {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Live YAML unavailable"})
+				return
+			}
+		}
+		c.JSON(http.StatusOK, gin.H{"context": chips, "rendered": RenderContext(chips, scrub)})
+	})
 	g.POST("/chats", func(c *gin.Context) {
 		var in NewChatInput
 		if err := c.ShouldBindJSON(&in); err != nil {

@@ -128,7 +128,7 @@ func (f *fakeOps) PatchLive(_ context.Context, _, kind, ns, name, _ string, _ []
 	if f.fail {
 		return map[string]any{"kind": kind}, nil, fmt.Errorf("admission denied")
 	}
-	return map[string]any{"kind": kind, "spec": map[string]any{"replicas": 1}}, map[string]any{"kind": kind, "spec": map[string]any{"replicas": 3}}, nil
+	return map[string]any{"kind": kind, "metadata": map[string]any{"uid": "u1", "resourceVersion": "42"}, "spec": map[string]any{"replicas": 1}}, map[string]any{"kind": kind, "spec": map[string]any{"replicas": 3}}, nil
 }
 func (f *fakeOps) Scrub(s string) string { return s }
 

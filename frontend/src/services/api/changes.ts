@@ -10,7 +10,7 @@ export interface HistoryTarget {
   name: string;
 }
 
-export async function getResourceHistory(t: HistoryTarget): Promise<ChangeHistory> {
+export async function getResourceHistory(t: HistoryTarget, signal?:AbortSignal): Promise<ChangeHistory> {
   const params: Record<string, string> = {
     cluster: t.cluster,
     group: t.group,
@@ -19,7 +19,7 @@ export async function getResourceHistory(t: HistoryTarget): Promise<ChangeHistor
     name: t.name,
   };
   if (t.namespace) params.namespace = t.namespace;
-  return await apiClient.request('/changes/resource', params, false);
+  return await apiClient.request('/changes/resource', params, false,signal);
 }
 
 export async function getChangeSnapshot(cluster: string, id: string): Promise<string> {
@@ -27,13 +27,14 @@ export async function getChangeSnapshot(cluster: string, id: string): Promise<st
   return resp?.snapshot || '';
 }
 
-export async function getChangeFeed(cluster: string, f: ChangeFeedFilters = {}): Promise<ChangeFeed> {
+export async function getChangeFeed(cluster: string, f: ChangeFeedFilters = {}, signal?: AbortSignal): Promise<ChangeFeed> {
   const params: Record<string, string> = { cluster };
   if (f.namespaces?.length) params.namespaces = f.namespaces.join(',');
   if (f.kinds?.length) params.kinds = f.kinds.join(',');
   if (f.categories?.length) params.categories = f.categories.join(',');
   if (f.sources?.length) params.sources = f.sources.join(',');
   if (f.since) params.since = f.since.toISOString();
+  if(f.until) params.until=f.until.toISOString();
   if (f.limit) params.limit = String(f.limit);
-  return await apiClient.request('/changes/feed', params, false);
+  return await apiClient.request('/changes/feed', params, false, signal);
 }

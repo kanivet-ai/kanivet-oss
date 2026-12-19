@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"golang.org/x/sync/singleflight"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,8 +43,9 @@ type Service struct {
 	clients Clients
 	helm    HelmSource
 
-	feedMu    sync.Mutex
-	feedCache map[string]cachedFeed
+	feedMu     sync.Mutex
+	feedFlight singleflight.Group
+	feedCache  map[string]cachedFeed
 }
 
 type cachedFeed struct {
@@ -346,22 +348,26 @@ func (s *Service) RecentChanges(ctx context.Context, cluster string, f Filter) (
 	if err != nil {
 		return nil, err
 	}
-	out := &Feed{Cluster: cluster, Since: f.Since, Entries: []Entry{}, Warnings: all.Warnings}
+	out := &Feed{Collected: all.Collected, Cluster: cluster, Since: f.Since, Entries: []Entry{}, Warnings: all.Warnings}
 	limit := f.Limit
 	if limit <= 0 {
 		limit = defaultFeedLimit
 	}
 	for _, e := range all.Entries {
-		if e.Time.Before(f.Since) {
+		if e.Time.Before(f.Since) || (!f.Until.IsZero() && e.Time.After(f.Until)) {
 			continue
 		}
-		if !matches(e, f) {
+		if e.Subject.Kind != "" && !contains(out.Kinds, e.Subject.Kind) {
+			out.Kinds = append(out.Kinds, e.Subject.Kind)
+		}
+		if out.Truncated || !matches(e, f) {
+			continue
+		}
+		if len(out.Entries) >= limit {
+			out.Truncated = true
 			continue
 		}
 		out.Entries = append(out.Entries, e)
-		if len(out.Entries) >= limit {
-			break
-		}
 	}
 	return out, nil
 }
@@ -409,6 +415,22 @@ func contains(list []string, v string) bool {
 const feedWindow = 14 * 24 * time.Hour
 
 func (s *Service) clusterFeed(ctx context.Context, cluster string) (Feed, error) {
+	result := s.feedFlight.DoChan(cluster, func() (any, error) {
+		shared, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
+		defer cancel()
+		return s.collectFeed(shared, cluster)
+	})
+	select {
+	case <-ctx.Done():
+		return Feed{}, ctx.Err()
+	case r := <-result:
+		if r.Err != nil {
+			return Feed{}, r.Err
+		}
+		return r.Val.(Feed), nil
+	}
+}
+func (s *Service) collectFeed(ctx context.Context, cluster string) (Feed, error) {
 	s.feedMu.Lock()
 	if c, ok := s.feedCache[cluster]; ok && time.Since(c.at) < feedCacheTTL {
 		s.feedMu.Unlock()
@@ -536,6 +558,7 @@ func (s *Service) clusterFeed(ctx context.Context, cluster string) (Feed, error)
 	}
 	feed.Entries = kept
 	sortEntries(feed.Entries)
+	feed.Collected = time.Now()
 	if ctx.Err() == nil {
 		s.feedMu.Lock()
 		s.feedCache[cluster] = cachedFeed{at: time.Now(), feed: feed}

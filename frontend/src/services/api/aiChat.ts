@@ -17,6 +17,8 @@ export interface ContextChip {
 }
 
 export interface Proposal {
+  reviewedUid?:string;
+  reviewedVersion?:string;
   id: string;
   summary?: string;
   kind: string;
@@ -147,6 +149,9 @@ export interface FileDiff {
 const ax = () => apiClient.getAxios();
 
 export const aiChatApi = {
+  async preview(cluster: string, context: ContextChip[]): Promise<{context: ContextChip[]; rendered:string}> {
+    return (await ax().post('/ai/context-preview',{cluster,context})).data;
+  },
   async list(): Promise<ChatSummary[]> {
     return (await ax().get('/ai/chats')).data.chats || [];
   },

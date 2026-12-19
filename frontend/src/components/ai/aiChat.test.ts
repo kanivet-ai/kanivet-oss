@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { auditBulkFixSeed, auditFixSeed, clusterChip, dedupeChips, issueFixSeed, looksLikeQuestion, paletteAskPosition, questionRefersTo, resourceAskSeed } from './aiContext';
-import { groupEvents, messageResources, stripPatchBlocks, toolVerb } from './chatUtils';
+import { groupActivity, groupEvents, messageResources, stripPatchBlocks, toolVerb } from './chatUtils';
 
 describe('looksLikeQuestion (palette Ask AI heuristic)', () => {
   const cases: [string, boolean][] = [
@@ -109,7 +109,7 @@ describe('seeds', () => {
     const s = issueFixSeed('c', { title: 'CrashLoop', message: 'back-off', severity: 'critical', resource: { kind: 'Pod', namespace: 'p', name: 'x' } });
     expect(s.intent).toBe('fix');
     expect(resourceAskSeed('c', { kind: 'Pod', name: 'x' }, 'ask').autoSend).toBe(false);
-    expect(resourceAskSeed('c', { kind: 'Pod', name: 'x' }, 'explain-yaml').autoSend).toBe(true);
+    expect(resourceAskSeed('c', { kind: 'Pod', name: 'x' }, 'explain-yaml').autoSend).toBe(false);
   });
 
   it('dedupes chips', () => {
@@ -150,4 +150,31 @@ describe('chat utils', () => {
   it('strips patch blocks from displayed text', () => {
     expect(stripPatchBlocks('Fix it.\n```kanivet-patch\n{"kind":"X"}\n```')).toBe('Fix it.');
   });
+});
+
+it('keeps grouped issues in review mode and bounds their evidence',()=>{
+ const affected=Array.from({length:25},(_,i)=>({kind:'Pod',name:'pod-'+i,namespace:'demo'}));
+ const seed=issueFixSeed('sandbox',{title:'Crash',severity:'critical',message:'Back-off',resource:{kind:'Service',name:'host'},count:25,affected});
+ expect(seed.intent).toBe('ask');
+ expect(seed.autoSend).toBe(false);
+ const context=seed.chips?.map(c=>c.text).join(' ');
+ expect(context).toContain('Affected objects: 25');
+ expect(context).toContain('Omitted 5');
+ expect(context).not.toContain('pod-24');
+ expect(context).not.toContain('Seen 25x');
+});
+
+it('groups adjacent calls while preserving failures, narration and edits', () => {
+  const groups = groupActivity(groupEvents([
+    { seq: 1, time: 1, type: 'tool', tool: 'get_logs' },
+    { seq: 2, time: 2, type: 'tool_result', ok: false },
+    { seq: 3, time: 3, type: 'tool', tool: 'get_events' },
+    { seq: 4, time: 4, type: 'tool_result', ok: true },
+    { seq: 5, time: 5, type: 'text', text: 'Checking the node' },
+    { seq: 6, time: 6, type: 'tool', tool: 'Edit' },
+    { seq: 7, time: 7, type: 'tool', tool: 'get_node_load' },
+  ]));
+  expect(groups.map(g => g.kind)).toEqual(['activity', 'text', 'tool', 'activity']);
+  expect(groups[0]).toMatchObject({ calls: [{ result: { ok: false } }, { result: { ok: true } }] });
+  expect(toolVerb('query_prometheus')).toBe('Querying Prometheus');
 });

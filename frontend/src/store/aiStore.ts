@@ -93,7 +93,7 @@ export const useAIStore = create<AIState>((set, get) => {
     investigate: async (target) => {
       // Investigations are chats now: open the chat panel seeded with the
       // target, so the user can keep talking to the agent.
-      askAI(seedFromTarget(target));
+      askAI({...seedFromTarget(target),autoSend:false});
     },
     investigateLegacy: async (target: InvestigationTarget, agent?: string) => {
       set({ panelOpen: true, starting: true, startError: null, pendingTarget: target });

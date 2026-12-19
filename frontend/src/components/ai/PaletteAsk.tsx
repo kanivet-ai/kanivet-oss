@@ -17,7 +17,7 @@ export function runPaletteAsk(query: string, cluster: string | null, addSuggeste
   askAI({
     source: 'palette',
     intent: 'ask',
-    surface: 'sheet',
+    surface: 'panel', autoSend: false,
     cluster: cluster || undefined,
     text,
     title: text.length > 72 ? text.slice(0, 72) + '…' : text,
@@ -62,7 +62,7 @@ export const PaletteAskRow: React.FC<{
         <div className="ai-palette-body">
           <div className="ai-palette-line">
             <span className="ai-palette-title">
-              <span className="ai-palette-title-label">Ask AI</span>
+              <span className="ai-palette-title-label">Review AI context</span>
               <span className="ai-palette-q">“{q}”</span>
             </span>
             {!compact && (

@@ -1,8 +1,8 @@
 // The cluster view: every namespace as a card with its health rollup and
 // applications. Clicking one drills into its Application view.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { getTopologyOverview, type NamespaceSummary, type TopologyOverview } from '../../services/api/topology';
-import { failureMessage } from '../../utils/errorMessage';
+import { useEvidence } from '../../hooks/useEvidence';
 import type { Health } from './graphModel';
 import { summarizeCounts } from './graphModel';
 
@@ -28,27 +28,16 @@ const Bar: React.FC<{ c: NamespaceSummary['pods'] }> = ({ c }) => {
 };
 
 const ClusterOverview: React.FC<Props> = ({ cluster, onOpen }) => {
-  const [data, setData] = useState<TopologyOverview | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [hideSystem, setHideSystem] = useState(true);
-
-  const load = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const ov = await getTopologyOverview(cluster, signal);
-      setData(ov);
-      setError(null);
-    } catch (e) {
-      if (!signal?.aborted) setError(failureMessage('Could not load the cluster overview', e));
-    }
-  }, [cluster]);
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    setData(null);
-    void load(ctrl.signal);
-    const t = window.setInterval(() => { if (document.visibilityState === 'visible') void load(); }, POLL_MS);
-    return () => { ctrl.abort(); window.clearInterval(t); };
-  }, [load]);
+  const read = useCallback(async (signal:AbortSignal, publish:(value:TopologyOverview)=>void) => {
+    let complete = false;
+    void getTopologyOverview(cluster,signal,'pods').then(pods=>{
+      if(!complete) publish({...pods,warnings:['Pod health only · workload summaries pending']});
+    }).catch(()=>{ /* The full overview reports missing layers. */ });
+    try {return await getTopologyOverview(cluster,signal)}
+    finally {complete=true}
+  },[cluster]);
+  const {data,error,load}=useEvidence<TopologyOverview>(read,POLL_MS);
 
   const list = useMemo(() => {
     const all = data?.namespaces || [];
@@ -65,7 +54,7 @@ const ClusterOverview: React.FC<Props> = ({ cluster, onOpen }) => {
       </div>
     );
   }
-  if (!data) return <div className="topo-empty" role="status"><span className="topo-spinner" /> Reading the cluster…</div>;
+  if (!data) return <div className="topo-empty" role="status"><span className="topo-spinner" /> Collecting pod and workload health by namespace…</div>;
 
   const failing = list.filter((n) => n.health === 'error').length;
   const degraded = list.filter((n) => n.health === 'warning').length;
@@ -75,12 +64,13 @@ const ClusterOverview: React.FC<Props> = ({ cluster, onOpen }) => {
   return (
     <div className="topo-overview">
       <div className="topo-overview-scroll">
+        {error && <div role="alert">Update failed · {error}</div>}
         {data.warnings?.length ? <div className="topo-notice" role="status">Partial view ({data.warnings.join(', ')}).</div> : null}
         <div className="topo-overview-head">
           <span className="topo-overview-title">Namespaces</span>
           <span className="topo-overview-sub">
-            {list.length} namespace{list.length === 1 ? '' : 's'} · {pods} pods
-            {failing ? ` · ${failing} failing` : ''}{degraded ? ` · ${degraded} degraded` : ''}
+            {list.length} namespace{list.length === 1 ? '' : 's'} · {pods} pods{hideSystem && systemCount > 0 && ` · ${systemCount} kube-* namespaces excluded`}
+            {failing ? ` · ${failing} failing namespaces` : ''}{degraded ? ` · ${degraded} degraded namespaces` : ''}
           </span>
           <span className="topo-toolbar-spacer" />
           {systemCount > 0 && (
@@ -91,7 +81,7 @@ const ClusterOverview: React.FC<Props> = ({ cluster, onOpen }) => {
           )}
         </div>
         {list.length === 0 ? (
-          <div className="topo-empty">No workloads found in this cluster.</div>
+          <div className="topo-empty">No workloads in the visible results. Check exclusions and collection status.</div>
         ) : (
           <div className="topo-ns-grid" role="list">
             {list.map((n) => {

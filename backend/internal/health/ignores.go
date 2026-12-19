@@ -34,7 +34,7 @@ func (s *IgnoreStore) List(cluster string) []Ignore {
 	defer s.mu.Unlock()
 	out := []Ignore{}
 	for _, ig := range s.list {
-		if ig.Cluster == cluster {
+		if ig.Cluster == cluster && (ig.ExpiresAt == nil || ig.ExpiresAt.After(time.Now())) {
 			out = append(out, ig)
 		}
 	}
@@ -57,8 +57,12 @@ func (s *IgnoreStore) Add(ig Ignore) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, cur := range s.list {
+	for i, cur := range s.list {
 		if sameIgnore(cur, ig) {
+			if cur.ExpiresAt != nil && !cur.ExpiresAt.After(time.Now()) {
+				s.list[i] = ig
+				return s.save()
+			}
 			return nil
 		}
 	}

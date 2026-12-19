@@ -2,6 +2,7 @@ package changes
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/kanivet/backend/internal/incidents"
@@ -29,6 +30,9 @@ func (a incidentSource) ChangesSince(ctx context.Context, cluster string, since 
 			Namespace: e.Subject.Namespace, Name: e.Subject.Name,
 			Title: e.Title, Summary: e.Summary, Categories: cats,
 		})
+	}
+	if len(feed.Warnings) > 0 {
+		return out, fmt.Errorf("partial change sources")
 	}
 	return out, nil
 }

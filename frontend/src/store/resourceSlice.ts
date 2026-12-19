@@ -163,16 +163,16 @@ export const createResourceSlice: StateCreator<StoreState, [], [], ResourceSlice
       const page = (id: string, label: string, type: string, section: string): TreeNode => ({ id, label, type, section, data: { cluster } });
       const overviewNode = page('cluster-overview', 'Overview', 'overview', 'top');
       const issuesNode = page('cluster-issues', 'Issues', 'issues', 'top');
-      const auditNode = page('cluster-audit', 'Audit', 'audit', 'top');
+      const auditNode = page('cluster-audit', 'Audit', 'audit', 'assurance');
       const eventsNode: TreeNode = { id: 'cluster-events', label: 'Events', type: 'resource', section: 'resources', hideCount: true, data: { name: 'events', group: '', version: 'v1', kind: 'Event', namespaced: true, cluster } };
       const insightNodes = [
         page('changes-feed', 'Changes', 'changes', 'insights'),
         page('incident-timeline', 'Incident Timeline', 'incident-timeline', 'insights'),
         page('topology', 'Topology', 'topology', 'insights'),
         page('network-page', 'Network', 'network', 'insights'),
-        page('access-explorer', 'Access', 'access', 'insights'),
-        page('certificates-dashboard', 'Certificates', 'certificates', 'insights'),
-        page('upgrade-readiness', 'Upgrade readiness', 'upgrade-readiness', 'insights'),
+        page('access-explorer', 'Access', 'access', 'assurance'),
+        page('certificates-dashboard', 'Certificates', 'certificates', 'assurance'),
+        page('upgrade-readiness', 'Upgrade readiness', 'upgrade-readiness', 'assurance'),
       ];
       const costNodes = [
         page('finops-dashboard', 'FinOps', 'finops', 'cost'),

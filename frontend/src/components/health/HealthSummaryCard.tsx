@@ -10,10 +10,11 @@ import './cis/CIS.css';
 
 /** The overview's health card: open issues by severity, the top few, and the audit score. */
 const HealthSummaryCard: React.FC<{ cluster: string }> = ({ cluster }) => {
-  const { report, error } = useIssues(cluster);
+  const { report, error,updatedAt } = useIssues(cluster);
   const [score, setScore] = useState<number | null>(null);
   useEffect(() => {
     let live = true;
+    setScore(null);
     getHealthAudit(cluster).then((r) => { if (live) setScore(r.score); }).catch(() => {});
     return () => { live = false; };
   }, [cluster]);
@@ -25,13 +26,14 @@ const HealthSummaryCard: React.FC<{ cluster: string }> = ({ cluster }) => {
     return () => { live = false; };
   }, [cluster]);
 
-  if (error && !report) return null;
+  if (error && !report) return <div role="alert">Issue check unavailable · {error}</div>;
   const s = report?.summary;
   return (
     <div className="health-summary">
       <div className="ap-card health-summary-card">
         <button type="button" className="health-summary-stats" onClick={() => void openHealthPage(cluster, 'issues')} title="Open Issues">
           <div className="health-summary-title">Issues</div>
+          {updatedAt>0 && <span className="health-issue-age">Checked {new Date(updatedAt).toLocaleTimeString()}</span>}
           <div className="health-summary-counts">
             <span className="health-summary-count"><span className="ap-dot ap-dot--danger" /><b className="ap-tnum">{s ? s.critical : '–'}</b> critical</span>
             <span className="health-summary-count"><span className="ap-dot ap-dot--warning" /><b className="ap-tnum">{s ? s.warning : '–'}</b> warning</span>
@@ -39,7 +41,9 @@ const HealthSummaryCard: React.FC<{ cluster: string }> = ({ cluster }) => {
           </div>
         </button>
         <div className="health-summary-top">
-          {report && report.issues.length === 0 && <div className="health-summary-ok">Nothing is broken right now.</div>}
+          {error && <div role="alert">Update failed · showing earlier results</div>}
+          {!!report?.unavailable?.length && <div role="status">Partial check · {report.unavailable.join(', ')} unavailable</div>}
+          {report && report.issues.length === 0 && <div className="health-summary-ok">No issues in checked resources.</div>}
           {report?.issues.slice(0, 3).map((i) => <IssueRow key={i.id} cluster={cluster} issue={i} />)}
         </div>
         <div className="health-summary-scorecol">

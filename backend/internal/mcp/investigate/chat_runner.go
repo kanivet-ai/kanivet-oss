@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,10 +23,12 @@ import (
 // headless process that resumes the CLI's own session (claude --resume,
 // codex exec resume), so the conversation survives app restarts.
 type ChatManager struct {
-	endpoint Endpoint
-	store    *ChatStore
-	locs     *LocationStore
-	ops      ClusterOps // may be nil (no cluster layer: context gathering and proposals off)
+	readOnce  sync.Once
+	readSlots chan struct{}
+	endpoint  Endpoint
+	store     *ChatStore
+	locs      *LocationStore
+	ops       ClusterOps // may be nil (no cluster layer: context gathering and proposals off)
 
 	mu   sync.Mutex
 	live map[string]*liveChat
@@ -85,7 +88,36 @@ func (m *ChatManager) pickAgent(id string) (*Agent, error) {
 }
 
 // Create makes a chat and, if Text is set, sends the first message.
+func validateScope(cluster string, chips []ContextChip) error {
+	for _, chip := range chips {
+		if chip.Cluster != "" && chip.Cluster != cluster {
+			return errors.New("attachment belongs to a different cluster")
+		}
+		if cluster == "" && chip.IncludeYAML {
+			return errors.New("choose a cluster before attaching live YAML")
+		}
+	}
+	return nil
+}
+
+func scopedEndpoint(raw, cluster string) string {
+	endpoint, err := url.Parse(raw)
+	if err != nil || cluster == "" {
+		return ""
+	}
+	params := endpoint.Query()
+	params.Set("chatCluster", cluster)
+	endpoint.RawQuery = params.Encode()
+	return endpoint.String()
+}
+
 func (m *ChatManager) Create(in NewChatInput) (*Chat, error) {
+	if err := validateScope(in.Cluster, in.Context); err != nil {
+		return nil, err
+	}
+	if in.Cluster == "" {
+		in.NoMCP = true
+	}
 	agent, err := m.pickAgent(in.Agent)
 	if err != nil {
 		return nil, err
@@ -265,6 +297,10 @@ func (m *ChatManager) Send(id, text string, chips []ContextChip) error {
 		return ErrBusy
 	}
 	c := lc.chat
+	if err := validateScope(c.Cluster, chips); err != nil {
+		lc.mu.Unlock()
+		return err
+	}
 	agent, err := m.pickAgent(c.AgentID)
 	if err != nil {
 		lc.mu.Unlock()
@@ -277,7 +313,7 @@ func (m *ChatManager) Send(id, text string, chips []ContextChip) error {
 		}
 	}
 	scrub := m.scrubber()
-	chips = m.enrichChips(c.Cluster, chips, scrub)
+	chips = m.enrichChips(context.Background(), c.Cluster, chips, scrub)
 	now := m.now()
 	c.Messages = append(c.Messages,
 		Message{ID: uuid.NewString(), Role: "user", Text: text, Context: chips, Time: now},
@@ -285,7 +321,8 @@ func (m *ChatManager) Send(id, text string, chips []ContextChip) error {
 	)
 	c.Running, c.Updated = true, now
 	url, token, enabled := m.endpoint()
-	useMCP := enabled && !c.NoMCP && c.MCP != MCPBlocked
+	url = scopedEndpoint(url, c.Cluster)
+	useMCP := enabled && url != "" && !c.NoMCP && c.MCP != MCPBlocked
 	repo := ""
 	if c.Code != nil {
 		repo = c.Code.Repo
@@ -308,25 +345,67 @@ func (m *ChatManager) Send(id, text string, chips []ContextChip) error {
 
 // enrichChips fetches live YAML (redacted) for resource chips that ask for
 // it and redacts every text payload before it is stored.
-func (m *ChatManager) enrichChips(cluster string, chips []ContextChip, scrub Scrubber) []ContextChip {
-	out := make([]ContextChip, 0, len(chips))
-	for _, ch := range chips {
+func (m *ChatManager) enrichChips(ctx context.Context, cluster string, chips []ContextChip, scrub Scrubber) []ContextChip {
+	const maxReads = 4
+	m.readOnce.Do(func() { m.readSlots = make(chan struct{}, maxReads) })
+	out := make([]ContextChip, len(chips))
+	copy(out, chips)
+	type resource struct{ cluster, kind, namespace, name string }
+	// Share reads within a single preview or turn. Never reuse live data across turns.
+	positions := make(map[resource][]int)
+	var jobs []resource
+	for i := range out {
+		ch := &out[i]
 		if ch.Cluster == "" {
 			ch.Cluster = cluster
 		}
-		if ch.IncludeYAML && ch.Type == "resource" && m.ops != nil && ch.Name != "" {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			obj, err := m.ops.FetchRedacted(ctx, ch.Cluster, ch.Kind, ch.Namespace, ch.Name)
-			cancel()
-			if err == nil {
-				ch.Text = toYAML(obj)
-			} else {
-				ch.Text = "(could not read the live object: " + err.Error() + ")"
-			}
-			ch.IncludeYAML = false
+		if !ch.IncludeYAML || ch.Type != "resource" || m.ops == nil || ch.Name == "" {
+			continue
 		}
-		ch.Text = RedactText(ch.Text, scrub)
-		out = append(out, ch)
+		r := resource{ch.Cluster, ch.Kind, ch.Namespace, ch.Name}
+		if len(positions[r]) == 0 {
+			jobs = append(jobs, r)
+		}
+		positions[r] = append(positions[r], i)
+	}
+	var wg sync.WaitGroup
+	for _, r := range jobs {
+		select {
+		case m.readSlots <- struct{}{}:
+		case <-ctx.Done():
+			for _, i := range positions[r] {
+				out[i].Text = "(could not read the live object: " + ctx.Err().Error() + ")"
+				out[i].IncludeYAML = false
+			}
+			continue
+		}
+		wg.Add(1)
+		go func(r resource) {
+			defer wg.Done()
+			defer func() { <-m.readSlots }()
+			readCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			var text string
+			err := readCtx.Err()
+			if err == nil {
+				var obj map[string]any
+				obj, err = m.ops.FetchRedacted(readCtx, r.cluster, r.kind, r.namespace, r.name)
+				if err == nil {
+					text = toYAML(obj)
+				}
+			}
+			if err != nil {
+				text = "(could not read the live object: " + err.Error() + ")"
+			}
+			for _, i := range positions[r] {
+				out[i].Text = text
+				out[i].IncludeYAML = false
+			}
+		}(r)
+	}
+	wg.Wait()
+	for i := range out {
+		out[i].Text = RedactText(out[i].Text, scrub)
 	}
 	return out
 }

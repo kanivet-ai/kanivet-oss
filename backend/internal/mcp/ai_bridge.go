@@ -82,5 +82,15 @@ func (s *Service) PatchLive(ctx context.Context, cluster, kind, namespace, name,
 	if err != nil {
 		return Redact(Minify(cur)), nil, err
 	}
-	return Redact(Minify(cur)), Redact(Minify(res.UnstructuredContent())), nil
+	before = Redact(Minify(cur))
+	// Keep concurrency tokens for the approval path only. Minify strips them.
+	if md, ok := cur["metadata"].(map[string]any); ok {
+		dst, _ := before["metadata"].(map[string]any)
+		if dst == nil {
+			dst = map[string]any{}
+			before["metadata"] = dst
+		}
+		dst["uid"], dst["resourceVersion"] = md["uid"], md["resourceVersion"]
+	}
+	return before, Redact(Minify(res.UnstructuredContent())), nil
 }

@@ -26,6 +26,7 @@ interface ResourceTableProps {
   selectedNode: any;
   onActionClick: (e: React.MouseEvent, item: any) => void;
   restartingItems: Set<string>;
+  filterText?:string;
   resourceKind: string;
   isLoading: boolean;
   hasReceivedData: boolean;
@@ -47,7 +48,7 @@ interface ResourceTableProps {
 const ROW_HEIGHT = 30;
 const DEFAULT_OVERSCAN = 10;
 const LARGE_LIST_OVERSCAN = 6;
-const VIRTUALIZATION_THRESHOLD = 150;
+const VIRTUALIZATION_THRESHOLD = 48;
 const VERY_LARGE_LIST_THRESHOLD = 2000;
 const estimateRowSize = () => ROW_HEIGHT;
 
@@ -86,6 +87,7 @@ const ResourceTable = memo(
     cluster,
     scrollPosition,
     onScrollChange,
+    filterText,
     totalBeforeNamespaceFilter = 0,
     hasNamespaceFilter = false,
     onClearNamespaceFilter,
@@ -140,11 +142,6 @@ const ResourceTable = memo(
       showLoading,
       selectedNode?.id,
     ]);
-
-    const itemKeys = useMemo(
-      () => displayItems.map(getResourceKey),
-      [displayItems, getResourceKey],
-    );
 
     useEffect(() => {
       const nodeId = selectedNode?.id ?? null;
@@ -252,7 +249,7 @@ const ResourceTable = memo(
       lastSelectedKeyRef.current = currentKey;
       const revealSelection = !!navigationReveal && lastRevealRef.current !== navigationReveal;
       if (revealSelection || (isKeyboardNavigationRef.current && !isUserScrollingRef.current && isNewSelection)) {
-        const selectedIndex = itemKeys.indexOf(currentKey);
+        const selectedIndex = displayItems.findIndex(item => getResourceKey(item) === currentKey);
         if (selectedIndex >= 0) {
           lastRevealRef.current = navigationReveal;
           if (shouldVirtualize) {
@@ -272,7 +269,7 @@ const ResourceTable = memo(
         }
       }
       isKeyboardNavigationRef.current = false;
-    }, [selectedItem, navigationReveal, itemKeys, getResourceKey, isKeyboardNavigationRef, virtualizer, shouldVirtualize, getScrollElement]);
+    }, [selectedItem, navigationReveal, displayItems, getResourceKey, isKeyboardNavigationRef, virtualizer, shouldVirtualize, getScrollElement]);
 
     const initialMeasureDoneRef = useRef<string>('');
     useEffect(() => {
@@ -470,6 +467,10 @@ const ResourceTable = memo(
                             </div>
                           );
                         }
+                        if(filterText && cluster) return <div className="empty-state-with-action">
+                          <span>No rows match “{filterText}” in this scope.</span>
+                          <button className="ap-btn" onClick={()=>void import('./health/healthActions').then(m=>m.searchIssues(cluster,filterText))}>Search Issues</button>
+                        </div>;
                         if (hasNamespaceFilter && totalBeforeNamespaceFilter > 0) {
                           return (
                             <div className="empty-state-with-action">
@@ -511,7 +512,7 @@ const ResourceTable = memo(
                 {virtualItems.map((virtualRow) => {
                   const item = displayItems[virtualRow.index];
                   if (!item) return null;
-                  const key = itemKeys[virtualRow.index];
+                  const key = getResourceKey(item);
                   const isSelected = selectedKey === key;
                   const isChecked = selectedResources.has(key);
                   const isRestarting = restartingItems.has(key);
@@ -551,7 +552,7 @@ const ResourceTable = memo(
               </colgroup>
               <tbody>
                 {displayItems.map((item, index) => {
-                  const key = itemKeys[index];
+                  const key = getResourceKey(item);
                   const isSelected = selectedKey === key;
                   const isChecked = selectedResources.has(key);
                   const isRestarting = restartingItems.has(key);

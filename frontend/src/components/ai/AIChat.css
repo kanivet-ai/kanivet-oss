@@ -103,6 +103,74 @@
   text-align: center;
 }
 
+.ai-access summary,
+.ai-access-toggle,
+.ai-activity-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text2);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ai-access summary {
+  list-style: none;
+  flex-wrap: wrap;
+  min-height: 24px;
+}
+
+.ai-access summary::-webkit-details-marker { display: none; }
+.ai-access-toggle { margin-left: auto; gap: 3px; }
+.ai-access[open] .ai-access-toggle svg { transform: rotate(180deg); }
+.ai-access summary:hover .ai-access-toggle { color: var(--text); }
+
+.ai-access-info {
+  padding: 8px 4px 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.ai-access-info ul { margin: 5px 0 0; padding-left: 18px; color: var(--text2); }
+
+.ai-activity-toggle {
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  white-space: nowrap;
+  padding: 6px 4px;
+  font-family: inherit;
+}
+
+.ai-activity-toggle > svg { flex: none; }
+.ai-activity-toggle[aria-expanded=true] > svg { transform: rotate(90deg); }
+.ai-activity-toggle .ap-truncate { margin-right: auto; font-weight: 500; }
+.ai-activity-toggle:hover { color: var(--text); background: var(--hover); }
+
+.ai-thread .ai-step--tool {
+  background: transparent;
+  box-shadow: none;
+  color: var(--text2);
+}
+
+.ai-activity .ai-step--tool {
+  margin-left: 11px;
+  border-left: 1px solid var(--sep);
+  border-radius: 0;
+}
+
+.ai-thread .ai-step-head { padding: 5px 4px; }
+.ai-thread .ai-step-head:hover { color: var(--text); }
+.ai-thread .ai-step-head .ai-step-icon svg { color: inherit; }
+.ai-thread .ai-step-detail { padding: 4px 5px 10px 24px; }
+.ai-thread .ai-step-detail .ai-code { min-width: 0; }
+.ai-thread .ai-bubble .ai-chips { margin: 2px 0 0; }
+.ai-thread .ai-bubble .ai-ctx-chip { max-width: min(100%, 260px); }
+.ai-thread .ai-msg { min-width: 0; flex: none; overflow-wrap: anywhere; }
+.ai-msg-foot { flex-wrap: wrap; }
+
 /* ---- Messages ------------------------------------------------------------- */
 .ai-msg {
   display: flex;
@@ -247,6 +315,11 @@
 }
 
 .ai-ctx-kind {
+  flex: none;
+  max-width: 46%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text2);
   font-weight: 600;
 }

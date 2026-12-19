@@ -28,6 +28,13 @@ export interface IncidentTimelineSummary {
 }
 
 export interface IncidentTimelineResponse {
+  windowEnd?:number;
+  next?: string;
+  truncated?: boolean;
+  oldest?: string;
+  matched?: number;
+  groups?: number;
+  warning?: string;
   entries: IncidentTimelineEntry[];
   summary: IncidentTimelineSummary;
   /** Resource changes (rollouts, upgrades, syncs) correlated with entries. */
@@ -49,6 +56,8 @@ export interface IncidentChangeMarker {
 }
 
 export interface IncidentTimelineFilters {
+  cursor?: string;
+  eventsOnly?: boolean;
   namespaces?: string[];
   kinds?: string[];
   severities?: IncidentSeverity[];

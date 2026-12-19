@@ -462,3 +462,17 @@
 .health-nav-badge--warning { background: var(--orange); }
 
 .tree-node-selected .health-nav-badge { background: var(--on-sel); color: var(--sel); }
+
+.health-disclosure { width:100%; text-align:left; background:none; border:0; font:inherit; font-weight:600; padding:3px 0; cursor:pointer; flex-wrap:wrap; overflow-wrap:anywhere; }
+.health-disclosure:focus-visible { outline:2px solid currentColor; outline-offset:3px; }
+.health-issue-more .ap-select { max-width:100%; margin:8px 8px 8px 0; }
+.health-evidence-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.health-issue-more .health-issue-msg { margin-bottom:8px; }
+
+.case-shelf {margin-bottom:14px; padding:10px 12px; border-left:3px solid var(--accent); background:var(--card); font-size:12px; line-height:1.55; overflow-wrap:anywhere}
+.case-shelf select,.case-shelf input {max-width:100%}
+.case-shelf pre {white-space:pre-wrap}
+.case-view {margin-top:12px}
+.case-view .ap-btn {margin:4px 4px 4px 0}
+.case-view .ap-btn[aria-pressed=true] {border-color:currentColor}
+.case-view section {max-height:260px; overflow:auto; padding:8px; background:var(--hover)}

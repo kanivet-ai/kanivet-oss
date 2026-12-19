@@ -1,5 +1,8 @@
+import { parseClusterName } from '../../utils/clusterUtils';
+import { Environment } from '../Environment';
+import { useStore } from '../../store';
 import React, { useEffect, useState } from 'react';
-import { Cross2Icon, CounterClockwiseClockIcon, Pencil1Icon, PlusIcon, TrashIcon } from '@radix-ui/react-icons';
+import { ChevronDownIcon, Cross2Icon, CounterClockwiseClockIcon, Pencil1Icon, PlusIcon, TrashIcon } from '@radix-ui/react-icons';
 import { useAIChatStore } from '../../store/aiChatStore';
 import { useAIStore } from '../../store/aiStore';
 import type { Chat } from '../../services/api/aiChat';
@@ -23,11 +26,20 @@ export const ChatHeaderInfo: React.FC<{ chat: Chat | null }> = ({ chat }) => {
   if (chat) {
     return (
       <>
-        <div className="ai-perms" aria-label="Agent permissions">
-          <span className="ai-perm is-agent">{chat.agent}</span>
-          <span className="ai-perm">{chat.mode === 'code' ? 'Code fix' : 'Read-only'}</span>
-          {chat.permissions.map((p) => <span key={p} className={`ai-perm${p.includes('blocked') ? ' is-warn' : ''}`}>{p}</span>)}
-        </div>
+        <details className="ai-access" key={chat.id}>
+          <summary>
+            <span className="ai-perm is-agent">{chat.agent}</span>
+            <span>{chat.mode === 'code' ? 'Cluster read-only' : 'Read-only chat'}</span>
+            {chat.mode === 'code' && <span className="ai-perm is-warn">Code edits</span>}
+            {chat.mcp === 'blocked' ? <span className="ai-perm is-warn">MCP blocked</span>
+              : (chat.noMcp || chat.mcp === 'off') && <span className="ai-perm">MCP off</span>}
+            <span className="ai-access-toggle">Access <ChevronDownIcon /></span>
+          </summary>
+          <div className="ai-access-info">
+            External MCP write and pod exec settings do not apply to this chat.
+            <ul>{chat.permissions.map((p) => <li key={p}>{p}</li>)}</ul>
+          </div>
+        </details>
         {chat.mcpNote && <div className="ai-banner is-warning ai-banner--tight">{chat.mcpNote}</div>}
       </>
     );
@@ -71,7 +83,7 @@ const History: React.FC = () => {
           ) : (
             <button type="button" className="ai-history-main" onClick={() => select(c.id)}>
               <span className="ai-history-title ap-truncate">{c.running && <span className="ai-spinner" />} {c.title}</span>
-              <span className="ai-small ai-muted">{c.agent} · {c.mode === 'code' ? 'code fix' : c.source || 'chat'}{c.cluster ? ` · ${c.cluster}` : ''} · {timeAgo(c.updated)}</span>
+              <span className="ai-small ai-muted">{c.agent} · {c.mode === 'code' ? 'code fix' : c.source || 'chat'}{c.cluster ? ` · ${parseClusterName(c.cluster).displayName || c.cluster}` : ''} · {timeAgo(c.updated)}</span>
             </button>
           )}
           <button type="button" className="ap-icon-btn" aria-label="Rename" title="Rename" onClick={() => { setEditing(c.id); setTitle(c.title); }}><Pencil1Icon /></button>
@@ -86,7 +98,7 @@ const EmptyState: React.FC = () => (
   <div className="ai-chat-empty">
     <span className="ai-tile ai-tile--lg" aria-hidden="true"><SparkleIcon size={22} /></span>
     <div className="ai-noagent-title">Ask about this cluster</div>
-    <div className="ai-muted ai-small">The agent runs on your machine with your Claude Code or Codex login. It is read-only toward the cluster; fixes are proposed for you to review.</div>
+    <div className="ai-muted ai-small">The local CLI may send context to your provider. Cluster tools are read-only. With tools off, selected evidence is included in the prompt. Chats are stored locally.</div>
   </div>
 );
 
@@ -104,6 +116,12 @@ const ChatPanel: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [closePanel]);
 
+  const current = useStore(s => s.currentTab);
+  const draft = useAIChatStore(s => s.draftSeed);
+  const chipCluster = useAIChatStore(s=>s.draftChips.find(c=>c.cluster)?.cluster);
+  const pinned = pendingFix?.cluster || (chat ? chat.cluster : draft?.cluster || chipCluster);
+  const alias = useStore(s => pinned ? s.clusterAliases?.[pinned] : undefined);
+  const clusterName = pinned ? parseClusterName(pinned, alias).displayName || pinned : 'No cluster';
   if (!panelOpen) return null;
   const title = view === 'history' ? 'Chats' : pendingFix ? 'Fix with AI' : chat?.title || 'Ask AI';
   return (
@@ -112,15 +130,23 @@ const ChatPanel: React.FC = () => {
         <span className="ai-tile" aria-hidden="true"><SparkleIcon /></span>
         <div className="ai-panel-titles">
           <div className="ai-panel-title ap-truncate" title={title}>{title}</div>
-          {chat && <div className="ai-panel-sub ap-truncate">{chat.cluster || 'no cluster'}{chat.code ? ` · ${chat.code.repo.split(/[\\/]/).pop()} @ ${chat.code.branch}` : ''}</div>}
+          {view !== 'history' && (pinned || chat) && (
+            <div className="ai-panel-sub" title={pinned}>
+              {pinned && <Environment cluster={pinned} />}
+              <span className="ap-truncate">{clusterName}{chat?.code ? ` · ${chat.code.repo.split(/[\/]/).pop()} @ ${chat.code.branch}` : ''}</span>
+            </div>
+          )}
         </div>
         <button type="button" className={`ap-icon-btn${view === 'history' ? ' is-active' : ''}`} onClick={() => setView(view === 'history' ? 'chat' : 'history')} aria-label="Past chats" title="Past chats"><CounterClockwiseClockIcon /></button>
         <button type="button" className="ap-icon-btn" onClick={() => newChat(currentContextChips(), inspectorResourceChip())} aria-label="New chat" title="New chat (⌘J)"><PlusIcon /></button>
         <button type="button" className="ap-icon-btn" onClick={closePanel} aria-label="Close AI chat" title="Close (Esc)"><Cross2Icon /></button>
       </div>
-      {view !== 'history' && view !== 'review' && !pendingFix && <div className="ai-chat-meta"><ChatHeaderInfo chat={chat} /></div>}
+      {view !== 'history' && view !== 'review' && <div className="ai-chat-meta"><ChatHeaderInfo chat={chat} /></div>}
+      {pinned && pinned !== current && view !== 'history' && <div role="alert" className="ai-banner is-error">
+        Pinned to {pinned}. Active tab is {current || 'unselected'}. Switch back to continue.
+      </div>}
       {chat?.running && <div className="ai-progress" aria-hidden="true" />}
-      {view === 'history' ? (
+      {pinned && pinned !== current && view !== 'history' ? <button className="ap-btn" onClick={() => newChat(currentContextChips(), inspectorResourceChip())}>Start fresh on active tab</button> : view === 'history' ? (
         <div className="ai-panel-body"><History /></div>
       ) : view === 'review' && chat?.code ? (
         <div className="ai-panel-body ai-panel-body--flush"><CodeReview chat={chat} onBack={() => setView('chat')} /></div>

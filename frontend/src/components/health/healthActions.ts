@@ -44,7 +44,7 @@ export async function openInspector(cluster: string, ref: HealthRef) {
 }
 
 /** Opens logs in the console dock: a pod's, or every pod of a workload. */
-export async function openLogs(cluster: string, ref: HealthRef) {
+export async function openLogs(cluster: string, ref: HealthRef, initialContainer?: string) {
   const { openBottomTab } = useStore.getState();
   if (ref.kind === 'Pod') {
     let spec: any;
@@ -53,7 +53,7 @@ export async function openLogs(cluster: string, ref: HealthRef) {
     } catch {
       spec = undefined;
     }
-    openBottomTab('logs', { kind: 'Pod', metadata: { name: ref.name, namespace: ref.namespace }, spec }, cluster);
+    openBottomTab('logs', { initialContainer, kind: 'Pod', metadata: { name: ref.name, namespace: ref.namespace }, spec }, cluster);
     return;
   }
   openBottomTab('deployment-logs', { kind: ref.kind, metadata: { name: ref.name, namespace: ref.namespace } }, cluster);
@@ -82,4 +82,16 @@ export async function openHealthPage(cluster: string, page: 'issues' | 'audit') 
   const { openResourceListTab, recordNavigation } = useStore.getState();
   await openResourceListTab(pageResources[page], cluster);
   recordNavigation(page, page === 'issues' ? 'cluster-issues' : 'cluster-audit', { cluster }).catch(() => {});
+}
+
+const searches = new Map<string,string>();
+export function takeIssueSearch(cluster:string){
+ const query=searches.get(cluster);
+ searches.delete(cluster);
+ return query;
+}
+export async function searchIssues(cluster:string,query:string){
+ searches.set(cluster,query.replace(/^reason:/i,''));
+ await openHealthPage(cluster,'issues');
+ window.dispatchEvent(new CustomEvent('kanivet:issue-search',{detail:cluster}));
 }

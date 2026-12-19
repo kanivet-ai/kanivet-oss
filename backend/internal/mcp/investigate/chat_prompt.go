@@ -85,12 +85,13 @@ func BuildChatPrompt(text string, chips []ContextChip, o PromptOpts, scrub Scrub
 		if o.Mode == ModeCode && o.Repo != "" {
 			fmt.Fprintf(&b, "Repository: %s\n", o.Repo)
 		}
+		b.WriteString("Separate observations, hypotheses and missing evidence. Cite the timestamp and clickable resource for each claim. Explicitly identify stale or denied sources. A shared Service or name match alone is insufficient to identify a fix. If ownership is ambiguous, ask for a target and do not propose a patch. For a change, identify the reconciliation source, verification window, observable success criteria and rollback plan. Never claim recovery from a successful apply alone.\n")
 		b.WriteString(proposalInstructions)
 		b.WriteString("\n\nWhen you finish an investigation, you may end with a fenced json block {\"summary\",\"rootCause\",\"severity\",\"confidence\",\"findings\":[...],\"nextSteps\":[...],\"resources\":[{kind,apiVersion,namespace,name}]} so Kanivet can render it.\n\n")
 	} else if !o.UseMCP && o.MCPState == MCPBlocked {
 		b.WriteString("(Reminder: no cluster tools this session; use the context provided.)\n\n")
 	}
-	if o.Cluster != "" && o.First {
+	if o.Cluster != "" {
 		fmt.Fprintf(&b, "Cluster: %s\n", o.Cluster)
 	}
 	if ctx := RenderContext(chips, scrub); ctx != "" {

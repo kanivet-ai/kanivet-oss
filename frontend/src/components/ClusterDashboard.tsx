@@ -20,6 +20,7 @@ import { getResourceIcon } from '../utils/resourceIcons';
 import { parseClusterName } from '../utils/clusterUtils';
 import ArgoOverviewWidget from './ArgoOverviewWidget';
 import HealthSummaryCard from './health/HealthSummaryCard';
+import ClusterPrompt from './ai/ClusterPrompt';
 import {
   DashboardFreshness,
   FRESH_DASHBOARD,
@@ -300,7 +301,7 @@ const ClusterDashboard: React.FC<ClusterDashboardProps> = memo(({ cluster }) => 
         trend: 0,
         color: 'var(--blue)',
         icon: getResourceIcon('pod'),
-        subtitle: podStatus ? `${podStatus.running} running, ${podStatus.pending} pending${podStatus.failed > 0 ? `, ${podStatus.failed} failed` : ''}` : ''
+        subtitle: podStatus ? `${podStatus.running} running, ${podStatus.pending} pending · ${podStatus.succeeded || 0} completed${podStatus.failed > 0 ? `, ${podStatus.failed} failed` : ''}` : ''
       },
       {
         title: 'Services',
@@ -316,7 +317,7 @@ const ClusterDashboard: React.FC<ClusterDashboardProps> = memo(({ cluster }) => 
         trend: 0,
         color: 'var(--teal)',
         icon: getResourceIcon('deployment'),
-        subtitle: workloadStatus?.deployments ? `${workloadStatus.deployments.healthy} healthy` : ''
+        subtitle: workloadStatus?.deployments ? `${workloadStatus.deployments.healthy} healthy deployments` : ''
       },
       {
         title: 'Storage Classes',
@@ -470,6 +471,7 @@ const ClusterDashboard: React.FC<ClusterDashboardProps> = memo(({ cluster }) => 
             </div>
           </div>
         </div>
+        <ClusterPrompt key={cluster} cluster={cluster} />
         <div className="compact-metrics-row">
           {[1, 2, 3, 4, 5, 6].map((i) => (
             <div key={i} className="compact-metric-card skeleton">
@@ -491,7 +493,7 @@ const ClusterDashboard: React.FC<ClusterDashboardProps> = memo(({ cluster }) => 
           <div className="compact-header-info">
             <h2 className="compact-header-title">Cluster Overview</h2>
             <span className="compact-header-subtitle">
-              {cluster}
+              <span title={cluster}>{parseClusterName(cluster).displayName}</span>
               {clusterInfo.provider && clusterInfo.provider !== 'Unknown' && ` • ${clusterInfo.provider}`}
               {clusterInfo.architecture && clusterInfo.architecture !== 'Unknown' && ` • ${clusterInfo.architecture}`}
               {clusterInfo.version && ` • v${clusterInfo.version}`}
@@ -514,6 +516,8 @@ const ClusterDashboard: React.FC<ClusterDashboardProps> = memo(({ cluster }) => 
         </div>
       </div>
 
+      <ClusterPrompt key={cluster} cluster={cluster} />
+
       {freshness.stale && (
         <div className="dashboard-stale-banner" role="status">
           <span className={`ap-dot ${freshness.error ? 'ap-dot--danger' : 'ap-dot--warning'}`} />
@@ -521,12 +525,13 @@ const ClusterDashboard: React.FC<ClusterDashboardProps> = memo(({ cluster }) => 
         </div>
       )}
 
+      <HealthSummaryCard cluster={cluster} />
       {/* Compact Metrics Row */}
       <div className="compact-metrics-row">
         {metrics.map(renderCompactMetricCard)}
       </div>
 
-      <HealthSummaryCard cluster={cluster} />
+
 
       <ArgoOverviewWidget cluster={cluster} />
 

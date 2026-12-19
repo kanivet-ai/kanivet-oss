@@ -303,6 +303,11 @@
   max-width: 200px;
 }
 
+.resource-list-tab-wrapper:has(> .tab-pin) .resource-list-tab {
+  padding-right: 48px;
+}
+
+.resource-list-tab-wrapper .tab-pin,
 .resource-list-tab-wrapper .tab-close {
   position: absolute;
   right: 5px;
@@ -324,11 +329,22 @@
   z-index: 1;
 }
 
+.resource-list-tab-wrapper .tab-pin {
+  right: 24px;
+  width: 20px;
+  height: 20px;
+  opacity: 1;
+  color: var(--text2);
+}
+
+.resource-list-tab-wrapper .tab-pin:focus-visible,
+.resource-list-tab-wrapper .tab-close:focus-visible,
 .resource-list-tab-wrapper:hover .tab-close,
 .resource-list-tab-wrapper:has(.resource-list-tab[data-state='active']) .tab-close {
   opacity: 1;
 }
 
+.resource-list-tab-wrapper .tab-pin:hover,
 .resource-list-tab-wrapper .tab-close:hover {
   background: var(--ctrl);
   color: var(--text);

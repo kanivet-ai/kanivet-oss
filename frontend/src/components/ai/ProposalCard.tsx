@@ -1,3 +1,5 @@
+import { Environment } from '../Environment';
+import { Recovery } from '../health/Recovery';
 import React, { Suspense, useState } from 'react';
 import { CheckIcon, Cross2Icon } from '@radix-ui/react-icons';
 import { DiffEditor } from '../MonacoEditor';
@@ -55,21 +57,23 @@ const ProposalCard: React.FC<{ msgId: string; p: Proposal; cluster: string }> = 
   return (
     <div className={`ai-approval is-${p.status}`}>
       <div className="ai-approval-head">
-        <span className="ai-approval-title">Change to the live cluster</span>
+        <span className="ai-approval-title"><Environment cluster={cluster}/>Change to the live cluster</span>
         <span className={`ap-badge ap-badge--${st.tone}`}>{st.label}</span>
       </div>
       <div className="ai-approval-target">
         <Ref r={{ kind: p.kind, apiVersion: p.apiVersion, namespace: p.namespace, name: p.name }} cluster={cluster} chip />
         {p.summary && <span className="ai-approval-summary">{p.summary}</span>}
       </div>
+      {p.reviewedUid && <details className="ai-small"><summary>Reviewed identity · version {p.reviewedVersion}</summary>{cluster} · UID {p.reviewedUid}</details>}
       {showDiff && p.after ? (
         <YamlDiff original={p.before || ''} modified={p.after} />
       ) : (
         <pre className="ai-code ai-code--sm">{`${p.patchType || 'merge'} patch:\n${JSON.stringify(p.patch, null, 2)}`}</pre>
       )}
+      {p.status === 'applied' && <Recovery reviewedUid={p.reviewedUid} cluster={cluster} target={{kind:p.kind,apiVersion:p.apiVersion || 'v1',namespace:p.namespace,name:p.name}} />}
       {p.error && <div className="ai-banner is-error">{p.error}</div>}
       <div className="ai-approval-actions">
-        {(p.status === 'proposed' || p.status === 'dry-run-failed') && (
+        {(p.status === 'proposed' || p.status === 'dry-run-failed' || p.status === 'apply-failed') && (
           <button type="button" className="ap-btn ap-btn--sm" disabled={!!busy} onClick={() => run('dry-run')}>
             {busy === 'dry-run' ? <span className="ai-spinner" /> : null} {p.status === 'dry-run-failed' ? 'Retry dry-run' : 'Dry-run & show diff'}
           </button>
@@ -81,7 +85,7 @@ const ProposalCard: React.FC<{ msgId: string; p: Proposal; cluster: string }> = 
         )}
         {confirm && (
           <>
-            <span className="ai-small ai-muted">Patch {p.kind} {p.name} now?</span>
+            <span className="ai-small ai-muted">Patch {p.kind} {p.namespace}/{p.name} in {cluster} now? A GitOps controller may revert this change.</span>
             <button type="button" className="ap-btn ap-btn--sm ap-btn--danger" disabled={!!busy} onClick={() => run('apply')}>
               {busy === 'apply' ? <span className="ai-spinner" /> : null} Confirm apply
             </button>

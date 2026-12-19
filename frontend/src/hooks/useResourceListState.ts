@@ -37,6 +37,16 @@ function searchTextOf(item: any): string {
   const nodeName = item.nodeName || item.spec?.nodeName;
   if (typeof nodeName === 'string') fields.push(nodeName);
   fields.push(formatStatus(item));
+  for (const list of [item.initContainerStatuses, item.containerStatuses]) {
+    if (!Array.isArray(list)) continue;
+    for (const cs of list) {
+      const current = cs?.state?.waiting?.reason || cs?.state?.terminated?.reason;
+      const previous = cs?.previousReason || cs?.lastState?.terminated?.reason;
+      if (current) fields.push(current, 'reason:' + current);
+      if (previous) fields.push('previous:' + previous);
+      if (cs?.ready === false) fields.push('not ready');
+    }
+  }
   const labels = item.labels || {};
   for (const key in labels) fields.push(`${key}=${String(labels[key])}`);
   const annotations = item.annotations || {};
@@ -48,6 +58,26 @@ function searchTextOf(item: any): string {
 }
 
 export function matchesSearch(item: any, query: string): boolean {
+  if (/^(status|reason|previous|node|restarts|namespace):/.test(query)) {
+    const [key, value] = query.split(':', 2);
+    if (!value) return false;
+    if (key === 'restarts') return /^\d+$/.test(value) && item.restarts >= Number(value);
+    if (key === 'node') return (item.nodeName || item.spec?.nodeName || '').toLowerCase().includes(value);
+    if (key === 'namespace') return item.namespace?.toLowerCase() === value;
+    if (key === 'status') return formatStatus(item).toLowerCase() === value;
+    // A structured reason query never needs the labels, annotations or
+    // formatted status of every pod.
+    for (const list of [item.initContainerStatuses, item.containerStatuses]) {
+      if (!Array.isArray(list)) continue;
+      for (const cs of list) {
+        const reason = key === 'reason'
+          ? cs?.state?.waiting?.reason || cs?.state?.terminated?.reason
+          : cs?.previousReason || cs?.lastState?.terminated?.reason;
+        if (typeof reason === 'string' && reason.toLowerCase() === query.slice(key.length + 1)) return true;
+      }
+    }
+    return false;
+  }
   return searchTextOf(item).includes(query);
 }
 
@@ -311,7 +341,10 @@ export function useResourceListState({ paneId }: UseResourceListStateProps) {
       const sortPrefix = `${sortBy}\u0000${sortOrder}\u0000`;
       let narrower: any[] | undefined;
       let narrowerLength = -1;
-      if (query && perList) {
+      if (query && perList && query.includes(':')) {
+        // Structured filters may reuse only the complete sorted list.
+        narrower = perList.get(sortPrefix);
+      } else if (query && perList) {
         for (const [key, rows] of perList) {
           if (!key.startsWith(sortPrefix)) continue;
           const earlier = key.slice(sortPrefix.length);

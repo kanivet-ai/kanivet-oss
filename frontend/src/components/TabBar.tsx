@@ -1,3 +1,4 @@
+import { Environment, environments, useEnvironment } from './Environment';
 import { useStore } from '../store';
 import { useShallow } from 'zustand/react/shallow';
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
@@ -60,9 +61,10 @@ const TabBar = ({ onOpenSettings }: TabBarProps) => {
   const [tooltipPosition, setTooltipPosition] = useState({ x: 0, y: 0 });
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dropIndicator, setDropIndicator] = useState<{ index: number; side: 'left' | 'right' } | null>(null);
-  const [controlsCollapsed, setControlsCollapsed] = useState(() => window.innerWidth < 900);
+  const [controlsCollapsed, setControlsCollapsed] = useState(() => window.innerWidth < 1800);
   const [manualOverride, setManualOverride] = useState(false);
   const { theme, toggleTheme } = useTheme();
+  const {labels,setLabel}=useEnvironment();
   const contextMenuRef = useRef<HTMLDivElement>(null);
   const tooltipTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const tabsContainerRef = useRef<HTMLDivElement>(null);
@@ -84,7 +86,7 @@ const TabBar = ({ onOpenSettings }: TabBarProps) => {
   useEffect(() => {
     const handleResize = () => {
       if (!manualOverride) {
-        setControlsCollapsed(window.innerWidth < 900);
+        setControlsCollapsed(window.innerWidth < 1800);
       }
     };
     window.addEventListener('resize', handleResize);
@@ -303,7 +305,7 @@ const TabBar = ({ onOpenSettings }: TabBarProps) => {
               key={tab.id}
               className={`tab ${isActive ? 'active' : ''} ${isDragging ? 'dragging' : ''} ${showLeftIndicator ? 'drag-over-left' : ''} ${showRightIndicator ? 'drag-over-right' : ''} ${isVCluster ? 'vcluster' : ''}`}
               data-vcluster={isVCluster ? 'true' : undefined}
-              title={vcTooltip}
+              title={vcTooltip || tab.id}
               onClick={() => {
                 clearTooltip();
                 setCurrentTab(tab.id);
@@ -321,6 +323,7 @@ const TabBar = ({ onOpenSettings }: TabBarProps) => {
               {tabError && (
                 <span className="tab-error-dot" title={tabError.errorMessage} />
               )}
+              <Environment cluster={tab.id}/>
               {isVCluster ? (
                 <LayersIcon className="vcluster-icon" width={14} height={14} />
               ) : clusterInfo.provider === 'aws' ? (
@@ -363,6 +366,27 @@ const TabBar = ({ onOpenSettings }: TabBarProps) => {
       <div className="tab-bar-controls">
         <AIStatusIndicator />
         <ConnectionStatusIndicator />
+        <CloudAccountsMenu />
+          <button
+            className="theme-toggle"
+            onClick={handleOpenTerminal}
+            title="Open Terminal"
+            aria-label="Open Terminal"
+          >
+            <DesktopIcon width={16} height={16} />
+          </button>
+          <button
+            className="theme-toggle"
+            onClick={() => {
+              const event = new CustomEvent('layout:openCommandPalette');
+              window.dispatchEvent(event);
+            }}
+            title="Search (⌘K)"
+            aria-label="Search"
+          >
+            <MagnifyingGlassIcon width={16} height={16} />
+          </button>
+
         <button
           className="theme-toggle controls-toggle"
           onClick={() => {
@@ -374,15 +398,7 @@ const TabBar = ({ onOpenSettings }: TabBarProps) => {
         >
           {controlsCollapsed ? <ChevronLeftIcon width={16} height={16} /> : <ChevronRightIcon width={16} height={16} />}
         </button>
-        <div className={`controls-collapsible ${controlsCollapsed ? 'collapsed' : ''}`}>
-          <button
-            className="theme-toggle"
-            onClick={handleOpenTerminal}
-            title="Open Terminal"
-            aria-label="Open Terminal"
-          >
-            <DesktopIcon width={16} height={16} />
-          </button>
+        <div ref={el => { if (el) el.inert = controlsCollapsed; }} className={`controls-collapsible ${controlsCollapsed ? 'collapsed' : ''}`}>
           <button
             className="theme-toggle"
             onClick={handleNewResource}
@@ -400,7 +416,7 @@ const TabBar = ({ onOpenSettings }: TabBarProps) => {
           >
             <KeyboardIcon width={16} height={16} />
           </button>
-          <CloudAccountsMenu />
+
           <button
             className="theme-toggle"
             onClick={toggleTheme}
@@ -421,17 +437,6 @@ const TabBar = ({ onOpenSettings }: TabBarProps) => {
           </button>
           <button
             className="theme-toggle"
-            onClick={() => {
-              const event = new CustomEvent('layout:openCommandPalette');
-              window.dispatchEvent(event);
-            }}
-            title="Search (⌘K)"
-            aria-label="Search"
-          >
-            <MagnifyingGlassIcon width={16} height={16} />
-          </button>
-          <button
-            className="theme-toggle"
             onClick={() => window.open('https://github.com/kanivet-ai/kanivet-oss/issues/new?template=bug_report.md', '_blank', 'noopener,noreferrer')}
             title="Report a bug"
             aria-label="Report a bug"
@@ -442,8 +447,8 @@ const TabBar = ({ onOpenSettings }: TabBarProps) => {
             <button
               className="theme-toggle"
               onClick={onOpenSettings}
-              title="Settings"
-              aria-label="Settings"
+              title="Appearance"
+              aria-label="Appearance"
             >
               <GearIcon width={16} height={16} />
             </button>
@@ -466,6 +471,12 @@ const TabBar = ({ onOpenSettings }: TabBarProps) => {
             zIndex: 10000,
           }}
         >
+          <label className="context-menu-item">Environment
+            <select aria-label="Environment label" value={labels[contextMenu.tabId] || ''} onChange={e=>{setLabel(contextMenu.tabId,e.target.value); setContextMenu(null);}}>
+              <option value="">Unassigned</option>
+              {environments.map(label=><option key={label}>{label}</option>)}
+            </select>
+          </label>
           <div
             className="context-menu-item"
             onClick={() => {

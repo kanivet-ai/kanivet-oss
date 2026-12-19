@@ -266,6 +266,9 @@ func (m *Manager) run(ctx context.Context, inv *Investigation, agent Agent, url,
 
 func hintFor(agent Agent, msg string) string {
 	low := strings.ToLower(msg)
+	if agent.ID == "claude" && strings.Contains(low, "not logged in") {
+		return "Kanivet could not access your Claude Code login. Check `claude auth status` in your terminal. If signed out, run `claude auth login` there, then retry in Kanivet."
+	}
 	if strings.Contains(low, "login") || strings.Contains(low, "auth") || strings.Contains(low, "api key") {
 		return msg + fmt.Sprintf(" (sign in by running `%s` once in a terminal)", agent.ID)
 	}

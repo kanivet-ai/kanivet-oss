@@ -1,3 +1,6 @@
+import {CaseLink} from '../health/CaseLink';
+import { pageResources } from '../../store/navigationTargets';
+import { useStore as navigationStore } from '../../store';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftIcon,
@@ -325,10 +328,12 @@ const FinOpsDashboard: React.FC<FinOpsDashboardProps> = ({ cluster }) => {
 
   return (
     <div className="finops-dashboard">
+      <CaseLink cluster={cluster} label="Filter by host namespace" focus={({target})=>setFilters({...DEFAULT_FINOPS_FILTERS,selectedNamespaces:[target.namespace!]})}/>
       <div className="finops-header">
         <div className="finops-title">
           <MixIcon />
           <h2>Costs</h2>
+          <button className="ap-btn ap-btn--sm" onClick={()=>void navigationStore.getState().openResourceListTab(pageResources.rightsizing,cluster)}>Workload requests →</button>
           {summary && (
             <span className="finops-total-cost">
               {formatCost(monthly)}/mo
@@ -444,7 +449,7 @@ const FinOpsDashboard: React.FC<FinOpsDashboardProps> = ({ cluster }) => {
 
                 <div className={`stat-card${savings > 0 ? ' savings' : ''}`}>
                   <div className="stat-label">
-                    Potential savings
+                    Estimated savings · nodes and requests
                     <Tooltip content={rsReady
                       ? `Rightsizing requests to ${rsReport!.window} of usage history, plus consolidating underused nodes`
                       : rsReport?.status === 'no-history-source'

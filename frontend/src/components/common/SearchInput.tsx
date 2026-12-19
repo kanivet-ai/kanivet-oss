@@ -1,7 +1,8 @@
-import { forwardRef } from 'react';
+import { forwardRef,useId } from 'react';
 import './SearchInput.css';
 
 interface SearchInputProps {
+  suggestions?:string[];
   value: string;
   onChange: (value: string) => void;
   onClear?: () => void;
@@ -17,6 +18,7 @@ const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
       value,
       onChange,
       onClear,
+      suggestions,
       placeholder = 'Search...',
       showResultCount = false,
       resultCount = 0,
@@ -24,6 +26,7 @@ const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
     },
     ref,
   ) => {
+    const list=useId();
     const handleClear = () => {
       onChange('');
       onClear?.();
@@ -33,12 +36,15 @@ const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
       <div className="search-input-container">
         <input
           ref={ref}
+          list={suggestions?list:undefined}
+          aria-label={placeholder}
           type="text"
           className="search-input"
           placeholder={placeholder}
           value={value}
           onChange={(e) => onChange(e.target.value)}
         />
+        {suggestions && <datalist id={list}>{suggestions.map(value=><option key={value} value={value}/>)}</datalist>}
         {value && (
           <button
             className="search-clear"
