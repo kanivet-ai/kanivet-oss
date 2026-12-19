@@ -478,6 +478,7 @@ export class WebSocketManager {
         const reconnectedAfterDisconnect = this.wasDisconnected;
         this.wasDisconnected = false;
         this.dispatchConnectionEvent('websocket', 'connected');
+        window.dispatchEvent(new Event('forwards:changed'));
         if (this.reconnectCountdownInterval) {
           clearInterval(this.reconnectCountdownInterval);
           this.reconnectCountdownInterval = undefined;
@@ -573,6 +574,11 @@ export class WebSocketManager {
         window.dispatchEvent(new CustomEvent('vcluster:status', {
           detail: { cluster: msg.cluster, state: msg.state, generation: msg.generation, localPort: msg.localPort, detail: msg.detail }
         }));
+        return;
+      }
+
+      if (msg.type === 'port_forwards_changed') {
+        window.dispatchEvent(new Event('forwards:changed'));
         return;
       }
 

@@ -350,3 +350,8 @@
 .tree-sidebar-pin:focus-visible {
   outline: 1px solid currentColor;
 }
+
+.tree-node-selected .ap-badge {
+  color: var(--on-sel);
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}

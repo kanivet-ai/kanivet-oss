@@ -77,7 +77,7 @@ Read: `list_clusters`, `list_namespaces`, `list_resources`, `get_resource`,
 `get_helm_release`, `list_argo_apps`, `get_argo_app`, `get_metrics`,
 `top_resources`, `get_node_load`, `query_prometheus`, `discover_metrics`,
 `get_prometheus_rules`, `get_costs`, `get_rightsizing`, `crossplane_trace`,
-`list_vclusters`, `open_resource`, `configure_metrics`, `get_mimir_settings`,
+`list_vclusters`, `open_resource`, `suggest_port_forward`, `configure_metrics`, `get_mimir_settings`,
 `suggest_mimir_tenant`.
 
 ### Mimir tenant settings
@@ -99,6 +99,10 @@ the object's UID again before opening it.
 - “Can I see the previous logs for checkout in shop?” Call `open_resource`
   with `{"cluster":"sandbox","kind":"Pod","namespace":"shop","name":"checkout","view":"previous_logs","container":"api"}`.
   Use `overview` for resource details and `logs` for current pod logs.
+- “Forward the checkout Service in shop on port 8080.” Use
+  `suggest_port_forward` with the Service port. Kanivet waits for a click
+  before binding a loopback port. Set `localPort` for a specific port and
+  include `browser` (`http` or `https`) only if the user asks to open the page.
 - “Why is this CPU chart empty?” Call `configure_metrics` with
   `{"cluster":"sandbox","namespace":"shop","pod":"checkout","metric":"cpu"}`.
   It probes discovered Prometheus and Mimir sources for finite samples over

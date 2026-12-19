@@ -5,6 +5,7 @@ import { parseReachQuery } from './networkUtils';
 export const NETWORK_COMMANDS = [
   { id: 'can-reach', name: 'can X reach Y?', description: 'Check a network path between two workloads', category: 'Network' },
   { id: 'network', name: 'open network', description: 'Path checker, policy coverage and traffic', category: 'Network' },
+  { id: 'port-forwards', name: 'port forwarding', description: 'Manage local tunnels to pods and services', category: 'Network' },
   { id: 'network-coverage', name: 'network policy coverage', description: 'Which pods NetworkPolicies isolate', category: 'Network' },
 ];
 
@@ -38,6 +39,9 @@ export function runNetworkCommand(id: string, resource: any, cluster: string | n
       return 'done';
     case 'network':
       if (cluster) void openNetworkPage(cluster);
+      return 'done';
+    case 'port-forwards':
+      if (cluster) void openNetworkPage(cluster, { view: 'forwards' });
       return 'done';
     case 'network-coverage':
       if (cluster) void openNetworkPage(cluster, { view: 'coverage' });

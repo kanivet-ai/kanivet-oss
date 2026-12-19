@@ -77,6 +77,13 @@ users:
 	if len(s.suggestions.pending(items[0].ID)) != 0 {
 		t.Fatal("dismiss failed")
 	}
+	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: "suggest_port_forward", Arguments: map[string]any{"cluster": "sandbox", "kind": "Pod", "namespace": "demo", "name": "web", "port": 8080, "browser": "http"}})
+	if err != nil || res.IsError {
+		t.Fatalf("suggest port forward: %v %v", res, err)
+	}
+	if offers := s.suggestions.pending(""); len(offers) != 1 || offers[0].Port != 8080 || offers[0].Browser != "http" || offers[0].UID != "original" {
+		t.Fatal(offers)
+	}
 	q := suggestionQueue{items: []suggestion{{ID: "old", Expires: time.Now().Add(-time.Minute)}}}
 	if len(q.pending("")) != 0 {
 		t.Fatal("expired offer visible")

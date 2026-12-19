@@ -25,3 +25,13 @@ If you added a kubeconfig while Kanivet was running, use **Refresh kubeconfigs**
 Browse resources, inspect pod status, read logs, and view related events. Use the cluster selector to switch clusters.
 
 If a cluster does not connect, check your network or VPN and make sure your cluster login is current. For other problems, [open an issue](https://github.com/kanivet-ai/kanivet-oss/issues) with your Kanivet version and operating system.
+
+## Forward a port
+
+Open **Network → Port forwards → New forward**. Choose a Pod or Service and enter its TCP port. For a Service, use the Service port. Leave **Local port** blank to let Kanivet choose a free port on `127.0.0.1`.
+
+Select the local address to open it in a browser, or copy it into a client. Expand the destination to see the backing Pod and creation time. Forwards started from a resource inspector appear in the same list.
+
+**Stop** keeps the entry for this session. **Start** tries the same local port again and resolves the current backing Pod for a Service. **Remove** closes the listener and forgets the entry.
+
+![Network showing an active Service forward and a stopped Pod forward](assets/port-forwards.png)

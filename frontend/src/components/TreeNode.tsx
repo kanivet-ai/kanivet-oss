@@ -1,3 +1,4 @@
+import { ForwardCount } from './network/ForwardButton';
 import { DrawingPinIcon, DrawingPinFilledIcon } from '@radix-ui/react-icons';
 import {
   createContext,
@@ -380,6 +381,7 @@ const TreeNode = ({
           <div className="tree-node-label-wrapper">
             <span className="tree-node-label">{node.label}</span>
           </div>
+          {node.type === 'network' && node.data?.cluster && <ForwardCount cluster={node.data.cluster} />}
           {node.type === 'issues' && <HealthNavBadge cluster={node.data?.cluster} />}
           {onToggleSidebarPin && !disabled && (
             <button
