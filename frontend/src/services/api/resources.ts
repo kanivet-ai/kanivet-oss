@@ -262,10 +262,10 @@ export async function triggerCronJob(cluster: string, namespace: string, name: s
   }
 }
 
-export async function createPortForward(cluster: string, namespace: string, podName: string, remotePort: number): Promise<PortForward> {
+export async function createPortForward(cluster: string, namespace: string, podName: string, remotePort: number, localPort = 0): Promise<PortForward> {
   const endpoint = `/cluster/pods/${encodeURIComponent(namespace)}/${encodeURIComponent(podName)}/portforward`;
   try {
-    const response = await apiClient.getAxios().post(endpoint, { remotePort }, { params: { cluster } });
+    const response = await apiClient.getAxios().post(endpoint, { remotePort, localPort }, { params: { cluster } });
     return response.data;
   } catch (error: any) {
     logger.error('Failed to create port forward:', { error: error.message });
@@ -273,15 +273,20 @@ export async function createPortForward(cluster: string, namespace: string, podN
   }
 }
 
-export async function createServicePortForward(cluster: string, namespace: string, serviceName: string, port: number): Promise<PortForward> {
+export async function createServicePortForward(cluster: string, namespace: string, serviceName: string, port: number, localPort = 0): Promise<PortForward> {
   const endpoint = `/cluster/services/${encodeURIComponent(namespace)}/${encodeURIComponent(serviceName)}/portforward`;
   try {
-    const response = await apiClient.getAxios().post(endpoint, { port }, { params: { cluster } });
+    const response = await apiClient.getAxios().post(endpoint, { port, localPort }, { params: { cluster } });
     return response.data;
   } catch (error: any) {
     logger.error('Failed to create service port forward:', { error: error.message });
     throw error;
   }
+}
+
+export async function managePortForward(row: PortForward, action: 'start' | 'stop' | 'remove', localPort?: number): Promise<void> {
+  const endpoint = action === 'start' ? '/cluster/portforward/start' : '/cluster/portforward/stop';
+  await apiClient.getAxios().post(endpoint, { id: row.id, remove: action === 'remove', localPort }, { params: { cluster: row.cluster } });
 }
 
 export async function stopPortForward(id: string): Promise<void> {

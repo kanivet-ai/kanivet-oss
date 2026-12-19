@@ -20,6 +20,9 @@ import (
 // that authenticated the request, never to the first service registered.
 type desktopKey struct{}
 type suggestion struct {
+	Port           int       `json:"port,omitempty"`
+	LocalPort      int       `json:"localPort,omitempty"`
+	Browser        string    `json:"browser,omitempty"`
 	StoreCluster   string    `json:"storeCluster,omitempty"`
 	Tenant         string    `json:"tenant,omitempty"`
 	PreviousTenant string    `json:"previousTenant,omitempty"`
@@ -112,7 +115,31 @@ type configureArgs struct {
 	Provider  string `json:"provider,omitempty" jsonschema:"prometheus or mimir. Omit to check both."`
 }
 
+type forwardArgs struct {
+	mcpreg.ClusterArg
+	Namespace string `json:"namespace"`
+	Kind      string `json:"kind" jsonschema:"Pod or Service"`
+	Name      string `json:"name"`
+	Port      int    `json:"port" jsonschema:"TCP port on the Pod or Service (not the Service targetPort)"`
+	LocalPort int    `json:"localPort,omitempty" jsonschema:"Omit to assign a free loopback port"`
+	Browser   string `json:"browser,omitempty" jsonschema:"Only when asked to open a web app: http or https"`
+}
+
+func suggestForward(ctx context.Context, call *mcpreg.Call, in forwardArgs) (any, error) {
+	if (in.Kind != "Pod" && in.Kind != "Service") || in.Port < 1 || in.Port > 65535 || in.LocalPort < 0 || in.LocalPort > 65535 || (in.Browser != "" && in.Browser != "http" && in.Browser != "https") {
+		return nil, errors.New("choose a Pod or Service, valid ports and optionally http or https")
+	}
+	s, target, _, err := verifiedTarget(ctx, call, in.Kind, in.Namespace, in.Name)
+	if err != nil {
+		return nil, err
+	}
+	target.View = "forward"
+	target.Port, target.LocalPort, target.Browser = in.Port, in.LocalPort, in.Browser
+	return s.suggestions.offer(target)
+}
+
 func registerSuggestions(r *mcpreg.Registry) {
+	mcpreg.RegisterOn(r, mcpreg.Spec{Name: "suggest_port_forward", Title: "Suggest a port forward", Feature: "network", Description: "When the user asks to forward a Pod or Service port, show a confirmation in Kanivet. Only the user's click starts the tunnel and optionally opens a local web page. Never claim it started."}, suggestForward)
 	mcpreg.RegisterOn(r, mcpreg.Spec{Name: "open_resource", Title: "Suggest a resource in Kanivet", Description: "When the user wants to see, inspect or go to a concrete resource, or logs would help explain a finding, offer it once. Verifies the object and shows an optional desktop action. Never navigates automatically. Use previous_logs for a crashed pod. Do not claim it opened."}, suggestResource)
 	mcpreg.RegisterOn(r, mcpreg.Spec{Name: "configure_metrics", Title: "Find a working pod chart", Feature: "metrics", Description: "For missing samples or metrics setup, test the actual pod chart against discovered providers and offer a verified cluster preference and chart. Only the user's click in Kanivet can save the source. Never installs anything."}, suggestMetrics)
 }

@@ -1,3 +1,6 @@
+import PortForwards from './PortForwards';
+import { ForwardCount } from './ForwardButton';
+import { refreshForwards } from './forwardStore';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ReloadIcon } from '@radix-ui/react-icons';
 import { getErrorMessage } from '../../utils/errorMessage';
@@ -10,12 +13,13 @@ import TrafficView from './TrafficView';
 import { onNetworkIntent, takeNetworkIntent, type NetworkIntent } from './networkUtils';
 import './Network.css';
 
-type View = 'path' | 'coverage' | 'traffic';
+type View = 'path' | 'coverage' | 'traffic' | 'forwards';
 
 const VIEWS: { id: View; label: string }[] = [
   { id: 'path', label: 'Path check' },
   { id: 'coverage', label: 'Policy coverage' },
   { id: 'traffic', label: 'Traffic' },
+  { id: 'forwards', label: 'Port forwards' },
 ];
 
 const NetworkPage: React.FC<{ cluster: string }> = ({ cluster }) => {
@@ -44,6 +48,7 @@ const NetworkPage: React.FC<{ cluster: string }> = ({ cluster }) => {
   useEffect(() => {
     let live = true;
     setTargetsError(null);
+    setTargets(null);
     getNetworkTargets(cluster)
       .then((t) => { if (live) setTargets(t); })
       .catch((e) => { if (live) setTargetsError(getErrorMessage(e, 'Could not load the cluster\'s workloads')); });
@@ -87,24 +92,25 @@ const NetworkPage: React.FC<{ cluster: string }> = ({ cluster }) => {
         <div className="ap-segmented net-views" role="tablist" aria-label="Network views">
           {VIEWS.map((v) => (
             <button key={v.id} type="button" role="tab" aria-selected={view === v.id} aria-pressed={view === v.id} onClick={() => setView(v.id)}>
-              {v.label}
+              {v.label}{v.id === 'forwards' && <ForwardCount cluster={cluster} />}
             </button>
           ))}
         </div>
         <div className="net-header-actions">
-          {view !== 'path' && (
+          {view !== 'path' && view !== 'forwards' && (
             <select className="ap-select net-ns-select" value={namespace} onChange={(e) => setNamespace(e.target.value)} aria-label="Namespace">
               <option value="">All namespaces</option>
               {(targets?.namespaces || []).map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           )}
-          <button type="button" className="ap-icon-btn" onClick={() => setReload((r) => r + 1)} aria-label="Refresh" title="Refresh">
+          <button type="button" className="ap-icon-btn" onClick={() => { setReload((r) => r + 1); if (view === 'forwards') void refreshForwards(); }} aria-label="Refresh" title="Refresh">
             <ReloadIcon className={loading ? 'net-spin' : undefined} />
           </button>
         </div>
       </div>
 
       <div className="net-body">
+        {view === 'forwards' && <PortForwards key={cluster} cluster={cluster} targets={targets?.targets || []} targetsError={targetsError} reloadTargets={() => setReload((r) => r + 1)} />}
         {targetsError && view === 'path' && <div className="net-banner net-banner--danger" role="alert">{targetsError}</div>}
         {view === 'path' && <PathChecker cluster={cluster} targets={targets} intent={intent} onIntentUsed={onIntentUsed} />}
         {view === 'coverage' && (

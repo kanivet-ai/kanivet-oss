@@ -114,6 +114,7 @@ var categories = []models.Category{
 }
 
 type Handler struct {
+	forwards        userForwards
 	k8s             k8s.Interface
 	cache           *cache.Cache
 	invalidationBus *cache.InvalidationBus

@@ -83,29 +83,10 @@ const ContainersSection = ({ resource, cluster, onVolumeClick }: { resource: any
   const { metadata = {}, spec = {}, status = {} } = resource;
   const allContainers = [...(status.initContainerStatuses || []).map((c: any) => ({ ...c, isInit: true })), ...(status.containerStatuses || [])];
   const [expanded, setExpanded] = useState<Set<string>>(new Set(allContainers.filter((c: any) => getContainerState(c).state === 'Running').map((c: any) => c.name)));
-  const [portForwards, setPortForwards] = useState<Record<string, any>>({});
-  const [loadingPorts, setLoadingPorts] = useState<Set<string>>(new Set());
-
   if (!status.containerStatuses && !status.initContainerStatuses) return null;
   if (allContainers.length === 0) return null;
 
   const toggleExpand = (name: string) => setExpanded(prev => { const next = new Set(prev); next.has(name) ? next.delete(name) : next.add(name); return next; });
-
-  const handlePortForward = async (containerName: string, port: number) => {
-    const portKey = `${containerName}-${port}`;
-    setLoadingPorts(prev => new Set(prev).add(portKey));
-    try {
-      if (portForwards[portKey]) {
-        await api.stopPortForward(portForwards[portKey].id);
-        setPortForwards(prev => { const next = { ...prev }; delete next[portKey]; return next; });
-      } else {
-        const result = await api.createPortForward(cluster, metadata.namespace, metadata.name, port);
-        setPortForwards(prev => ({ ...prev, [portKey]: result }));
-        window.open(`http://localhost:${result.localPort}`, '_blank');
-      }
-    } catch (e) { console.error('Port forward failed:', e); }
-    finally { setLoadingPorts(prev => { const next = new Set(prev); next.delete(portKey); return next; }); }
-  };
 
   const getStatusClass = (container: any) => {
     const { state } = getContainerState(container);
@@ -140,7 +121,7 @@ const ContainersSection = ({ resource, cluster, onVolumeClick }: { resource: any
               </button>
               <div className="container-details-wrapper">
                 <div className="container-details">
-                  <ContainerDropdown container={container} containerSpec={containerSpec} podName={metadata.name} namespace={metadata.namespace} cluster={cluster} portForwards={portForwards} loadingPorts={loadingPorts} onPortForward={handlePortForward} volumes={spec.volumes} onVolumeClick={onVolumeClick} />
+                  <ContainerDropdown container={container} containerSpec={containerSpec} podName={metadata.name} namespace={metadata.namespace} cluster={cluster} volumes={spec.volumes} onVolumeClick={onVolumeClick} />
                 </div>
               </div>
             </div>

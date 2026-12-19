@@ -150,7 +150,7 @@ export function apiVersionOf(kind: string): string {
 // --- Intent hand-off: the palette and inspector ask the Network page to open on a path. ---
 
 export interface NetworkIntent {
-  view: 'path' | 'coverage' | 'traffic';
+  view: 'path' | 'coverage' | 'traffic' | 'forwards';
   source?: NetRef;
   destination?: NetRef;
   /** Unresolved text from the palette ("can web reach api:80"). */
