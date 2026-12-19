@@ -88,18 +88,20 @@ export const sevClass = (s?: string) =>
 export const ToolStep: React.FC<{ e: InvestigationEvent; result?: InvestigationEvent; running: boolean; now?: number }> = ({ e, result, running, now }) => {
   const [open, setOpen] = useState(false);
   const state = !result ? (running ? 'running' : 'stopped') : result.ok === false ? 'error' : 'ok';
+  const label = toolVerb(e.tool || '', e.input);
   const dur = result ? result.time - e.time : running && now ? now - e.time : 0;
   return (
     <div className={`ai-step ai-step--tool is-${state}`}>
       <button type="button" className="ai-step-head" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className="ai-step-icon">{state === 'running' ? <span className="ai-spinner" /> : <ToolIcon />}</span>
-        <span className="ai-step-tool">{toolVerb(e.tool || '', e.input)}</span>
-        <span className="ai-step-args ap-truncate">{e.input && e.input !== '{}' ? e.input : ''}</span>
+        <span className="ai-step-tool ap-truncate" title={label}>{label}</span>
+        {state === 'error' && <span className="ai-tool-error">Failed</span>}
         {dur > 0 && <span className="ai-step-dur">{dur < 1000 ? `${dur}ms` : `${(dur / 1000).toFixed(1)}s`}</span>}
         {(e.input || result?.text) && (open ? <ChevronDownIcon /> : <ChevronRightIcon />)}
       </button>
       {open && (
         <div className="ai-step-detail">
+          <span>{label}</span>
           {e.input && <pre className="ai-code ai-code--sm">{e.input}</pre>}
           {result?.text && <pre className="ai-code ai-code--sm">{result.text}</pre>}
         </div>

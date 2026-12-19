@@ -123,3 +123,35 @@ describe('matchesSearch', () => {
     expect(reads).toBe(1);
   });
 });
+
+it('separates pod phase, current waiting reasons and previous exits', () => {
+  const item = {phase:'Running',namespace:'store',nodeName:'abc',restarts:6,
+    initContainerStatuses:[{state:{waiting:{reason:'ImagePullBackOff'}}}],
+    containerStatuses:[{ready:false,state:{waiting:{reason:'CrashLoopBackOff'}},previousReason:'OOMKilled'}]};
+  for(const query of ['crashloopbackoff','status:running','reason:imagepullbackoff','previous:oomkilled','restarts:5','node:abc','namespace:store','not ready']){
+    expect(matchesSearch(item,query)).toBe(true);
+  }
+  expect(matchesSearch(item,'reason:oomkilled')).toBe(false);
+  expect(matchesSearch(item,'restarts:7')).toBe(false);
+});
+
+if (Reflect.get(import.meta.env,'VITE_KANIVET_BENCH') === '1') {
+  it('profiles pod reason search with cold and warm caches', () => {
+    for(const n of [3000,30000]){
+      const cold:number[]=[],warm:number[]=[];
+      for(let i=0;i<30;i++){
+        const items=Array.from({length:n},(_,j)=>({name:'web-'+j,kind:'Pod',namespace:'ns-'+j%40,phase:'Running',labels:{app:'web'},containerStatuses:[{ready:j%10!==0,state:j%10===0?{waiting:{reason:'CrashLoopBackOff'}}:{running:{}}}]}));
+        for(const sample of [cold,warm]){
+          const start=performance.now();
+          const result=items.filter(item=>matchesSearch(item,'reason:crashloopbackoff'));
+          sample.push(performance.now()-start);
+          expect(result).toHaveLength(n/10);
+        }
+      }
+      for(const sample of [cold,warm]){
+        sample.sort((a,b)=>a-b);
+        console.log('Pod matcher',n,sample===cold?'cold':'warm',sample[14],sample[28]);
+      }
+    }
+  },30000);
+}

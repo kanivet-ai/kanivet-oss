@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { notifyWelcome } from '../services/islandNotifications';
 import TreeSidebar from './TreeSidebar';
 import CenterPaneSplitContainer from './CenterPaneSplitContainer';
-import DetailView from './DetailView';
 import TabBar from './TabBar';
 import BottomDock from './BottomDock';
 import ToastContainer from './ToastContainer';
@@ -14,7 +13,6 @@ import type { StoreState } from '../store/types';
 import { needsReload, resumeShownList, retryCluster } from '../store/clusterRetry';
 import { useShallow } from 'zustand/react/shallow';
 import api from '../services/api';
-import { ClusterSelectorModal } from './ClusterSelectorModal';
 import { getCachedBatchClusterStatus } from '../services/api/clusters';
 import { useRegisteredKeyboard } from '../hooks/useRegisteredKeyboard';
 import { useCloudAuthSync } from '../hooks/useCloudAuthSync';
@@ -28,7 +26,11 @@ import { ViewErrorBoundary } from './common/ViewErrorBoundary';
 import './Layout.css';
 import { openCompare } from './compare/compareLauncher';
 
-// Not on the first screen: split out, then warmed once the layout has painted.
+// Keep secondary panels in separate chunks until they are needed.
+const DetailView = lazyView(() => import('./DetailView'));
+const ClusterSelectorModal = lazyView(() =>
+  import('./ClusterSelectorModal').then(m => ({ default: m.ClusterSelectorModal })),
+);
 const CommandPalette = lazyView(() => import('./CommandPalette'));
 const AIOverlays = lazyView(() => import('./ai/AIOverlays'));
 const FeatureTour = lazyView(() => import('./onboarding/FeatureTour'));

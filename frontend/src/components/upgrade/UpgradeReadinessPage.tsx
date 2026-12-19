@@ -43,7 +43,7 @@ const UpgradeReadinessPage: React.FC<Props> = ({ cluster }) => {
       const rep = await getUpgradeReport(cluster, target, refresh);
       if (id !== seq.current) return;
       setReport(rep);
-      if (!target) setTarget(rep.targetVersion);
+
     } catch (err: any) {
       if (id !== seq.current) return;
       setError(err?.response?.data?.error || err?.message || 'Could not compute the upgrade report');
@@ -76,11 +76,11 @@ const UpgradeReadinessPage: React.FC<Props> = ({ cluster }) => {
           <select
             className="ap-select"
             aria-label="Target version"
-            value={target}
+            value={target || report?.targetVersion || ''}
             disabled={!targets.length}
             onChange={(e) => setTarget(e.target.value)}
           >
-            {!targets.length && <option value={target}>{target || 'No newer release'}</option>}
+            {!targets.length && <option value={target || report?.targetVersion || ''}>{!report ? (error ? 'Versions unavailable' : 'Finding available versions…') : target || 'No newer release'}</option>}
             {targets.map((v) => <option key={v} value={v}>{v}</option>)}
           </select>
           <button type="button" className="ap-btn ap-btn--sm" onClick={() => void load(true)} disabled={loading}>
@@ -90,6 +90,7 @@ const UpgradeReadinessPage: React.FC<Props> = ({ cluster }) => {
       </header>
 
       <div className="upgrade-body">
+        {error && report && <div role="alert">Scan failed · showing previous results for {report.targetVersion}. {error}</div>}
         {error && !report && (
           <div className="ap-load-error">
             <span>{error}</span>
@@ -162,7 +163,7 @@ const UpgradeReadinessPage: React.FC<Props> = ({ cluster }) => {
             {apis.length === 0 ? (
               <div className="ap-card upgrade-empty">
                 {report.apis.length === 0
-                  ? `Nothing in this cluster uses an API deprecated or removed by ${report.targetVersion}.`
+                  ? `No deprecated or removed APIs found in the checked evidence for ${report.targetVersion}.`
                   : 'No API findings match the filter.'}
               </div>
             ) : (

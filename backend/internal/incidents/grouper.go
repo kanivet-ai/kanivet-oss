@@ -16,8 +16,14 @@ type groupKey struct {
 func BuildTimeline(events []db.K8sEvent, f TimelineFilters) TimelineResponse {
 	groups := make(map[groupKey]*TimelineEntry)
 	var summary TimelineSummary
+	matched := 0
+	scope := f
+	scope.Severities = nil
 
 	for _, ev := range events {
+		if !matchFilters(ev, "", scope) {
+			continue
+		}
 		sev, routine := Classify(ev)
 		summary.Total++
 		if routine {
@@ -41,6 +47,7 @@ func BuildTimeline(events []db.K8sEvent, f TimelineFilters) TimelineResponse {
 			continue
 		}
 
+		matched++
 		key := groupKey{
 			kind:      ev.InvolvedObjectKind,
 			namespace: ev.InvolvedObjectNamespace,
@@ -92,6 +99,9 @@ func BuildTimeline(events []db.K8sEvent, f TimelineFilters) TimelineResponse {
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].LastTimestamp.Equal(out[j].LastTimestamp) {
+			if out[i].Severity == out[j].Severity {
+				return out[i].ID < out[j].ID
+			}
 			return severityRank(out[i].Severity) > severityRank(out[j].Severity)
 		}
 		return out[i].LastTimestamp.After(out[j].LastTimestamp)
@@ -102,7 +112,7 @@ func BuildTimeline(events []db.K8sEvent, f TimelineFilters) TimelineResponse {
 		out = out[:limit]
 	}
 
-	return TimelineResponse{Entries: out, Summary: summary}
+	return TimelineResponse{Entries: out, Summary: summary, Matched: matched, Groups: len(groups)}
 }
 
 func matchFilters(ev db.K8sEvent, sev Severity, f TimelineFilters) bool {
@@ -152,11 +162,11 @@ func contains(xs []string, s string) bool {
 }
 
 func eventTime(ev db.K8sEvent) time.Time {
-	if !ev.LastTimestamp.IsZero() {
-		return ev.LastTimestamp
-	}
 	if !ev.EventTime.IsZero() {
 		return ev.EventTime
+	}
+	if !ev.LastTimestamp.IsZero() {
+		return ev.LastTimestamp
 	}
 	return ev.CreatedAt
 }

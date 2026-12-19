@@ -39,7 +39,7 @@ func (s *Service) IndexCluster(cluster string) error {
 		}()
 		log.Printf("[SEARCH] Starting indexing for cluster: %s", cluster)
 		s.ensureClusterLoaded(cluster)
-		if err := s.indexResourceKinds(cluster); err != nil {
+		if err := s.indexOpeningKinds(cluster); err != nil {
 			log.Printf("[SEARCH] Failed to index resource kinds for cluster %s: %v", cluster, err)
 		}
 		// Defer the full LIST sweep so cold cluster opens keep bandwidth for
@@ -57,12 +57,21 @@ func (s *Service) IndexCluster(cluster string) error {
 	return nil
 }
 
+// The watcher and search endpoint both request discovery at startup.
+// Explicit invalidations still run independently of an in-flight open.
+func (s *Service) indexOpeningKinds(cluster string) error {
+	_, err, _ := s.openingKinds.Do(cluster, func() (any, error) {
+		return nil, s.indexResourceKinds(cluster)
+	})
+	return err
+}
+
 func (s *Service) IndexClusterKindsOnly(cluster string) error {
 	s.mu.Lock()
 	s.activeClusters[cluster] = time.Now()
 	s.mu.Unlock()
 	go func() {
-		if err := s.indexResourceKinds(cluster); err != nil {
+		if err := s.indexOpeningKinds(cluster); err != nil {
 			log.Printf("[SEARCH] Failed to index resource kinds for cluster %s: %v", cluster, err)
 		}
 	}()
@@ -354,6 +363,15 @@ func (s *Service) loadPersistedIndexAsync() {
 func (s *Service) ensureClusterLoaded(cluster string) {
 	if s.db == nil {
 		return
+	}
+	// The boot loader publishes its loaded set after the bulk index is
+	// finalized. An opening tab must not tokenize those rows a second time.
+	if s.bootLoaded != nil {
+		select {
+		case <-s.bootLoaded:
+		case <-s.stopChan:
+			return
+		}
 	}
 	s.loadedMu.Lock()
 	if s.loadedClusters == nil {

@@ -105,7 +105,7 @@ export function matchIssue(issue: HealthIssue, query: string, namespace: string)
   if (namespace && (issue.resource.namespace || '') !== namespace) return false;
   if (!query) return true;
   const q = query.toLowerCase();
-  return [issue.title, issue.reason, issue.message, issue.resource.name, issue.resource.kind, issue.resource.namespace || '']
+  return [issue.title, issue.reason, issue.message, issue.virtualOwner || '', ...(issue.affected || []).map(a => a.name), issue.resource.name, issue.resource.kind, issue.resource.namespace || '']
     .some((s) => s.toLowerCase().includes(q));
 }
 

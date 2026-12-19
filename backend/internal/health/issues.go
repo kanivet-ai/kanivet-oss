@@ -17,12 +17,15 @@ import (
 
 // Signal is one rule hit on one object, before grouping.
 type Signal struct {
-	Rule     string
-	Severity Severity
-	Title    string
-	Reason   string
-	Message  string
-	Hint     string
+	virtualOwner string
+	partition    string
+	member       *Member
+	Rule         string
+	Severity     Severity
+	Title        string
+	Reason       string
+	Message      string
+	Hint         string
 	// Object shows the problem; Group is what it is reported under (the
 	// owning workload for pods, the object itself otherwise).
 	Object ResourceRef
@@ -91,6 +94,7 @@ func EvaluateIssues(s *Snapshot) IssuesReport {
 		}
 	}
 	signals = append(signals, eventSignals(s, o, signals)...)
+	attachLineage(signals, s.Pods)
 	issues := group(signals)
 	rep := IssuesReport{Issues: issues, GeneratedAt: s.Now, Unavailable: s.Unavailable}
 	for _, is := range issues {
@@ -110,24 +114,36 @@ func EvaluateIssues(s *Snapshot) IssuesReport {
 type groupKey struct{ rule, reason, group string }
 
 func group(signals []Signal) []Issue {
+	// Group examples and member order must survive informer map iteration.
+	sort.SliceStable(signals, func(i, j int) bool {
+		a, b := signals[i], signals[j]
+		if a.Severity != b.Severity {
+			return Rank(a.Severity) > Rank(b.Severity)
+		}
+		if a.Object.Name != b.Object.Name {
+			return a.Object.Name < b.Object.Name
+		}
+		return a.Message < b.Message
+	})
 	byKey := map[groupKey]*Issue{}
 	seen := map[groupKey]map[string]bool{}
 	var order []groupKey
 	for _, sig := range signals {
-		k := groupKey{sig.Rule, sig.Reason, sig.Group.Key()}
+		k := groupKey{sig.Rule, sig.Reason, sig.Group.Key() + sig.partition}
 		is := byKey[k]
 		if is == nil {
 			is = &Issue{
-				ID:       sig.Rule + ":" + sig.Reason + ":" + sig.Group.Key(),
-				Rule:     sig.Rule,
-				Severity: sig.Severity,
-				Title:    sig.Title,
-				Reason:   sig.Reason,
-				Message:  sig.Message,
-				Hint:     sig.Hint,
-				Resource: sig.Group,
-				Since:    sig.Since,
-				Source:   "state",
+				ID:           sig.Rule + ":" + sig.Reason + ":" + k.group,
+				VirtualOwner: sig.virtualOwner,
+				Rule:         sig.Rule,
+				Severity:     sig.Severity,
+				Title:        sig.Title,
+				Reason:       sig.Reason,
+				Message:      sig.Message,
+				Hint:         sig.Hint,
+				Resource:     sig.Group,
+				Since:        sig.Since,
+				Source:       "state",
 			}
 			if strings.HasPrefix(sig.Rule, "event.") {
 				is.Source = "event"
@@ -141,6 +157,9 @@ func group(signals []Signal) []Issue {
 		}
 		seen[k][sig.Object.Key()] = true
 		is.Count++
+		if sig.member != nil {
+			is.Members = append(is.Members, *sig.member)
+		}
 		if sig.Object != sig.Group {
 			is.Affected = append(is.Affected, sig.Object)
 		}

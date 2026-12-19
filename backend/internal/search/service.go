@@ -17,6 +17,7 @@ import (
 	"github.com/kanivet/backend/internal/k8s"
 	"github.com/kanivet/backend/internal/search/storage"
 	"github.com/kanivet/backend/internal/utils"
+	"golang.org/x/sync/singleflight"
 	"golang.org/x/time/rate"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -73,6 +74,7 @@ func defaultConfig() *Config {
 }
 
 type Service struct {
+	openingKinds         singleflight.Group
 	k8sClient            *k8s.Client
 	cache                *cache.Cache
 	invalidationBus      *cache.InvalidationBus
@@ -120,6 +122,7 @@ type Service struct {
 	// memory. Boot loads the most recently indexed ones up to a budget; the
 	// rest are pulled in when their tab is opened. dbHasUnloaded flips the
 	// search path to also consult the database while any cluster is missing.
+	bootLoaded     chan struct{}
 	loadedMu       sync.Mutex
 	loadedClusters map[string]bool
 	dbHasUnloaded  atomic.Bool
@@ -205,6 +208,7 @@ func NewService(k8sClient *k8s.Client, cache *cache.Cache, database *db.DB, inva
 		indexLimiter:         rate.NewLimiter(rate.Limit(100), 25),
 		sweepSem:             make(chan struct{}, maxConcurrentSweeps),
 		loadedClusters:       make(map[string]bool),
+		bootLoaded:           make(chan struct{}),
 		resourceNames:        make(map[string]string),
 		kindNames:            make(map[string]string),
 	}
@@ -233,7 +237,10 @@ func NewService(k8sClient *k8s.Client, cache *cache.Cache, database *db.DB, inva
 	}
 	s.wg.Add(1)
 	go s.processEvents()
-	go s.loadPersistedIndexAsync()
+	go func() {
+		defer close(s.bootLoaded)
+		s.loadPersistedIndexAsync()
+	}()
 	go s.schedulePeriodicReindexForActiveClusters()
 	go s.runCompactionLoop()
 	return s

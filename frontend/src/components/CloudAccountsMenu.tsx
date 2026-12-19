@@ -538,7 +538,7 @@ const CloudAccountsMenu = () => {
           className={`theme-toggle cloud-accounts-trigger ${signedIn ? 'signed-in' : ''} ${attention > 0 ? 'attention' : ''}`}
           title={
             attention > 0
-              ? `${attention} cloud account${attention === 1 ? '' : 's'} need sign-in`
+              ? `${attention} cloud account${attention === 1 ? '' : 's'} need${attention === 1 ? 's' : ''} sign-in`
               : 'Cloud accounts'
           }
           aria-label="Cloud accounts"

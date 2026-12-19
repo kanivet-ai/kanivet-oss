@@ -31,16 +31,14 @@ export const FindingRow: React.FC<{
           </span>
         </div>
         {f.ignored && <span className="ap-badge ap-badge--sm">ignored</span>}
-        {!f.ignored && (
-          <span className="health-finding-ai" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-            <AIButton variant="icon" label="Explain with AI" seed={() => auditExplainSeed(cluster, f, check)} />
-            <AIButton label="Fix with AI" seed={() => auditFixSeed(cluster, f, check)} />
-          </span>
-        )}
         <span className="health-finding-chevron" aria-hidden="true"><ExpandIcon expanded={open} /></span>
       </div>
       {open && check && (
         <div className="health-finding-more">
+          {!f.ignored && <div className="health-evidence-actions">
+            <AIButton label="Review AI context" seed={() => auditExplainSeed(cluster, f, check)} />
+            <AIButton label="Prepare fix" seed={() => auditFixSeed(cluster, f, check)} />
+          </div>}
           <p className="health-check-expl">{check.explanation}</p>
           <FixSnippet cluster={cluster} fix={check.fix} path={check.fixPath} target={f.resource} />
           {onIgnore && !f.ignored && (

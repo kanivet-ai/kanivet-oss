@@ -48,10 +48,12 @@ func (r ResourceRef) Key() string { return r.Kind + "/" + r.Namespace + "/" + r.
 // same owner collapse into one issue: ten crash-looping pods of a Deployment
 // are one issue on the Deployment with Count 10.
 type Issue struct {
-	ID       string   `json:"id"`
-	Rule     string   `json:"rule"`
-	Severity Severity `json:"severity"`
-	Title    string   `json:"title"`
+	VirtualOwner string   `json:"virtualOwner,omitempty"`
+	Members      []Member `json:"members,omitempty"`
+	ID           string   `json:"id"`
+	Rule         string   `json:"rule"`
+	Severity     Severity `json:"severity"`
+	Title        string   `json:"title"`
 	// Reason is the short machine reason (CrashLoopBackOff, Unschedulable).
 	Reason  string `json:"reason"`
 	Message string `json:"message"`
@@ -157,6 +159,7 @@ type NamespaceScore struct {
 }
 
 type AuditReport struct {
+	Excluded    []ResourceRef    `json:"excluded,omitempty"`
 	Score       int              `json:"score"`
 	Resources   int              `json:"resources"`
 	Namespaces  []NamespaceScore `json:"namespaces"`
@@ -170,12 +173,13 @@ type AuditReport struct {
 // Ignore suppresses a check. With Name set it applies to one resource; with
 // only Namespace, to the namespace; with neither, to the cluster.
 type Ignore struct {
-	Cluster   string    `json:"cluster"`
-	CheckID   string    `json:"checkId"`
-	Namespace string    `json:"namespace,omitempty"`
-	Kind      string    `json:"kind,omitempty"`
-	Name      string    `json:"name,omitempty"`
-	CreatedAt time.Time `json:"createdAt"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	Cluster   string     `json:"cluster"`
+	CheckID   string     `json:"checkId"`
+	Namespace string     `json:"namespace,omitempty"`
+	Kind      string     `json:"kind,omitempty"`
+	Name      string     `json:"name,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
 }
 
 // ResourceHealth is what the inspector shows for one object.

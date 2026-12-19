@@ -194,7 +194,7 @@ func init() {
 				return "May run as root (runAsNonRoot not set)"
 			})
 		})
-	RegisterCheck(Check{ID: "privileged", Title: "Not privileged", Category: CategorySecurity, Severity: SeverityCritical,
+	RegisterCheck(Check{ID: "privileged", Title: "Privileged containers", Category: CategorySecurity, Severity: SeverityCritical,
 		Explanation: "A privileged container has every capability and the host's devices: it is equivalent to root on the node.",
 		FixPath:     "spec.template.spec.containers[*].securityContext",
 		Fix:         "securityContext:\n  privileged: false"},
@@ -404,6 +404,9 @@ func EvaluateAudit(s *Snapshot, scope AuditScope, ignored func(Finding) bool) Au
 			continue
 		}
 		if !scope.IncludeSystem && len(nsFilter) == 0 && isSystemNamespace(w.Ref.Namespace) {
+			if scope.Resource == nil {
+				rep.Excluded = append(rep.Excluded, w.Ref)
+			}
 			continue
 		}
 		if scope.Resource != nil && (scope.Resource.Kind != w.Ref.Kind || scope.Resource.Name != w.Ref.Name || scope.Resource.Namespace != w.Ref.Namespace) {
@@ -494,5 +497,6 @@ func EvaluateAudit(s *Snapshot, scope AuditScope, ignored func(Finding) bool) Au
 	if rep.Namespaces == nil {
 		rep.Namespaces = []NamespaceScore{}
 	}
+	sort.Slice(rep.Excluded, func(i, j int) bool { return rep.Excluded[i].Key() < rep.Excluded[j].Key() })
 	return rep
 }

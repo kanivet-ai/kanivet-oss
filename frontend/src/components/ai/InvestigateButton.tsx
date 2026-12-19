@@ -19,16 +19,16 @@ const InvestigateButton: React.FC<Props> = ({ target, variant = 'action' }) => {
   };
   if (variant === 'inline') {
     return (
-      <button type="button" className="ap-btn ap-btn--sm ai-investigate-inline" onClick={onClick} title="Investigate with an AI agent">
+      <button type="button" className="ap-btn ap-btn--sm ai-investigate-inline" onClick={onClick} title="Review evidence before sending to an AI agent">
         <SparkleIcon size={12} />
-        <span>Investigate</span>
+        <span>Review with AI</span>
       </button>
     );
   }
   return (
-    <button type="button" className="quick-action-btn ai-investigate-action" onClick={onClick} title="Investigate with an AI agent" aria-label="Investigate">
+    <button type="button" className="quick-action-btn ai-investigate-action" onClick={onClick} title="Review evidence before sending to an AI agent" aria-label="Investigate">
       <span className="ap-action-icon"><SparkleIcon /></span>
-      <span className="ap-action-label">Investigate</span>
+      <span className="ap-action-label">Review with AI</span>
     </button>
   );
 };

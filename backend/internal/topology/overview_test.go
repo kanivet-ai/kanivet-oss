@@ -3,7 +3,12 @@ package topology
 import (
 	"context"
 	"errors"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestClusterOverview(t *testing.T) {
@@ -42,5 +47,52 @@ func TestHealthCountsWorst(t *testing.T) {
 	}
 	if (HealthCounts{}).Worst() != HealthUnknown {
 		t.Error("empty is unknown")
+	}
+}
+
+type gatedSource struct {
+	*fakeSource
+	pods    atomic.Int32
+	hold    chan struct{}
+	started chan struct{}
+}
+
+func (s *gatedSource) List(ctx context.Context, k KindSpec, ns string) ([]*unstructured.Unstructured, error) {
+	switch k.Kind {
+	case "Pod":
+		s.pods.Add(1)
+	case "Deployment":
+		close(s.started)
+		select {
+		case <-s.hold:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	case "StatefulSet":
+		return nil, apierrors.NewForbidden(schema.GroupResource{Resource: k.Resource}, "", errors.New("denied"))
+	}
+	return s.fakeSource.List(ctx, k, ns)
+}
+
+func TestEarlyPodLayerAndDeniedKind(t *testing.T) {
+	src := &gatedSource{fakeSource: fixture(), hold: make(chan struct{}), started: make(chan struct{})}
+	svc := newTestService(src)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	finished := make(chan *Overview, 1)
+	go func() { ov, _ := svc.ClusterOverview(ctx, "sbx"); finished <- ov }()
+	select {
+	case <-src.started:
+	case <-ctx.Done():
+		t.Fatal("workload collection did not start")
+	}
+	pods, err := svc.PodOverview(ctx, "sbx")
+	close(src.hold)
+	if err != nil || len(pods.Namespaces) == 0 {
+		t.Fatal(pods, err)
+	}
+	full := <-finished
+	if full == nil || len(full.Warnings) == 0 || src.pods.Load() != 1 {
+		t.Fatal(full, src.pods.Load())
 	}
 }

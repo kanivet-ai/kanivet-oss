@@ -441,6 +441,7 @@
 
 .health-summary-scorecol {
   display: flex;
+  justify-content: center;
   flex-direction: column;
   align-items: stretch;
   border-left: 1px solid var(--hair);
@@ -448,7 +449,7 @@
 
 .health-summary-scorecol .health-summary-score {
   border-left: 0;
-  flex: 1;
+  padding-bottom: 6px;
 }
 .health-summary-scorecol .health-summary-cis {
   padding: 0 16px 10px;

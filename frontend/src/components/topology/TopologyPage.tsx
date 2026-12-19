@@ -1,3 +1,5 @@
+import {parseApiVersion} from '../../utils/resourceUtils';
+import {CaseLink} from '../health/CaseLink';
 // The Topology tab. Three views of how things connect: the cluster (each
 // namespace's health), a namespace's applications, and one resource's
 // expandable neighbourhood. Opened from the sidebar, the palette and the
@@ -150,6 +152,7 @@ const TopologyPage: React.FC<Props> = ({ cluster }) => {
 
   return (
     <div className="topo-page" key={cluster}>
+      <CaseLink cluster={cluster} label="Open saved object" focus={({target})=>go({view:'focus',namespace:target.namespace!,ref:{...parseApiVersion(target.apiVersion),name:target.name,namespace:target.namespace,kind:target.kind}})}/>
       {nav}
       {mode ? (
         <TopologyView

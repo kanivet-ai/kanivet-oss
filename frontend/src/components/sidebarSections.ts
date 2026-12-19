@@ -4,12 +4,14 @@
  * carries a `section` and the sidebar groups them under headers.
  */
 
-export type SidebarSectionId = 'top' | 'resources' | 'insights' | 'cost' | 'integrations' | 'bottom';
+export type SidebarSectionId = 'top' | 'pinned' | 'assurance' | 'resources' | 'insights' | 'cost' | 'integrations' | 'bottom';
 
 export const SIDEBAR_SECTIONS: { id: SidebarSectionId; label: string | null }[] = [
   { id: 'top', label: null },
+  { id: 'pinned', label: 'Pinned' },
   { id: 'resources', label: 'Resources' },
-  { id: 'insights', label: 'Insights' },
+  { id: 'insights', label: 'Investigate' },
+  { id: 'assurance', label: 'Assurance' },
   { id: 'cost', label: 'Cost' },
   { id: 'integrations', label: 'Integrations' },
   { id: 'bottom', label: null },

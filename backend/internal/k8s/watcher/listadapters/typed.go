@@ -168,7 +168,11 @@ func compactTypedStatuses(statuses []v1.ContainerStatus) []map[string]interface{
 	out := make([]map[string]interface{}, 0, len(statuses))
 	for i := range statuses {
 		cs := &statuses[i]
-		out = append(out, map[string]interface{}{"name": cs.Name, "state": toMap(&cs.State), "ready": cs.Ready, "restartCount": int64(cs.RestartCount)})
+		row := map[string]interface{}{"name": cs.Name, "state": toMap(&cs.State), "ready": cs.Ready, "restartCount": int64(cs.RestartCount)}
+		if t := cs.LastTerminationState.Terminated; t != nil && t.Reason != "" {
+			row["previousReason"] = t.Reason
+		}
+		out = append(out, row)
 	}
 	return out
 }

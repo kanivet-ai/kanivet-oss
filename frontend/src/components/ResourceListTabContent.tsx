@@ -1,5 +1,5 @@
 import ScrollContainer from './ScrollContainer';
-import TabContent from './common/TabContent';
+import { lazyView } from '../utils/lazyView';
 import {
   PodLogs,
   DeploymentLogs,
@@ -9,6 +9,8 @@ import {
   YamlEditor,
   CrossplaneTrace,
 } from './lazyBottomViews';
+
+const TabContent = lazyView(() => import('./common/TabContent'));
 
 interface BottomTabContentProps {
   tab: any;
@@ -23,7 +25,7 @@ export function BottomTabContent({ tab }: BottomTabContentProps) {
         className="resource-list-tab-body"
         viewportClassName="resource-list-tab-viewport"
       >
-        <PodLogs
+        <PodLogs key={tab.resource.initialContainer} initialContainer={tab.resource.initialContainer}
           cluster={tab.cluster}
           namespace={tab.resource.metadata?.namespace || 'default'}
           name={tab.resource.metadata?.name || ''}

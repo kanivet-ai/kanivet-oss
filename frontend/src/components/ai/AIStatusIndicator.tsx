@@ -18,6 +18,7 @@ const AIStatusIndicator: React.FC = () => {
   }, [refreshStatus, live, running]);
 
   const state = !status ? 'unknown' : !status.enabled ? 'off' : live ? 'live' : 'on';
+  const access = status?.enabled ? [status.allowWrites && 'writes', status.allowExec && 'pod exec'].filter(Boolean).join(' + ') : '';
   const title =
     state === 'live'
       ? `MCP: ${status!.activeClients.map(prettyClient).join(', ') || 'agent'} is using Kanivet`
@@ -27,6 +28,10 @@ const AIStatusIndicator: React.FC = () => {
           ? 'MCP server off'
           : 'MCP server status unknown';
 
+  const description = access
+    ? `External MCP clients using the full endpoint can use ${access}. Built-in chat has read-only cluster tools. Open MCP settings.`
+    : title;
+
   return (
     <>
       {running && (
@@ -35,9 +40,9 @@ const AIStatusIndicator: React.FC = () => {
           <span className="ai-indicator-label">Investigating</span>
         </button>
       )}
-      <button type="button" className={`ai-indicator is-${state}`} onClick={openSettings} title={title} aria-label={title}>
+      <button type="button" className={`ai-indicator is-${state}`} onClick={openSettings} title={description} aria-label={description}>
         <SparkleIcon size={13} />
-        <span className="ai-indicator-label">MCP</span>
+        <span className="ai-indicator-label">External MCP</span>{access && <strong style={{color:"var(--warning)"}}>{access}</strong>}
         <span className={`ai-indicator-dot${live ? ' ai-pulse' : ''}`} aria-hidden="true" />
       </button>
     </>

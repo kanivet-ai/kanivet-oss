@@ -27,7 +27,7 @@ export const IdleCostCard: React.FC<IdleCostCardProps> = ({ idleCost, idlePercen
         <div className="idle-value">{formatCost(idleCost)}/mo</div>
         <div className="idle-percentage">{idlePercentage.toFixed(0)}% of spend</div>
         <div className="idle-description">
-          Node capacity you pay for that no pod requests
+          Unrequested node capacity. Savings require reducing billed capacity.
         </div>
       </div>
       <div className="idle-visual">

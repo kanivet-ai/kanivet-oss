@@ -70,9 +70,9 @@ describe('lazyView', () => {
       loads.push(name);
       return view(name);
     };
-    lazyView(chunk('palette'));
-    lazyView(chunk('finops'));
-    lazyView(chunk('monaco'), null, { idlePrefetch: false });
+    lazyView(chunk('palette'), null, { idlePrefetch: true });
+    lazyView(chunk('finops'), null, { idlePrefetch: true });
+    lazyView(chunk('monaco'));
     expect(idle).toHaveLength(0);
 
     prefetchLazyViewsWhenIdle();
@@ -80,7 +80,7 @@ describe('lazyView', () => {
     await runIdle();
     expect(loads).toEqual(['palette']);
     // A view defined inside a chunk that has just loaded joins the queue.
-    lazyView(chunk('evidence'));
+    lazyView(chunk('evidence'), null, { idlePrefetch: true });
     await runIdle();
     await runIdle();
     await runIdle();

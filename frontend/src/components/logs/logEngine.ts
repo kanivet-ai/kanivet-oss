@@ -122,6 +122,24 @@ export function fmtTs(ms: number): string {
 
 const emptyCounts = (): Record<LogLevel, number> => ({ error: 0, warn: 0, info: 0, debug: 0, none: 0 });
 
+// Most buffered lines never enter the viewport or participate in a search.
+class BufferedLine implements LogLine {
+  private folded?: string;
+
+  constructor(
+    readonly id: number,
+    readonly text: string,
+    readonly segs: Seg[] | null,
+    readonly pod: string,
+    readonly container: string,
+    readonly ts: number,
+    readonly level: LogLevel,
+  ) {}
+
+  get lower() { return this.folded ??= this.text.toLowerCase(); }
+  get tsStr() { return fmtTs(this.ts); }
+}
+
 export class LogBuffer {
   lines: LogLine[] = [];
   counts: Record<LogLevel, number> = emptyCounts();
@@ -135,25 +153,20 @@ export class LogBuffer {
       const { text, segs } = parseRaw(l.data ?? '');
       const parsed = l.timestamp ? Date.parse(l.timestamp) : 0;
       const ts = Number.isNaN(parsed) ? 0 : parsed;
-      const line: LogLine = {
-        id: this.nextId++,
-        text,
-        lower: text.toLowerCase(),
-        segs,
-        pod: l.podName || '',
-        container: l.container || '',
-        ts,
-        tsStr: fmtTs(ts),
-        level: detectLevel(text),
-      };
+      const line = new BufferedLine(this.nextId++, text, segs, l.podName || '',
+        l.container || '', ts, detectLevel(text));
       this.lines.push(line);
       this.counts[line.level]++;
     }
+    this.trim();
+    this.bump();
+  }
+
+  private trim() {
     if (this.lines.length > MAX_LINES) {
       const removed = this.lines.splice(0, this.lines.length - TRIM_TO);
       for (const r of removed) this.counts[r.level]--;
     }
-    this.bump();
   }
 
   /** Adds a note after the lines so far, set apart from them. */
@@ -172,6 +185,7 @@ export class LogBuffer {
     };
     this.lines.push(line);
     this.counts.none++;
+    this.trim();
     this.bump();
   }
 
@@ -192,7 +206,7 @@ export class LogBuffer {
 
   private bump() {
     this.version++;
-    if (this.raf) return;
+    if (this.raf || !this.listeners.size) return;
     this.raf = requestAnimationFrame(() => {
       this.raf = 0;
       this.listeners.forEach((fn) => fn());

@@ -21,10 +21,10 @@ import (
 // Snapshot is everything the rules and checks read. It is plain data so the
 // rules are tested without a cluster.
 type Snapshot struct {
-	Now             time.Time
+	Now time.Time
 	// External are signals other features computed for this cluster (expiring
 	// certificates, ...), attached per evaluation by Service.Issues.
-	External []Signal
+	External        []Signal
 	Pods            []*corev1.Pod
 	Deployments     []appsv1.Deployment
 	StatefulSets    []appsv1.StatefulSet
@@ -136,15 +136,19 @@ func (l *Loader) kinds(ctx context.Context, cluster string) (*Snapshot, error) {
 			return c.snap, nil
 		}
 		w := make(chan struct{})
-		l.cache[cluster] = &cachedKinds{wait: w}
+		slot := &cachedKinds{wait: w}
+		l.cache[cluster] = slot
 		l.mu.Unlock()
 
 		snap, err := l.list(ctx, cluster)
 		l.mu.Lock()
-		if err != nil {
-			delete(l.cache, cluster)
-		} else {
-			l.cache[cluster] = &cachedKinds{at: l.now(), snap: snap}
+		// Forget may have invalidated this collection while it was running.
+		if l.cache[cluster] == slot {
+			if err != nil {
+				delete(l.cache, cluster)
+			} else {
+				l.cache[cluster] = &cachedKinds{at: l.now(), snap: snap}
+			}
 		}
 		l.mu.Unlock()
 		close(w)

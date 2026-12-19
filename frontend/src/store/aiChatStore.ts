@@ -100,12 +100,18 @@ export const useAIChatStore = create<AIChatState>((set, get) => {
   };
 
   const create = async (seed: AskSeed | null, text: string, chips: ContextChip[], extra: Partial<FixChoice> = {}) => {
+    if(get().busy)return;
+    const scope = seed?.cluster || chips.find(x => x.cluster)?.cluster;
+    if (chips.some(c => c.cluster && c.cluster !== scope)) {
+      set({ error: 'Context belongs to different clusters. Remove conflicting attachments.' });
+      return;
+    }
     set({ busy: true, error: null, dirtyRepo: null });
     try {
       const c = await aiChatApi.create({
         agent: get().agentId || undefined,
         mode: extra.mode || seed?.mode || 'ask',
-        cluster: seed?.cluster || chips.find((x) => x.cluster)?.cluster,
+        cluster: scope,
         title: seed?.title,
         source: seed?.source || 'chat',
         noMcp: get().noMcp,
@@ -160,14 +166,12 @@ export const useAIChatStore = create<AIChatState>((set, get) => {
         set({ pendingFix: { ...seed, chips }, activeId: null, view: 'chat', dirtyRepo: null });
         return;
       }
-      if (seed.autoSend === false) {
-        set({ activeId: null, view: 'chat', draftText: seed.text, draftChips: chips, draftSuggestion: null, draftSeed: seed, pendingFix: null });
-        return;
-      }
-      set({ pendingFix: null });
-      void create(seed, seed.text, chips);
+      // Keep the submitted question in the composer until creation succeeds.
+      set({ activeId: null, view: 'chat', draftText: seed.text, draftChips: chips, draftSuggestion: null, draftSeed: seed, pendingFix: null });
+      if (seed.autoSend === true) void create(seed, seed.text, chips);
     },
     openSheet: (seed) => {
+      if (seed.autoSend !== true) { get().open(seed); return; }
       set({ sheetOpen: true, panelOpen: false, pendingFix: null, error: null });
       void create(seed, seed.text, dedupeChips(seed.chips || []));
     },
@@ -189,7 +193,12 @@ export const useAIChatStore = create<AIChatState>((set, get) => {
         const sug = get().draftSuggestion;
         const base = chips ?? get().draftChips;
         const refers = sug && questionRefersTo(text, { kind: sug.kind || '', name: sug.name || '' });
-        await create(get().draftSeed, text, refers && sug ? dedupeChips([...base, sug]) : base);
+        if (refers && sug) {
+          get().addDraftSuggestion();
+          set({ error: 'Inspector context added. Review the attachment and press Send again.' });
+          return;
+        }
+        await create(get().draftSeed, text, base);
         return;
       }
       set({ error: null });

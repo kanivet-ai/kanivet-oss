@@ -7,7 +7,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials/ec2rolecreds"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"golang.org/x/sync/singleflight"
 )
@@ -94,6 +96,17 @@ func awsIdentity(ctx context.Context, profile string) (string, error) {
 	cfg, err := config.LoadDefaultConfig(ctx, opts...)
 	if err != nil {
 		return "", err
+	}
+	// A region-only desktop profile falls through to EC2 instance metadata.
+	// Bound that probe separately so it cannot consume the entire identity
+	// check budget. Explicit profile providers and STS retain the full budget.
+	if aws.IsCredentialsProvider(cfg.Credentials, &ec2rolecreds.Provider{}) {
+		probe, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+		_, err := cfg.Credentials.Retrieve(probe)
+		cancel()
+		if err != nil {
+			return "", err
+		}
 	}
 	out, err := sts.NewFromConfig(cfg).GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
 	if err != nil {

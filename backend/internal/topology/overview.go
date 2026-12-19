@@ -67,27 +67,61 @@ var overviewKinds = []string{"Pod", "Deployment", "StatefulSet", "DaemonSet", "C
 const overviewTTL = 10 * time.Second
 
 type overviewEntry struct {
-	at  time.Time
-	ov  *Overview
-	err error
+	at time.Time
+	ov *Overview
 }
 
-var (
-	overviewMu    sync.Mutex
-	overviewCache = map[*Service]map[string]overviewEntry{}
-)
-
-// ClusterOverview rolls pod and workload health up per namespace, from five
-// cluster-wide LISTs (cached for a few seconds). Kinds we may not list
-// become warnings.
+// ClusterOverview shares the same pod projection with the initial pod-only view.
 func (s *Service) ClusterOverview(ctx context.Context, cluster string) (*Overview, error) {
-	overviewMu.Lock()
-	if e, ok := overviewCache[s][cluster]; ok && s.now().Sub(e.at) < overviewTTL && e.err == nil {
-		overviewMu.Unlock()
-		return e.ov, nil
-	}
-	overviewMu.Unlock()
+	return s.readOverview(ctx, cluster, false)
+}
 
+func (s *Service) PodOverview(ctx context.Context, cluster string) (*Overview, error) {
+	return s.readOverview(ctx, cluster, true)
+}
+
+func (s *Service) readOverview(ctx context.Context, cluster string, podsOnly bool) (*Overview, error) {
+	key := cluster
+	if podsOnly {
+		key += "\x00pods"
+	}
+	result := s.overviewFlight.DoChan(key, func() (any, error) {
+		s.mu.Lock()
+		cached, ok := s.overviews[key]
+		s.mu.Unlock()
+		if ok && s.now().Sub(cached.at) < overviewTTL {
+			return cached.ov, nil
+		}
+		shared, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		ov, err := s.collectOverview(shared, cluster, podsOnly)
+		if err == nil && shared.Err() == nil {
+			s.mu.Lock()
+			if s.overviews == nil {
+				s.overviews = map[string]overviewEntry{}
+			}
+			for k, entry := range s.overviews {
+				if s.now().Sub(entry.at) >= overviewTTL {
+					delete(s.overviews, k)
+				}
+			}
+			s.overviews[key] = overviewEntry{at: s.now(), ov: ov}
+			s.mu.Unlock()
+		}
+		return ov, err
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case r := <-result:
+		if r.Err != nil {
+			return nil, r.Err
+		}
+		return r.Val.(*Overview), nil
+	}
+}
+
+func (s *Service) collectOverview(ctx context.Context, cluster string, podsOnly bool) (*Overview, error) {
 	src, err := s.source(cluster)
 	if err != nil {
 		return nil, err
@@ -99,13 +133,31 @@ func (s *Service) ClusterOverview(ctx context.Context, cluster string) (*Overvie
 		ns    []string
 		err   error
 	}
-	results := make([]res, len(overviewKinds))
+	kinds := overviewKinds
+	if podsOnly {
+		kinds = kinds[:1]
+	}
+	results := make([]res, len(kinds))
+	var podSummary *Overview
 	var wg sync.WaitGroup
-	for i, kind := range overviewKinds {
+	for i, kind := range kinds {
 		i, kind := i, kind
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			if kind == "Pod" && !podsOnly {
+				var readErr error
+				podSummary, readErr = s.PodOverview(ctx, cluster)
+				results[i] = res{kind: kind, err: readErr}
+				return
+			}
+			select {
+			case s.overviewSlots <- struct{}{}:
+				defer func() { <-s.overviewSlots }()
+			case <-ctx.Done():
+				results[i] = res{kind: kind, err: ctx.Err()}
+				return
+			}
 			list, err := src.List(ctx, specByKind[kind], "")
 			r := res{kind: kind, err: err}
 			for _, u := range list {
@@ -126,6 +178,13 @@ func (s *Service) ClusterOverview(ctx context.Context, cluster string) (*Overvie
 	byNS := map[string]*NamespaceSummary{}
 	apps := map[string]map[string]bool{}
 	ov := &Overview{Namespaces: []NamespaceSummary{}}
+	if podSummary != nil {
+		for _, n := range podSummary.Namespaces {
+			clone := n
+			byNS[n.Namespace] = &clone
+			apps[n.Namespace] = map[string]bool{}
+		}
+	}
 	failed := 0
 	for _, r := range results {
 		if r.err != nil {
@@ -151,7 +210,7 @@ func (s *Service) ClusterOverview(ctx context.Context, cluster string) (*Overvie
 			}
 		}
 	}
-	if failed == len(overviewKinds) {
+	if failed == len(kinds) {
 		return nil, fmt.Errorf("could not read the cluster: %s", ov.Warnings[0])
 	}
 	for ns, sum := range byNS {
@@ -175,12 +234,6 @@ func (s *Service) ClusterOverview(ctx context.Context, cluster string) (*Overvie
 	}
 	sort.Slice(ov.Namespaces, func(i, j int) bool { return ov.Namespaces[i].Namespace < ov.Namespaces[j].Namespace })
 
-	overviewMu.Lock()
-	if overviewCache[s] == nil {
-		overviewCache[s] = map[string]overviewEntry{}
-	}
-	overviewCache[s][cluster] = overviewEntry{at: s.now(), ov: ov}
-	overviewMu.Unlock()
 	return ov, nil
 }
 

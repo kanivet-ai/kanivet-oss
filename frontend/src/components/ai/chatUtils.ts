@@ -35,6 +35,9 @@ export function toolVerb(tool: string, input?: string): string {
     case 'get_resource': return `Reading${on || ' a resource'}`;
     case 'list_resources': return `Listing ${a.kind || 'resources'}${a.namespace ? ' in ' + a.namespace : ''}`;
     case 'search': return `Searching for "${a.query || a.q || ''}"`;
+    case 'get_node_load': return `Checking node load${on}`;
+    case 'query_prometheus': return 'Querying Prometheus';
+    case 'get_argo_app': return `Checking Argo CD${on}`;
     case 'get_metrics':
     case 'top_resources': return `Checking usage${on}`;
     case 'audit': return 'Running the audit';
@@ -90,6 +93,24 @@ export function groupEvents(events: InvestigationEvent[] = []): Step[] {
     }
   }
   return out;
+}
+
+type ToolCall = Extract<Step, { kind: 'tool' }>;
+type Activity = { kind: 'activity'; key: string; calls: ToolCall[] };
+
+/** Preserve the order of explanations and keep file changes visible. */
+export function groupActivity(steps: Step[]): (Step | Activity)[] {
+  const groups: (Step | Activity)[] = [];
+  for (const step of steps) {
+    if (step.kind !== 'tool' || /^(Edit|Write|MultiEdit)$/.test(step.e.tool || '')) {
+      groups.push(step);
+      continue;
+    }
+    const last = groups[groups.length - 1];
+    if (last?.kind === 'activity') last.calls.push(step);
+    else groups.push({ kind: 'activity', key: step.key, calls: [step] });
+  }
+  return groups;
 }
 
 /** Resources referenced in a message (findings + `Kind/ns/name` spans + tool args), first seen first. */

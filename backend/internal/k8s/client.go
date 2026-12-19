@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kanivet/backend/internal/utils"
+	"golang.org/x/sync/singleflight"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -109,6 +110,8 @@ type BatchRolloutStatus struct {
 }
 
 type Client struct {
+	clientBuilds        singleflight.Group
+	cacheEpoch          uint64 // guarded by mu, invalidates builds already in progress
 	configs             map[string]*rest.Config
 	clients             map[string]kubernetes.Interface
 	dynamic             map[string]dynamic.Interface
@@ -341,6 +344,7 @@ func NewClient() *Client {
 // credential-source changes detected by the cloud config watcher.
 func (c *Client) RefreshClusterCache(cluster string) {
 	c.mu.Lock()
+	c.cacheEpoch++
 	if cluster == "" {
 		c.kubeconfigs = discoverKubeconfigs()
 		c.invalidateContextIndex()
@@ -385,30 +389,40 @@ func (c *Client) RefreshClusterCache(cluster string) {
 	}
 }
 
-func getOrCreate[T any](cache map[string]T, key string, creator func() (T, error), mu *sync.RWMutex) (T, error) {
-	mu.RLock()
-	if client, ok := cache[key]; ok {
-		mu.RUnlock()
+func getOrCreate[T any](cache map[string]T, key string, creator func() (T, error), c *Client) (T, error) {
+	c.mu.RLock()
+	client, ok := cache[key]
+	epoch := c.cacheEpoch
+	c.mu.RUnlock()
+	if ok {
 		return client, nil
 	}
-	mu.RUnlock()
-
-	mu.Lock()
-	if client, ok := cache[key]; ok {
-		mu.Unlock()
+	// A typed client may itself need the REST config. Separate flights for
+	// each cache avoid nested waits while sharing cluster authentication.
+	flight := fmt.Sprintf("%p/%d/%s", cache, epoch, key)
+	v, err, _ := c.clientBuilds.Do(flight, func() (any, error) {
+		c.mu.RLock()
+		client, ok := cache[key]
+		c.mu.RUnlock()
+		if ok {
+			return client, nil
+		}
+		client, err := creator()
+		if err != nil {
+			return nil, err
+		}
+		c.mu.Lock()
+		if epoch == c.cacheEpoch {
+			cache[key] = client
+		}
+		c.mu.Unlock()
 		return client, nil
-	}
-	mu.Unlock()
-
-	client, err := creator()
-	if err != nil {
+	})
+	if err != nil || v == nil {
 		var zero T
 		return zero, err
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	cache[key] = client
-	return client, nil
+	return v.(T), nil
 }
 
 type ClusterInfo struct {
@@ -639,7 +653,7 @@ func (c *Client) getConfigForCluster(cluster string) (*rest.Config, error) {
 		log.Printf("Configured Kubernetes client for cluster %s with QPS=%f, Burst=%d", cluster, config.QPS, config.Burst)
 
 		return config, nil
-	}, &c.mu)
+	}, c)
 }
 
 func (c *Client) GetClientForCluster(cluster string) (kubernetes.Interface, error) {
@@ -655,7 +669,7 @@ func (c *Client) GetClientForCluster(cluster string) (kubernetes.Interface, erro
 			return nil, err
 		}
 		return kubernetes.NewForConfig(config)
-	}, &c.mu)
+	}, c)
 }
 
 func (c *Client) buildVClusterClient(cluster string) (kubernetes.Interface, error) {
@@ -707,7 +721,7 @@ func (c *Client) GetDynamicClient(cluster string) (dynamic.Interface, error) {
 			return nil, err
 		}
 		return dynamic.NewForConfig(config)
-	}, &c.mu)
+	}, c)
 }
 
 // GetInteractiveDynamicClient returns a dynamic client with its own dedicated
@@ -727,7 +741,7 @@ func (c *Client) GetInteractiveDynamicClient(cluster string) (dynamic.Interface,
 		interactiveConfig := *config
 		interactiveConfig.Dial = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 		return dynamic.NewForConfig(&interactiveConfig)
-	}, &c.mu)
+	}, c)
 }
 
 func (c *Client) GetMetadataClient(cluster string) (metadata.Interface, error) {
@@ -742,7 +756,7 @@ func (c *Client) GetMetadataClient(cluster string) (metadata.Interface, error) {
 			return nil, err
 		}
 		return metadata.NewForConfig(config)
-	}, &c.mu)
+	}, c)
 }
 
 // GetBulkMetadataClient returns a metadata client with its own dedicated
@@ -762,7 +776,7 @@ func (c *Client) GetBulkMetadataClient(cluster string) (metadata.Interface, erro
 		bulkConfig := *config
 		bulkConfig.Dial = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 		return metadata.NewForConfig(&bulkConfig)
-	}, &c.mu)
+	}, c)
 }
 
 func (c *Client) GetDiscoveryClient(cluster string) (discovery.DiscoveryInterface, error) {
@@ -777,7 +791,7 @@ func (c *Client) GetDiscoveryClient(cluster string) (discovery.DiscoveryInterfac
 			return nil, err
 		}
 		return discovery.NewDiscoveryClientForConfig(config)
-	}, &c.mu)
+	}, c)
 }
 
 func (c *Client) ListAPIResources(cluster string) ([]metav1.APIResource, error) {

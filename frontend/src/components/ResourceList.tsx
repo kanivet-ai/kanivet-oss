@@ -11,6 +11,7 @@ import {
 import * as Tabs from '@radix-ui/react-tabs';
 import {
   Cross2Icon,
+  DrawingPinIcon,
   FileTextIcon,
   DesktopIcon,
   ReaderIcon,
@@ -19,9 +20,7 @@ import {
 } from '@radix-ui/react-icons';
 import CrossplaneIcon from './icons/CrossplaneIcon';
 import ResourceTable from './ResourceTable';
-import ClusterDashboard from './ClusterDashboard';
 import ResourceControlsBar from './common/ResourceControlsBar';
-import ResourceListDialogs from './ResourceListDialogs';
 import { BottomTabContent, DetailTabContent } from './ResourceListTabContent';
 import DisconnectedOverlay from './DisconnectedOverlay';
 import { useStore } from '../store';
@@ -40,7 +39,9 @@ import { itemsTopic } from '../store/realtimeSlice';
 import { PAGE_KINDS } from '../store/pageKinds';
 import './ResourceList.css';
 
-// Full pages other than the cluster overview load on demand (warmed when idle).
+// Only the common Issues view is warmed on idle. Load other pages and dialogs on demand.
+const ClusterDashboard = lazyView(() => import('./ClusterDashboard'));
+const ResourceListDialogs = lazyView(() => import('./ResourceListDialogs'), null);
 const ClusterSettings = lazyView(() => import('./ClusterSettings'));
 const ArgoApplicationsPage = lazyView(() => import('./ArgoApplicationsPage'));
 const GitOpsPage = lazyView(() => import('./gitops/GitOpsPage'));
@@ -61,7 +62,7 @@ const IncidentTimelinePage = lazyView(
   () => import('./incidents/IncidentTimelinePage'),
 );
 const UpgradeReadinessPage = lazyView(() => import('./upgrade/UpgradeReadinessPage'));
-const IssuesPage = lazyView(() => import('./health/IssuesPage'));
+const IssuesPage = lazyView(() => import('./health/IssuesPage'), undefined, { idlePrefetch: true });
 const AuditPage = lazyView(() => import('./health/AuditPage'));
 
 
@@ -546,6 +547,7 @@ const ResourceList = ({ paneId, isFocusedPane, onRequestPaneClose }: ResourceLis
       category: 'list',
       description: 'Clear search / back to tree',
       handler: () => {
+        if (document.querySelector('.command-palette-overlay, .ap-overlay, [role=dialog]')) return;
         if (searchQuery) {
           setSearchQuery('');
           searchInputRef.current?.blur();
@@ -699,7 +701,7 @@ const ResourceList = ({ paneId, isFocusedPane, onRequestPaneClose }: ResourceLis
             listSync={isFocusedPane === false ? null : tabState?.listSync}
           />
         )}
-        <ResourceTable
+        <ResourceTable filterText={deferredSearchQuery}
           key={activeTabId}
           listItems={filteredItems}
           selectedItem={selectedItem}
@@ -941,7 +943,19 @@ const ResourceList = ({ paneId, isFocusedPane, onRequestPaneClose }: ResourceLis
                       {('customTitle' in tab ? tab.customTitle : null) || tab.title}
                     </span>
                   </Tabs.Trigger>
+                  {'isPinned' in tab && !tab.isPinned && activeTabId === tab.id && (
+                    <button
+                      className="tab-pin"
+                      type="button"
+                      aria-label={'Pin preview ' + tab.title}
+                      title="Pin this tab to keep it open when you select another resource"
+                      onClick={() => isResourceListTabType ? pinResourceListTab(tab.id) : pinDetailTab(tab.id)}
+                    >
+                      <DrawingPinIcon aria-hidden="true" />
+                    </button>
+                  )}
                   <button
+                    aria-label={'Close '+tab.title}
                     className="tab-close"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -968,7 +982,7 @@ const ResourceList = ({ paneId, isFocusedPane, onRequestPaneClose }: ResourceLis
               className="split-button"
               onClick={() => window.dispatchEvent(new CustomEvent('centerPane:split', { detail: { paneId: paneId || 'root', direction: 'vertical' } }))}
               title="Split Vertical (⌘\)"
-              aria-label="Split pane vertically"
+              aria-label="Open beside in a vertical split"
             >
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
                 <rect x="1" y="1" width="6" height="14" />
@@ -1083,7 +1097,7 @@ const ResourceList = ({ paneId, isFocusedPane, onRequestPaneClose }: ResourceLis
                     ) : tab.resource?.kind === 'HelmReleases' ? (
                       <HelmPage key={`helm-page-${tab.id}`} cluster={currentTab || ''} />
                     ) : tab.resource?.kind === 'IncidentTimeline' ? (
-                      <IncidentTimelinePage key={`incident-timeline-${tab.id}`} cluster={currentTab || ''} />
+                      <IncidentTimelinePage key={`incident-timeline-${tab.id}`} cluster={tab.cluster || currentTab || ''} />
                     ) : tab.resource?.kind === 'ResourceCompare' ? (
                       <ComparePage key={`resource-compare-${tab.id}`} cluster={tab.cluster || currentTab || ''} />
                     ) : tab.resource?.kind === 'UpgradeReadiness' ? (
@@ -1095,7 +1109,7 @@ const ResourceList = ({ paneId, isFocusedPane, onRequestPaneClose }: ResourceLis
                     ) : tab.resource?.kind === 'HealthAudit' ? (
                       <AuditPage key={`health-audit-${tab.id}`} cluster={tab.cluster || currentTab || ''} />
                     ) : tab.resource?.kind === 'ChangesFeed' ? (
-                      <ChangesFeedPage key={`changes-feed-${tab.id}`} cluster={currentTab || ''} />
+                      <ChangesFeedPage key={`changes-feed-${tab.id}`} cluster={tab.cluster || currentTab || ''} />
                     ) : tab.resource?.kind === 'ImageInspector' ? (
                       <ImageInspectorPage key={`image-${tab.id}`} cluster={tab.cluster || currentTab || ''} target={tab.resource?.image} />
                     ) : tab.resource?.kind === 'ArgoApplicationsOverview' ? (
@@ -1137,39 +1151,42 @@ const ResourceList = ({ paneId, isFocusedPane, onRequestPaneClose }: ResourceLis
         </div>
       ))}
 
-      <ResourceListDialogs
-        showDeleteConfirm={showDeleteConfirm}
-        setShowDeleteConfirm={setShowDeleteConfirm}
-        selectedResourcesCount={selectedResources.size}
-        onConfirmDelete={actions.confirmDelete}
-        showRemoveFinalizersConfirm={showRemoveFinalizersConfirm}
-        setShowRemoveFinalizersConfirm={setShowRemoveFinalizersConfirm}
-        onConfirmRemoveFinalizers={actions.confirmRemoveFinalizers}
-        scaleDialog={scaleDialog}
-        setScaleDialog={setScaleDialog}
-        isScaling={isScaling}
-        onConfirmScale={actions.confirmScale}
-        taintDialog={taintDialog}
-        setTaintDialog={setTaintDialog}
-        isTainting={isTainting}
-        onConfirmTaint={actions.confirmTaint}
-        drainDialog={drainDialog}
-        setDrainDialog={setDrainDialog}
-        drainOptions={drainOptions}
-        setDrainOptions={setDrainOptions}
-        isDraining={isDraining}
-        onConfirmDrain={actions.confirmDrain}
-        drainResults={drainResults}
-        setDrainResults={setDrainResults}
-        actionMenu={actionMenu}
-        setActionMenu={setActionMenu}
-        selectedNode={selectedNode}
-        onActionSelect={actions.handleActionSelect}
-        tabContextMenu={tabContextMenu}
-        setTabContextMenu={setTabContextMenu}
-        onTabContextAction={handleTabContextAction}
-        onSplitPane={handleSplitPane}
-      />
+      {(showDeleteConfirm || showRemoveFinalizersConfirm || scaleDialog || taintDialog ||
+        drainDialog || drainResults || actionMenu || tabContextMenu) && (
+        <ResourceListDialogs
+          showDeleteConfirm={showDeleteConfirm}
+          setShowDeleteConfirm={setShowDeleteConfirm}
+          selectedResourcesCount={selectedResources.size}
+          onConfirmDelete={actions.confirmDelete}
+          showRemoveFinalizersConfirm={showRemoveFinalizersConfirm}
+          setShowRemoveFinalizersConfirm={setShowRemoveFinalizersConfirm}
+          onConfirmRemoveFinalizers={actions.confirmRemoveFinalizers}
+          scaleDialog={scaleDialog}
+          setScaleDialog={setScaleDialog}
+          isScaling={isScaling}
+          onConfirmScale={actions.confirmScale}
+          taintDialog={taintDialog}
+          setTaintDialog={setTaintDialog}
+          isTainting={isTainting}
+          onConfirmTaint={actions.confirmTaint}
+          drainDialog={drainDialog}
+          setDrainDialog={setDrainDialog}
+          drainOptions={drainOptions}
+          setDrainOptions={setDrainOptions}
+          isDraining={isDraining}
+          onConfirmDrain={actions.confirmDrain}
+          drainResults={drainResults}
+          setDrainResults={setDrainResults}
+          actionMenu={actionMenu}
+          setActionMenu={setActionMenu}
+          selectedNode={selectedNode}
+          onActionSelect={actions.handleActionSelect}
+          tabContextMenu={tabContextMenu}
+          setTabContextMenu={setTabContextMenu}
+          onTabContextAction={handleTabContextAction}
+          onSplitPane={handleSplitPane}
+        />
+      )}
     </div>
   );
 };

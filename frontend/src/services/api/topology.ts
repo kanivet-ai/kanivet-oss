@@ -58,7 +58,7 @@ export interface TopologyOverview {
 }
 
 /** Per-namespace health rollups for the cluster view. */
-export async function getTopologyOverview(cluster: string, signal?: AbortSignal): Promise<TopologyOverview> {
-  const res = await apiClient.getAxios().get('/cluster/topology/overview', { params: { cluster }, signal });
+export async function getTopologyOverview(cluster: string, signal?: AbortSignal, layer?: 'pods'): Promise<TopologyOverview> {
+  const res = await apiClient.getAxios().get('/cluster/topology/overview', { params: { cluster, layer }, signal });
   return res.data as TopologyOverview;
 }

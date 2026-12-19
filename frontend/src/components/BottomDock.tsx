@@ -1,3 +1,4 @@
+import { Environment } from './Environment';
 import { useState, useEffect } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import {
@@ -6,6 +7,7 @@ import {
   Cross2Icon,
   LinkBreak2Icon,
 } from '@radix-ui/react-icons';
+import {parseClusterName} from '../utils/clusterUtils';
 import ScrollContainer from './ScrollContainer';
 import {
   PodLogs,
@@ -29,6 +31,7 @@ const BottomDock = () => {
     setActiveBottomTab,
     moveBottomTab,
   } = useStore(useShallow((s) => ({ bottomTabs: s.bottomTabs, activeBottomTab: s.activeBottomTab, closeBottomTab: s.closeBottomTab, setActiveBottomTab: s.setActiveBottomTab, moveBottomTab: s.moveBottomTab })));
+  const active = bottomTabs.find((tab) => tab.id === activeBottomTab);
   const [maxHeight, setMaxHeight] = useState(window.innerHeight * 0.8);
   const [showDropZone, setShowDropZone] = useState(false);
   const [isDraggingBottomTab, setIsDraggingBottomTab] = useState(false);
@@ -215,6 +218,7 @@ const BottomDock = () => {
             style={{ display: 'flex', flexDirection: 'column', height: '100%' }}
           >
             <div className="bottom-dock-header">
+              {active && <span className="dock-cluster" title={active.cluster}><Environment cluster={active.cluster}/>{parseClusterName(active.cluster).displayName}</span>}
               <Tabs.List className="bottom-dock-tabs">
                 {visibleBottomTabs.map((tab: BottomTab, index) => (
                   <div
@@ -268,6 +272,7 @@ const BottomDock = () => {
                     </Tabs.Trigger>
                     <button
                       className="tab-close"
+                      aria-label={`Close ${tab.customTitle || tab.title}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         closeBottomTab(tab.id);
@@ -299,7 +304,7 @@ const BottomDock = () => {
                   }}
                 >
                   {tab.type === 'logs' && (
-                    <PodLogs
+                    <PodLogs key={tab.resource.initialContainer} initialContainer={tab.resource.initialContainer}
                       cluster={tab.cluster}
                       namespace={tab.resource.metadata?.namespace || 'default'}
                       name={tab.resource.metadata?.name || ''}

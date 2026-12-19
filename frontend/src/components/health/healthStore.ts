@@ -20,7 +20,10 @@ interface Entry {
   state: IssuesState;
   listeners: Set<() => void>;
   watchers: number;
+  foreground: number;
   timer: ReturnType<typeof setInterval> | null;
+  forceQueued?: boolean;
+  expiry?: ReturnType<typeof setTimeout>;
   inflight: Promise<void> | null;
 }
 
@@ -29,7 +32,7 @@ const entries = new Map<string, Entry>();
 function entry(cluster: string): Entry {
   let e = entries.get(cluster);
   if (!e) {
-    e = { state: EMPTY, listeners: new Set(), watchers: 0, timer: null, inflight: null };
+    e = { state: EMPTY, listeners: new Set(), watchers: 0, foreground: 0, timer: null, inflight: null };
     entries.set(cluster, e);
   }
   return e;
@@ -44,30 +47,74 @@ function set(cluster: string, patch: Partial<IssuesState>) {
 /** Re-reads the cluster's issues now. One read at a time per cluster. */
 export function refreshIssues(cluster: string, force = false): Promise<void> {
   const e = entry(cluster);
-  if (e.inflight) return e.inflight;
+  if (e.inflight) {
+    if (force) e.forceQueued = true;
+    return e.inflight;
+  }
   set(cluster, { loading: true });
-  e.inflight = loadApi().then((m) => m.getHealthIssues(cluster, { refresh: force }))
-    .then((report) => set(cluster, { report, error: null, loading: false, updatedAt: Date.now() }))
-    .catch((err: any) => set(cluster, { error: err?.response?.data?.error || err?.message || 'Failed to load issues', loading: false }))
-    .finally(() => { e.inflight = null; });
+  const prior = e.state.report;
+  e.inflight = loadApi()
+    .then((m) => m.getHealthIssues(cluster, { refresh: force }))
+    .then((report) => {
+      const previous = new Map(prior?.issues.map((i) => [i.id, i.count]));
+      const comparable = prior && !prior.unavailable?.length && !report.unavailable?.length;
+      const issues = report.issues.map((i) => {
+        const count = previous.get(i.id);
+        const trend = !comparable
+          ? undefined
+          : count === undefined
+            ? 'New since last check'
+            : count === i.count
+              ? undefined
+              : (i.count > count ? '+' : '') + (i.count - count) + ' affected';
+        return { ...i, trend, evaluatedAt: report.generatedAt };
+      });
+      set(cluster, { report: { ...report, issues }, error: null, loading: false, updatedAt: Date.now() });
+    })
+    .catch((err: any) =>
+      set(cluster, { error: err?.response?.data?.error || err?.message || 'Failed to load issues', loading: false }),
+    )
+    .finally(() => {
+      e.inflight = null;
+      if (e.forceQueued) {
+        e.forceQueued = false;
+        return refreshIssues(cluster, true);
+      }
+    });
   return e.inflight;
 }
 
-function watch(cluster: string) {
+const BADGE_POLL_MS = 60_000;
+
+function watch(cluster: string, badgeOnly: boolean) {
   const e = entry(cluster);
+  clearTimeout(e.expiry);
+  const poll = () => {
+    if (!document.hidden) void refreshIssues(cluster);
+  };
+  const schedule = () => {
+    if (e.timer) clearInterval(e.timer);
+    e.timer = e.watchers ? setInterval(poll, e.foreground ? ISSUES_POLL_MS : BADGE_POLL_MS) : null;
+  };
+  const resume = () => {
+    if (Date.now() - e.state.updatedAt >= ISSUES_POLL_MS) poll();
+  };
+  document.addEventListener('visibilitychange', resume);
   e.watchers++;
-  if (e.watchers === 1) {
-    if (Date.now() - e.state.updatedAt > ISSUES_POLL_MS / 2) void refreshIssues(cluster);
-    e.timer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      void refreshIssues(cluster);
-    }, ISSUES_POLL_MS);
+  if (!badgeOnly) e.foreground++;
+  if (e.watchers === 1 || (!badgeOnly && e.foreground === 1)) {
+    if (!e.state.report || Date.now() - e.state.updatedAt > ISSUES_POLL_MS / 2) poll();
+    schedule();
   }
   return () => {
+    document.removeEventListener('visibilitychange', resume);
     e.watchers--;
-    if (e.watchers === 0 && e.timer) {
-      clearInterval(e.timer);
-      e.timer = null;
+    if (!badgeOnly) e.foreground--;
+    if (!e.watchers || (!badgeOnly && !e.foreground)) schedule();
+    if (!e.watchers) {
+      e.expiry = setTimeout(() => {
+        if (!e.watchers && !e.listeners.size && !e.inflight) entries.delete(cluster);
+      }, 300000);
     }
   };
 }
@@ -76,17 +123,19 @@ function watch(cluster: string) {
  * The cluster's live issues. Every consumer (sidebar badge, Issues page,
  * overview card, inspector) shares one poll per cluster.
  */
-export function useIssues(cluster: string | null | undefined): IssuesState {
+export function useIssues(cluster: string | null | undefined, badgeOnly = false): IssuesState {
   const key = cluster || '';
   const state = useSyncExternalStore(
     (l) => {
       if (!key) return () => {};
       const e = entry(key);
       e.listeners.add(l);
-      return () => { e.listeners.delete(l); };
+      return () => {
+        e.listeners.delete(l);
+      };
     },
     () => (key ? entry(key).state : EMPTY),
   );
-  useEffect(() => (key ? watch(key) : undefined), [key]);
+  useEffect(() => (key ? watch(key, badgeOnly) : undefined), [key, badgeOnly]);
   return state;
 }

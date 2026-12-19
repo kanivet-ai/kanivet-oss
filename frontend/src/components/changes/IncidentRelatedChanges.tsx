@@ -9,7 +9,7 @@ import './Changes.css';
 /** "What changed before it broke": changes that preceded an incident entry. */
 const IncidentRelatedChanges: React.FC<{ changes: IncidentChangeMarker[]; cluster: string }> = ({ changes, cluster }) => (
   <div className="incident-changes" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-    <span className="incident-changes-label">Changed before this</span>
+    <span className="incident-changes-label">Earlier in this namespace · name match, causality unconfirmed</span>
     {changes.slice(0, 4).map((c) => (
       <div key={c.id} className="incident-change" title={c.summary || c.title}>
         <span className="ap-dot ap-dot--info" aria-hidden="true" />

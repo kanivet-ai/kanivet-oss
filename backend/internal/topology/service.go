@@ -3,6 +3,7 @@ package topology
 import (
 	"context"
 	"fmt"
+	"golang.org/x/sync/singleflight"
 	"sort"
 	"sync"
 	"time"
@@ -21,9 +22,12 @@ type SourceFunc func(cluster string) (Source, error)
 // so expanding node after node, and polling for live updates, costs one
 // read of the namespace per TTL window, shared by every caller.
 type Service struct {
-	source SourceFunc
-	ttl    time.Duration
-	now    func() time.Time
+	overviewSlots  chan struct{}
+	overviewFlight singleflight.Group
+	overviews      map[string]overviewEntry
+	source         SourceFunc
+	ttl            time.Duration
+	now            func() time.Time
 
 	mu      sync.Mutex
 	entries map[string]*cacheEntry
@@ -43,7 +47,7 @@ func NewService(source SourceFunc, ttl time.Duration) *Service {
 	if ttl <= 0 {
 		ttl = DefaultTTL
 	}
-	return &Service{source: source, ttl: ttl, now: time.Now, entries: map[string]*cacheEntry{}}
+	return &Service{overviewSlots: make(chan struct{}, 8), source: source, ttl: ttl, now: time.Now, entries: map[string]*cacheEntry{}}
 }
 
 func (s *Service) graphFor(ctx context.Context, cluster, namespace string) (*fullGraph, error) {

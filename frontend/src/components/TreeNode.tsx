@@ -1,3 +1,4 @@
+import { DrawingPinIcon, DrawingPinFilledIcon } from '@radix-ui/react-icons';
 import {
   createContext,
   useContext,
@@ -61,6 +62,7 @@ interface TreeNodeProps {
   level: number;
   searchQuery: string;
   onNodeClick: (node: any, isPinned?: boolean) => void;
+  onToggleSidebarPin?: (id: string) => void;
   isLast?: boolean;
   parentPath?: boolean[];
   ancestorLabels?: string[];
@@ -114,10 +116,13 @@ const TreeNode = ({
   level,
   searchQuery,
   onNodeClick,
+  onToggleSidebarPin,
   isLast = false,
   parentPath = NO_PATH,
   ancestorLabels = NO_LABELS,
 }: TreeNodeProps) => {
+  const sidebarPinned = node.section === 'pinned';
+  const pinLabel = sidebarPinned ? `Unpin ${node.label}` : `Pin ${node.label} to top`;
   const cursor = useContext(TreeCursorContext);
   const nodeRef = useRef<HTMLDivElement>(null);
   const [contextMenu, setContextMenu] = useState<{
@@ -376,6 +381,24 @@ const TreeNode = ({
             <span className="tree-node-label">{node.label}</span>
           </div>
           {node.type === 'issues' && <HealthNavBadge cluster={node.data?.cluster} />}
+          {onToggleSidebarPin && !disabled && (
+            <button
+              type="button"
+              className="tree-sidebar-pin"
+              title={pinLabel}
+              aria-label={pinLabel}
+              onDoubleClick={e => e.stopPropagation()}
+              onKeyDown={e => {
+                if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+              }}
+              onClick={e => {
+                e.stopPropagation();
+                onToggleSidebarPin(node.id);
+              }}
+            >
+              {sidebarPinned ? <DrawingPinFilledIcon /> : <DrawingPinIcon />}
+            </button>
+          )}
         </div>
       </div>
       {expanded && node.children && (

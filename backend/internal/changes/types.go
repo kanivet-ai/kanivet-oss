@@ -108,11 +108,16 @@ type Filter struct {
 	Categories []Category
 	Sources    []Source
 	Since      time.Time
+	Until      time.Time
 	Limit      int
 }
 
 // Feed is the cluster-wide list of recent changes, newest first.
 type Feed struct {
+	Collected time.Time `json:"collected"`
+	Truncated bool      `json:"truncated,omitempty"`
+	Kinds     []string  `json:"kinds,omitempty"`
+
 	Cluster  string    `json:"cluster"`
 	Since    time.Time `json:"since"`
 	Entries  []Entry   `json:"entries"`

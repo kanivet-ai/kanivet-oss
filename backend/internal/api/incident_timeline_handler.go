@@ -26,12 +26,24 @@ func (h *IncidentTimelineHandler) GetTimeline(c *gin.Context) {
 	}
 
 	f := incidents.TimelineFilters{
+		EventsOnly:     c.Query("eventsOnly") == "true",
 		Cluster:        cluster,
 		Namespaces:     splitCSVParam(c.Query("namespaces")),
 		Kinds:          splitCSVParam(c.Query("kinds")),
 		Search:         c.Query("search"),
 		IncludeRoutine: c.Query("includeRoutine") == "true",
 		Limit:          parseIntDefault(c.Query("limit"), 500),
+	}
+	if cursor := c.Query("cursor"); cursor != "" {
+		stamp, id, ok := strings.Cut(cursor, ":")
+		ns, e1 := strconv.ParseInt(stamp, 10, 64)
+		row, e2 := strconv.ParseUint(id, 10, 64)
+		if !ok || e1 != nil || e2 != nil || row == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid cursor"})
+			return
+		}
+		f.Before = time.Unix(0, ns)
+		f.BeforeID = uint(row)
 	}
 	for _, s := range splitCSVParam(c.Query("severities")) {
 		f.Severities = append(f.Severities, incidents.Severity(s))

@@ -1,3 +1,6 @@
+import {CaseLink} from '../health/CaseLink';
+import { pageResources } from '../../store/navigationTargets';
+import { useStore as navigationStore } from '../../store';
 import React, {
   useCallback,
   useDeferredValue,
@@ -449,6 +452,10 @@ export const RightsizingDashboard: React.FC<{ cluster: string }> = ({
       data-tour="rs-dashboard"
       onKeyDown={onRootKey}
     >
+      <CaseLink cluster={cluster} label="Filter by saved namespace" focus={({target,virtualOwner})=>{
+      const ns=target.namespace!+(virtualOwner?' › '+virtualOwner.split('/')[1]:'');
+      setSearch(''); setView(v=>({...v,filters:{...emptyFilters(),namespaces:new Set([ns])}}));
+      }}/>
       <div className="rs-header">
         <div className="rs-title">
           <svg
@@ -462,6 +469,7 @@ export const RightsizingDashboard: React.FC<{ cluster: string }> = ({
             <path d="M2 13.5h12M4 11V7M8 11V3M12 11V8.5" />
           </svg>
           <h2>Rightsizing</h2>
+          <button className="ap-btn ap-btn--sm" onClick={()=>void navigationStore.getState().openResourceListTab(pageResources.finops,cluster)}>Infrastructure costs →</button>
           {report?.source?.type && ready && (
             <Tooltip
               content={`History from ${report.source.flavor || report.source.type} ${report.source.namespace}/${report.source.service}, ${report.step} samples`}
@@ -646,7 +654,7 @@ export const RightsizingDashboard: React.FC<{ cluster: string }> = ({
                 className={`stat-card rs-stat-btn${s.monthlySavings > 0 ? ' savings' : ''}`}
                 onClick={() => setView((v) => ({ ...v, sort: 'savings' }))}
               >
-                <div className="stat-label">Potential savings</div>
+                <div className="stat-label">Request savings</div>
                 <div className="stat-value">
                   {s.monthlySavings > 0 ? formatMoney(s.monthlySavings) : '—'}
                   <span className="rs-unit">/mo</span>
@@ -654,7 +662,7 @@ export const RightsizingDashboard: React.FC<{ cluster: string }> = ({
                 <div className="stat-sub">
                   {s.monthlySavings > 0
                     ? `${s.shrinking} workloads · ${formatMoney(s.savingsLow)}–${formatMoney(s.savingsHigh)}`
-                    : 'Nothing to trim'}
+                    : 'No request reductions found'}
                 </div>
               </button>
               <button
@@ -684,7 +692,7 @@ export const RightsizingDashboard: React.FC<{ cluster: string }> = ({
                   <div className="stat-sub">
                     {cal.containers > 0
                       ? 'held up on unseen days'
-                      : 'needs 5+ days'}
+                      : 'needs 5+ days of recommendation tracking'}
                   </div>
                 </div>
               </Tooltip>

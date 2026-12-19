@@ -25,7 +25,7 @@ export interface AskSeed {
   mode?: ChatMode;
   /** The resource a fix targets (code-location suggestions use it). */
   resource?: AIRef & { cluster?: string };
-  /** Send right away (default) or leave it in the composer to edit. */
+  /** Only an explicit immediate action may send without opening the draft. */
   autoSend?: boolean;
   /** Open in the palette's diagnosis sheet instead of the side panel. */
   surface?: 'panel' | 'sheet';
@@ -108,22 +108,35 @@ export function auditBulkFixSeed(cluster: string, check: AuditCheckLike, finding
   };
 }
 
-interface IssueLike { title: string; message: string; reason?: string; hint?: string; severity: string; resource: AIRef; count?: number; since?: string }
+interface IssueLike { evaluatedAt?:string; hostOwner?:AIRef; selectedContainer?:string; virtualOwner?: string; members?: {name:string;uid:string;restarts:number;containers?:string[]}[]; id?: string; affected?: AIRef[]; title: string; message: string; reason?: string; hint?: string; severity: string; resource: AIRef; count?: number; since?: string }
 
 function issueText(i: IssueLike) {
-  return [`${i.title} (${i.severity})`, i.message, i.reason ? `Reason: ${i.reason}` : '', i.hint ? `Hint: ${i.hint}` : '', i.count ? `Seen ${i.count}x since ${i.since || '?'}` : '']
+  function prioritized<T extends {name:string}>(values:T[]=[]){
+    const selected=values.find(v=>v.name===i.resource.name);
+    return selected?[selected,...values.filter(v=>v!==selected)]:values;
+  }
+  return [`${i.title} (${i.severity})`, (i.affected?.length ? "Group example, possibly another member: " : "") + i.message, i.reason ? `Reason: ${i.reason}` : '', i.hint ? `Hint: ${i.hint}` : '', i.count ? `Affected objects: ${i.count}. Earliest observation: ${i.since || 'unknown'}` : '',
+    'Report evaluated: ' + (i.evaluatedAt || 'unknown'),
+    i.selectedContainer && 'Selected container: ' + i.selectedContainer,
+    i.hostOwner && 'Host grouping: ' + refLabel(i.hostOwner),
+    i.id && 'Issue ' + i.id,
+    i.virtualOwner && 'Virtual owner (read-only evidence): ' + i.virtualOwner,
+    ...prioritized(i.members).slice(0,20).map(m => `Pod ${m.name} UID ${m.uid}, all containers combined ${m.restarts} cumulative restarts, unready containers ${m.containers?.join(', ') || 'unknown'}`),
+    ...(prioritized(i.affected).slice(0, 20).map(r => 'Affected: ' + refLabel(r))),
+    (i.affected?.length || 0) > 20 && `Omitted ${i.affected!.length - 20} more objects`]
     .filter(Boolean).join('\n');
 }
 
 export function issueInvestigateSeed(cluster: string, i: IssueLike): AskSeed {
   return {
-    source: 'issues', intent: 'ask', cluster, title: `Investigate: ${i.title}`,
-    text: `Investigate this issue on ${refLabel(i.resource)}: find the root cause with evidence and tell me how to fix it.`,
+    source: 'issues', intent: 'ask', autoSend: false, cluster, title: `Investigate: ${i.title}`,
+    text: `Investigate this issue on ${refLabel(i.resource)}: separate observations from hypotheses, cite timestamped evidence and identify missing checks. Shared ownership alone does not establish a common cause. Do not make changes.`,
     chips: [clusterChip(cluster), resourceChip(cluster, i.resource), textChip(`Issue: ${i.title}`, issueText(i))],
   };
 }
 
 export function issueFixSeed(cluster: string, i: IssueLike): AskSeed {
+  if ((i.count || 0) > 1 || i.affected?.length) return issueInvestigateSeed(cluster, i);
   return {
     ...issueInvestigateSeed(cluster, i), intent: 'fix', resource: { ...i.resource, cluster }, title: `Fix: ${i.title}`,
     text: `Find the root cause of this issue on ${refLabel(i.resource)} and fix it.`,
@@ -139,7 +152,7 @@ export function resourceAskSeed(cluster: string, r: AIRef, what: 'ask' | 'explai
   }[what];
   return {
     source: 'inspector', intent: what === 'fix' || what === 'optimize' ? (what === 'fix' ? 'fix' : 'ask') : 'ask', cluster,
-    resource: { ...r, cluster }, autoSend: what !== 'ask',
+    resource: { ...r, cluster }, autoSend: false,
     title: `${{ ask: 'Ask', 'explain-yaml': 'Explain YAML', optimize: 'Optimize', fix: 'Fix' }[what]}: ${r.name}`,
     text, chips: [clusterChip(cluster), resourceChip(cluster, r)],
   };

@@ -58,8 +58,10 @@ const getBadgeTone = (label: string): BadgeTone => {
 };
 
 export const StatusBadge = ({ item }: { item: any }): React.ReactElement => {
-  const label = formatStatus(item);
-  const tone = getBadgeTone(label);
+  const phase = formatStatus(item);
+  const waiting = [item.initContainerStatuses,item.containerStatuses].flatMap(list=>Array.isArray(list)?list:[]).find(c=>c?.state?.waiting?.reason)?.state.waiting.reason;
+  const label = waiting ? phase + ' · ' + waiting : phase;
+  const tone = getBadgeTone(waiting || phase);
 
   return (
     <span className={`status-badge ${tone}`} title={label}>
