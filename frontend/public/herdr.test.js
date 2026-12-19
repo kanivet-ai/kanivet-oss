@@ -143,6 +143,8 @@ test('launch maps only catalog argv and enables recovery without inheriting pare
     assert.equal(p.no_parent, true);
     assert.equal(p.on, 'dev');
     assert.equal(p.labels['kanivet.space'], 'a');
+    assert.equal(p.labels['herdr.space'], 'a');
+    assert.match(p.labels['herdr.tab'], /^tb[0-9a-f]{32}$/);
     assert.equal(p.cwd, '/a b');
     return { address: 'dev/t7', labels: p.labels };
   };
@@ -158,6 +160,32 @@ test('launch maps only catalog argv and enables recovery without inheriting pare
     ).id,
     'dev/t7',
   );
+});
+
+test('a session with recovery disabled is not auto-adopted by Herdr', async () => {
+  const c = new Core(() => {});
+  c.rpc = async (_, p) => {
+    assert.equal(p.keep, false);
+    assert.equal(p.labels['herdr.space'], undefined);
+    assert.equal(p.labels['herdr.tab'], undefined);
+    return { address: 't7', labels: p.labels };
+  };
+  const t = await c.request('run', {
+    program: 'shell', space: 'a', name: 'A', machine: '', cwd: '', keep: false,
+  });
+  assert.equal(t.space, 'a');
+});
+
+test('closing a tab checks for a concurrent move in Herdr before killing it', async () => {
+  const c = new Core(() => {});
+  c.rpc = async (method) => {
+    assert.equal(method, 'terminal.get');
+    return {
+      state: 'live', address: 't1', created_ms: 123,
+      labels: { 'kanivet.space': 'a', 'herdr.space': 'b' },
+    };
+  };
+  await assert.rejects(c.request('kill', { terminal: 't1', space: 'a', created: 123 }), /changed/);
 });
 
 test('bursts preserve byte order and never coalesce across viewers or close', () => {

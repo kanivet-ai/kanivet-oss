@@ -5,6 +5,7 @@ const { createHash } = require('node:crypto');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
+const { randomUUID } = require('node:crypto');
 const catalog = require('./herdrPrograms.json');
 const MAX = 16 * 1024 * 1024;
 const DATA = 0,
@@ -96,7 +97,7 @@ function summary(t) {
   const where = l.where?.split(' / ')[0];
   return {
     id: t.address,
-    space: l['kanivet.space'] || l['herdr.space'] || machine || 'local',
+    space: l['herdr.space'] || l['kanivet.space'] || machine || 'local',
     spaceName: l['kanivet.spaceName'] || where || machine || 'Local',
     machine,
     title: l['kanivet.title'] || t.title || t.name || name || t.address,
@@ -419,6 +420,12 @@ class Core {
           no_parent: true,
           wait: false,
           labels: {
+            // Herdr adopts labelled terminals into its layout and turns
+            // recovery on for them. Respect an explicit opt-out from recovery.
+            ...(p.keep !== false && {
+              'herdr.space': p.space,
+              'herdr.tab': 'tb' + randomUUID().replaceAll('-', ''),
+            }),
             'kanivet.space': p.space,
             'kanivet.spaceName': p.name,
             'kanivet.program': p.program,
@@ -562,7 +569,15 @@ class Core {
       return;
     }
     if (action === 'kill') {
-      await this.rpc('terminal.kill', { terminal });
+      // A confirmation can outlive a session or a move to another space.
+      if (!Number.isSafeInteger(p.created) || !p.space)
+        throw Error('Missing session identity');
+      const current = await this.rpc('terminal.get', { terminal });
+      if (current.address !== terminal || current.created_ms !== p.created ||
+          summary(current).space !== p.space || current.state !== 'live')
+        throw Error('Session changed. Check the tab and try again.');
+      const result = await this.rpc('terminal.kill', { terminal });
+      if (result.state !== 'finished') throw Error('The session is still running.');
       return;
     }
     throw Error('Unsupported Herdr operation');
