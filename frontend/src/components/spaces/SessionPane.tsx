@@ -9,7 +9,7 @@ import { SearchAddon } from 'xterm-addon-search';
 import 'xterm/css/xterm.css';
 import { bindScroll } from './terminalScroll';
 import { installTerminalRenderer } from './terminalRenderer';
-import { core, type Session } from './bridge';
+import { core, coreMessage, retryDelay, type Session } from './bridge';
 import {
   DotsHorizontalIcon,
   MagnifyingGlassIcon,
@@ -74,6 +74,7 @@ export default function SessionPane({
   const [dropError, setDropError] = useState('');
   const [finding, find] = useState(false);
   const [error, setError] = useState('');
+  const failures = useRef(0);
   const [retry, reconnect] = useState(0);
   const [ready, setReady] = useState(false);
   const { id: address, created } = session;
@@ -127,10 +128,11 @@ export default function SessionPane({
       if (event === 'closed') {
         connected = false;
         setReady(false);
-        setError(String(data));
+        setError(coreMessage(data));
         return;
       }
       if (event === 'ready') {
+        failures.current = 0;
         connected = true;
         setReady(true);
         send('resize', { cols: term.cols, rows: term.rows });
@@ -191,7 +193,7 @@ export default function SessionPane({
           rows: term.rows,
         })
         .catch((e) => {
-          if (alive) setError(e.message);
+          if (alive) setError(coreMessage(e));
         });
     });
     return () => {
@@ -212,11 +214,11 @@ export default function SessionPane({
     };
   }, [address, created, retry, fontsReady]);
   useEffect(() => {
-    if (!error || retry >= 4) return;
-    const handle = window.setTimeout(
-      () => reconnect((x) => x + 1),
-      1500 * 2 ** retry,
-    );
+    if (!error) return;
+    const handle = window.setTimeout(() => {
+      failures.current++;
+      reconnect((x) => x + 1);
+    }, retryDelay(failures.current));
     return () => clearTimeout(handle);
   }, [error, retry]);
   useEffect(() => {
@@ -329,7 +331,7 @@ export default function SessionPane({
         <div className="ks-line ks-connection">
           {error || 'Connecting to session…'}
           {error && (
-            <button onClick={() => reconnect((x) => (x >= 4 ? 0 : x + 1))}>
+            <button onClick={() => reconnect((x) => x + 1)}>
               <ReloadIcon />
               Reconnect
             </button>

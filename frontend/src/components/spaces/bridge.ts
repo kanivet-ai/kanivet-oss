@@ -50,6 +50,22 @@ export const desktop = (
   globalThis as unknown as Window & { electronAPI?: Desktop }
 ).electronAPI;
 export const core = desktop?.herdr;
+// Electron wraps main-process errors with the IPC channel and nested Error prefixes.
+export function coreMessage(error: unknown) {
+  const message = (
+    error instanceof Error ? error.message : String(error)
+  ).replace(
+    /^(?:Error: )*(?:Error invoking remote method 'herdr:request': )?(?:Error: )*/,
+    '',
+  );
+  if (message === 'Herdr Core disconnected')
+    return 'Spaces lost its connection to Herdr Core.';
+  return message || 'Could not connect to Herdr Core.';
+}
+
+export const retryDelay = (failures: number) =>
+  Math.min(1500 * 2 ** failures, 30000);
+
 export const keyFor = (t: Session) => t.id + ':' + t.created;
 export function groupSpaces(saved: Space[], live: Session[]): Space[] {
   const grouped = new Map(saved.map((s) => [s.id, s]));

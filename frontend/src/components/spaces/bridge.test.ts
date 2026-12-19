@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
+  coreMessage,
+  retryDelay,
   resourceDraft,
   terminalDraft,
   groupSpaces,
@@ -98,4 +100,22 @@ it('validates persisted terminal settings', () => {
   expect(
     normalize({ scrollSpeed: 0, volume: 300, fontSize: NaN }),
   ).toMatchObject({ scrollSpeed: 0.25, volume: 100, fontSize: 14 });
+});
+
+describe('Spaces reconnection', () => {
+  it('removes Electron transport noise without losing the actionable message', () => {
+    const prefix = "Error invoking remote method 'herdr:request': Error: ";
+    expect(coreMessage(new Error(prefix + 'Herdr Core disconnected'))).toBe(
+      'Spaces lost its connection to Herdr Core.',
+    );
+    expect(coreMessage('Error: ' + prefix + 'Check permissions.')).toBe(
+      'Check permissions.',
+    );
+  });
+
+  it('backs off after failures without giving up on longer outages', () => {
+    expect([0, 1, 2, 4, 5, 100].map(retryDelay)).toEqual([
+      1500, 3000, 6000, 24000, 30000, 30000,
+    ]);
+  });
 });
