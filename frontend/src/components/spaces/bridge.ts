@@ -1,6 +1,7 @@
 export interface Session {
   id: string;
   space: string;
+  inSpace?: boolean;
   spaceName: string;
   machine: string;
   title: string;
@@ -40,6 +41,7 @@ export type Stream = (
 ) => void;
 interface Desktop {
   herdr: {
+    filePath?(file: File): string;
     request<T = void>(action: string, p?: object): Promise<T>;
     input(id: string, action: string, value?: unknown): void;
     listen(callback: Stream, id?: string): () => void;
@@ -111,13 +113,24 @@ export function primarySession(space: Space | undefined, visible: Session[]) {
     visible[0]
   );
 }
+// Alert on the agent's reported state, not the unread badge. Core's turn
+// counter and the shared seen label can change independently of the report.
 export function attention(before: Session | undefined, now: Session) {
-  if (!before || now.program === 'shell' || keyFor(before) !== keyFor(now))
+  if (
+    now.program === 'shell' ||
+    now.parent ||
+    now.inSpace === false ||
+    (before && keyFor(before) !== keyFor(now))
+  )
     return;
-  const state = status(now),
-    old = status(before);
-  if (state === 'blocked' || state === 'error')
-    return state !== old ? 'attention' : undefined;
-  if (state !== 'working' && (now.turn > before.turn || old === 'working'))
+  const needsInput = (state?: string) =>
+    state === 'blocked' || state === 'error';
+  if (needsInput(now.status))
+    return needsInput(before?.status) ? undefined : 'attention';
+  if (
+    now.status &&
+    now.status !== 'working' &&
+    (before?.status === 'working' || needsInput(before?.status))
+  )
     return 'ready';
 }

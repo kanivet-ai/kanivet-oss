@@ -85,16 +85,43 @@ it('restores a surviving pane and respects the visible list', () => {
   expect(primarySession(space, [first])).toBe(first);
   expect(primarySession(space, [])).toBeUndefined();
 });
-it('chimes for completion even when another viewer marked the turn seen', () => {
+describe('Herdr attention transitions', () => {
   const working = { ...agent, status: 'working' };
-  const ready = { ...agent, status: 'done', seen: 3 };
-  expect(status(ready)).toBe('idle');
-  expect(attention(undefined, ready)).toBeUndefined();
-  expect(attention(working, ready)).toBe('ready');
-  expect(attention(ready, ready)).toBeUndefined();
-  expect(attention(ready, { ...ready, turn: 4, seen: 4 })).toBe('ready');
-  expect(attention(ready, { ...ready, status: 'blocked' })).toBe('attention');
-  expect(attention(working, { ...ready, program: 'shell' })).toBeUndefined();
+  const done = { ...agent, status: 'done', seen: 3 };
+  const blocked = { ...agent, status: 'blocked' };
+  const error = { ...agent, status: 'error' };
+  it('only announces a reported transition out of a busy state', () => {
+    for (const from of [working, blocked, error]) {
+      expect(attention(from, done)).toBe('ready');
+      expect(attention(from, agent)).toBe('ready');
+      expect(attention(from, { ...agent, status: '' })).toBeUndefined();
+      expect(attention(from, working)).toBeUndefined();
+    }
+    expect(attention(undefined, done)).toBeUndefined();
+    expect(attention(done, done)).toBeUndefined();
+    expect(attention(done, { ...done, turn: 4, seen: 4 })).toBeUndefined();
+    expect(attention(agent, { ...agent, turn: 4 })).toBeUndefined();
+  });
+  it('groups blocked and error into one request for input', () => {
+    for (const state of [blocked, error]) {
+      expect(attention(working, state)).toBe('attention');
+      expect(attention(undefined, state)).toBe('attention');
+      expect(attention(done, state)).toBe('attention');
+      expect(attention(blocked, state)).toBeUndefined();
+      expect(attention(error, state)).toBeUndefined();
+    }
+  });
+  it('skips subagents, unrelated terminals, shells and recycled addresses', () => {
+    for (const value of [done, blocked])
+      for (const extra of [
+        { parent: 't2' },
+        { inSpace: false },
+        { program: 'shell' },
+        { created: 8 },
+      ]) {
+        expect(attention(working, { ...value, ...extra })).toBeUndefined();
+      }
+  });
 });
 it('validates persisted terminal settings', () => {
   expect(

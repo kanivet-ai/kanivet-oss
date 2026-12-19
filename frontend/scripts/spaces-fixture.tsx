@@ -1,12 +1,18 @@
 // Component smoke test using real xterm with a disposable in-memory transport.
 // Run via node_modules/.bin/electron scripts/bench-scroll.cjs --spaces
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import '../src/index.css';
+import '../src/styles/primitives.css';
 import '../src/components/Layout.css';
+declare const __FILE_SOURCE__: string;
+let owners: string[] = [];
+let ownershipChecks = 0;
 let sessions = ['codex', 'shell', 'shell', 'claude', 'shell'].map(
   (program, i) => ({
     id: 't' + i,
     created: 100 + i,
+    activity: Date.now() - i * 60000,
     space: i < 3 ? 'a' : 'b',
     spaceName: i < 3 ? 'Alpha' : 'Beta',
     title: program === 'shell' ? 'zsh' : 'Review ' + i,
@@ -20,6 +26,7 @@ let sessions = ['codex', 'shell', 'shell', 'claude', 'shell'].map(
     keep: true,
   }),
 );
+const runningJobs = new Set(['t1']);
 const listeners = new Map(),
   attached = new Map(),
   stopped: string[] = [],
@@ -37,22 +44,107 @@ const listeners = new Map(),
     request: async (action: string, p: any) => {
       if (action === 'stageScreenshot' && p.bytes[0] === 137)
         return '/tmp/screenshot.png';
+      if (action === 'herdrSoundOwners') {
+        ownershipChecks++;
+        return owners;
+      }
       if (action === 'list')
         return { terminals: sessions, programs: [], machines: [] };
-      if (action === 'kill') {
+      if (action === 'idle') return !runningJobs.has(p.terminal);
+      if (action === 'kill' || action === 'closeIdle') {
+        if (action === 'closeIdle' && runningJobs.has(p.terminal)) return false;
         const t = sessions.find((item) => item.id === p.terminal);
         if (!t || t.created !== p.created || t.space !== p.space)
           throw Error('Wrong session');
         stopped.push(t.id);
         sessions = sessions.filter((item) => item !== t);
-        return;
+        return true;
       }
       if (action === 'attach') {
         attached.set(p.id, p.terminal);
         listeners.get(p.id)(p.id, 'ready');
         return;
       }
-      if (action === 'repo') return p.view === 'files' ? ['demo.ts'] : 'clean';
+      if (action === 'review' || action === 'github') {
+        if (p.view === 'files')
+          return {
+            root: '/tmp/demo',
+            files: [
+              'src/components/spaces/SessionPane.tsx',
+              'src/components/spaces/Repository.tsx',
+              'src/components/spaces/Spaces.css',
+              'src/components/spaces/Spaces.tsx',
+              'src/components/TabBar.tsx',
+              'src/utils/theme.ts',
+              'src/index.css',
+              'src/main.tsx',
+              'public/preload.js',
+              'package.json',
+              'README.md',
+              'tsconfig.json',
+              'public/pixel.png',
+              'public/binary',
+              ...Array.from(
+                { length: 650 },
+                (_, i) => 'tests/case' + i + '.ts',
+              ),
+            ],
+            changes: {
+              'src/components/spaces/SessionPane.tsx': 'M',
+              'src/components/spaces/Repository.tsx': '?',
+            },
+          };
+        if (p.view === 'file') {
+          if (p.file === 'README.md')
+            return {
+              text: '<h1 align="center">Kanivet</h1>\n\n<img src="invalid"><script>throw 1</script>\n\nBrowse **Spaces** and clusters.\n\n```sh\nnpm test\n```',
+            };
+          if (p.file === 'public/pixel.png')
+            return {
+              image:
+                'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+            };
+          if (p.file === 'public/binary') return { notice: 'Binary file' };
+          return { text: __FILE_SOURCE__, size: __FILE_SOURCE__.length };
+        }
+        if (p.view === 'origin') return 'example/kanivet';
+        if (p.view === 'accounts') return { system: 'reviewer' };
+        if (p.view === 'history' || p.view === 'pulls')
+          return [
+            {
+              id: p.view === 'history' ? '1234567' : 8,
+              title: 'Use cluster context in the inspector',
+              author: 'reviewer',
+              date: '2026-12-19',
+              base: 'main',
+              head: 'inspector',
+            },
+          ];
+        if (p.view === 'diff')
+          return {
+            original:
+              'export function label(cluster: Cluster) {\n  return cluster.name;\n}\n',
+            modified:
+              'export function label(cluster: Cluster) {\n  const context = cluster.context;\n  return context || cluster.name;\n}\n',
+            additions: 2,
+            deletions: 1,
+          };
+        return {
+          root: '/tmp/demo',
+          branch: 'feat/inspector...origin/feat/inspector',
+          files: [
+            {
+              file: 'src/components/ClusterLabel.tsx',
+              group: 'working',
+              status: 'M',
+            },
+            { file: 'src/styles/Inspector.css', group: 'working', status: 'M' },
+            { file: 'src/utils/context.ts', group: 'staged', status: 'A' },
+            { file: 'docs/inspector.md', group: 'untracked', status: '?' },
+          ],
+        };
+      }
+      if (action === 'repo') return [];
       throw Error('Unexpected request ' + action);
     },
   },
@@ -70,14 +162,31 @@ async function smoke() {
   const { observeAgents } = await import(
     '../src/components/spaces/agentAlerts'
   );
-  observeAgents([{ ...sessions[0], status: 'working' }]);
-  await observeAgents([{ ...sessions[0], status: 'idle', turn: 1, seen: 1 }]);
+  // The fake desktop owns t0, so its completion should leave no audio.
+  const agent = sessions[0],
+    other = sessions[3];
+  const work = { ...agent, status: 'working' };
+  const done = { ...agent, status: 'idle', turn: 1, seen: 1 };
+  const blocked = { ...agent, status: 'blocked' };
+  owners = [agent.id];
+  await observeAgents([blocked]);
+  if (ownershipChecks) throw Error('alerted on startup');
+  await observeAgents([work]);
+  await observeAgents([done]);
+  if (ownershipChecks !== 1) throw Error('missing desktop chime lookup');
+  // Both finish in the same poll. The shared input request must not
+  // displace the completion sound for the Kanivet-only terminal.
+  await observeAgents([work, { ...other, status: 'working' }]);
+  await observeAgents([blocked, other]);
+  await observeAgents([{ ...agent, status: 'error' }, other]);
+  if (Number(ownershipChecks) !== 2) throw Error('duplicate attention alert');
+  owners = [];
   const pause = offline.suspend(2);
   const rendered = offline.startRendering();
   await pause;
-  await observeAgents([
-    { ...sessions[0], status: 'blocked', turn: 1, seen: 1 },
-  ]);
+  await observeAgents([work]);
+  await observeAgents([blocked]);
+  await observeAgents([]);
   await OfflineAudioContext.prototype.resume.call(offline);
   const samples = (await rendered).getChannelData(0);
   for (const [index, name] of ['ready', 'attention'].entries()) {
@@ -88,6 +197,8 @@ async function smoke() {
       throw Error('Unexpected ' + name + ' level ' + peak);
     console.log('PASS ' + name + ' chime peak ' + peak);
   }
+  console.log('PASS shared and standalone chimes in the same poll');
+  const { default: TabBar } = await import('../src/components/TabBar');
   const { default: Spaces } = await import('../src/components/spaces/Spaces');
   const { resourceDraft } = await import('../src/components/spaces/bridge');
   const { default: Settings } = await import(
@@ -96,7 +207,8 @@ async function smoke() {
   const host = document.createElement('main');
   host.className = 'layout-body';
   host.style.cssText = 'height:96vh;width:100%';
-  document.body.append(host);
+  const toolbar = document.createElement('header');
+  document.body.append(toolbar, host);
   const root = createRoot(host);
   const { useSpacesShortcut } = await import(
     '../src/components/spaces/useSpacesShortcut'
@@ -112,6 +224,15 @@ async function smoke() {
     root.render(
       <>
         <Shortcut />
+        {createPortal(
+          <TabBar
+            spacesOpen
+            browsingCluster={browse}
+            onClusterTabClick={() => render(text, true)}
+            toggleSpaces={() => render(text, false)}
+          />,
+          toolbar,
+        )}
         <Spaces
           evidence={text}
           clearEvidence={() => {}}
@@ -157,6 +278,26 @@ async function smoke() {
   }
   render();
   await check('t0');
+  // The hidden test window has no OS focus. Emulate an active desktop
+  // while using Chromium's real hit testing against the mounted pane.
+  Object.defineProperties(document, {
+    hasFocus: { configurable: true, value: () => true },
+    hidden: { configurable: true, value: false },
+  });
+  const startChecks = ownershipChecks;
+  owners = [agent.id];
+  await observeAgents([work]);
+  await observeAgents([done]);
+  if (ownershipChecks !== startChecks) throw Error('chimed while watching');
+  await observeAgents([blocked]);
+  if (ownershipChecks !== startChecks + 1)
+    throw Error('muted a visible input request');
+  await observeAgents([done]);
+  await observeAgents(sessions);
+  delete (document as any).hasFocus;
+  delete (document as any).hidden;
+  owners = [];
+  console.log('PASS watched completion quiet, requests for input still alert');
   for (const height of [540, 940, 1450]) {
     host.style.height = height + 'px';
     await tick();
@@ -247,6 +388,35 @@ async function smoke() {
     await click('.ks-agents [title^="codex"]');
     await check('t0');
   }
+  const background = el('.ks-tab:nth-child(2) button')!;
+  if (
+    background.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+      }),
+    )
+  )
+    throw Error('native menu opened');
+  await until(
+    () => el('dialog[open] [title="Rename session"]'),
+    'missing context menu',
+  );
+  await click('dialog [title="Rename session"]');
+  if ((el('dialog input') as HTMLInputElement)?.value !== 'zsh')
+    throw Error('wrong session targeted');
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  await check('t0');
+  console.log(
+    'PASS right click on a background tab preserves the active terminal',
+  );
+  const viewer = [...attached.keys()][0];
+  const sendOutput = (s: string) =>
+    listeners.get(viewer)(viewer, 'data', new TextEncoder().encode(s));
+  sendOutput('\x1b[?2004h');
+  await tick();
+  await tick();
   const transfer = new DataTransfer();
   transfer.items.add(
     new File([new Uint8Array([137, 80, 78, 71])], 'Screenshot.png', {
@@ -274,8 +444,47 @@ async function smoke() {
     }
   }
   await until(() => sent.length > 0, 'missing file drop');
-  if (sent.splice(0).join('') !== "/tmp/screenshot.png '/tmp/my notes.txt' ")
+  const bracket = (s: string) => '\x1b[200~' + s + '\x1b[201~';
+  if (
+    sent.splice(0).join('') !==
+    bracket('/tmp/screenshot.png ') + bracket("'/tmp/my notes.txt' ")
+  )
     throw Error('incorrect file paste');
+  for (const [kind, text, expected] of [
+    ['text/uri-list', 'file:///tmp/one%20two.png', "'/tmp/one two.png' "],
+    ['text/plain', 'review\r\nthis\x1b', 'review  this '],
+    ['text/uri-list', 'https://example.test/a', 'https://example.test/a'],
+  ]) {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData(kind, text);
+    target.dispatchEvent(
+      new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }),
+    );
+    await until(() => sent.length > 0, 'missing ' + kind);
+    if (sent.splice(0).join('') !== bracket(expected))
+      throw Error('unsafe drop');
+  }
+  const rect = target.getBoundingClientRect();
+  console.log(
+    'DROP ' + Math.round(rect.left + 45) + ' ' + Math.round(rect.bottom - 40),
+  );
+  await until(
+    () => sent.length > 0,
+    'native file drop failed ' + el('.ks-connection')?.textContent,
+  );
+  const native = sent.splice(0).join('');
+  if (
+    !native.startsWith(bracket('/tmp/screenshot.png ')) ||
+    !native.includes("drag test.txt' ") ||
+    /[\r\n]/.test(native)
+  )
+    throw Error('disk file drop failed');
+  console.log(
+    'PASS disk-backed temporary screenshot and document drop into prompt',
+  );
+  sendOutput('\x1b[?2004l');
+  await tick();
+  await tick();
   if (el('.ks-strip')?.textContent?.includes(' · t'))
     throw Error('tab ID visible');
   console.log('PASS screenshot and file drop to Codex without submission');
@@ -301,9 +510,6 @@ async function smoke() {
   if (sent.splice(0).join('') !== 'plain text')
     throw Error('text paste intercepted');
   console.log('PASS image-only and plain text clipboard routing');
-  const viewer = [...attached.keys()][0];
-  const sendOutput = (s: string) =>
-    listeners.get(viewer)(viewer, 'data', new TextEncoder().encode(s));
   const png =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
   const transmit =
@@ -385,6 +591,19 @@ async function smoke() {
     throw Error('missing cluster return');
   await click('.ks-cluster');
   await check('t0');
+  await click('.tabs-container .tab.active');
+  if (!el('.main-content'))
+    throw Error('active cluster did not open from Spaces');
+  await click('.tabs-container .tab:not(.active)');
+  if (!el('.main-content') || !el('.tab.active[title="beta"]'))
+    throw Error('switching clusters returned to Spaces');
+  await click('.tabs-container .tab.active');
+  await check('t0');
+  if (el('.main-content') || !el('.tab.active[title="beta"]'))
+    throw Error('second click did not return to Spaces');
+  console.log(
+    'PASS cluster tab opens, switches, then returns to Spaces on repeat click',
+  );
   if (viewport.scrollTop !== scrollPosition)
     throw Error(
       'scroll position changed from ' +
@@ -403,10 +622,143 @@ async function smoke() {
   console.log(
     'PASS cluster round trip preserves terminal, attachment and keyboard focus',
   );
-  for (const view of ['Files', 'Changes', 'Changes']) {
-    await click('[aria-label="' + view + '"]');
-    if (!attached.has(viewer)) throw Error('panel detached');
+  await click('[aria-label="Files"]');
+  await until(() => el('.kf-row'), 'missing file tree');
+  for (const path of [
+    'src',
+    'src/components',
+    'src/components/spaces',
+    'src/components/spaces/SessionPane.tsx',
+  ]) {
+    await click('.kf-row[title="' + path + '"]');
   }
+  const lines = '.kf-preview .monaco-editor .view-line';
+  await until(() => el(lines), 'missing highlighted file');
+  if (getComputedStyle(el('.kf-tree')!).visibility !== 'hidden')
+    throw Error('narrow file tree');
+  await click('[title="Wrap lines"]');
+  await until(() => el('[title="Wrap lines"][aria-pressed=true]'), 'wrap file');
+  await click('[title="Expand files"]');
+  await until(
+    () => el('.kf-preview')!.offsetWidth > 700,
+    'expand file preview',
+  );
+  if (getComputedStyle(el('.kf-tree')!).visibility !== 'visible')
+    throw Error('missing expanded tree');
+  await click('.kr-head [title="Refresh"]');
+  if (!el(lines) || !el('.kf-row[aria-selected=true]'))
+    throw Error('lost selection on refresh');
+  await click('[title="Find in file"]');
+  await until(
+    () => el('.kf-preview .find-widget.visible textarea'),
+    'file find',
+  );
+  await click('.kf-row[title="README.md"]');
+  await until(
+    () => el('.kf-read h1')?.textContent === 'Kanivet',
+    'Markdown heading',
+  );
+  if (el('.kf-read img, .kf-read script'))
+    throw Error('active Markdown content');
+  await click('[title="Show Markdown source"]');
+  await until(() => el(lines), 'Markdown source');
+  await click('.kf-row[title="public"]');
+  await click('.kf-row[title="public/pixel.png"]');
+  await until(() => el('.kf-image img')?.naturalWidth === 1, 'image preview');
+  await click('.kf-row[title="public/binary"]');
+  if (!el('.kf-preview')!.textContent?.includes('Binary file'))
+    throw Error('binary preview');
+  await click('[title="Restore panel"]');
+  await click('[title="Back to files"]');
+  await click('.kf-row[title="tests"]');
+  const treeScroll = el('.kf-scroll')!;
+  treeScroll.scrollTop = 5300;
+  await until(
+    () => el('.kf-row[title="tests/case175.ts"]'),
+    'virtual tree scroll',
+  );
+  await click('.kf-row[title="tests/case175.ts"]');
+  await click('[title="Back to files"]');
+  if (treeScroll.scrollTop !== 5300) throw Error('tree lost scroll');
+  const searchFile = el('[aria-label="Search files"]') as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    'value',
+  )!.set!.call(searchFile, 'case649');
+  searchFile.dispatchEvent(new Event('input', { bubbles: true }));
+  await until(
+    () => el('.kf-row[title="tests/case649.ts"]'),
+    'search beyond 500',
+  );
+  searchFile.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+  );
+  await until(() => el(lines), 'keyboard file selection');
+  await click('[title="Back to files"]');
+  if (
+    searchFile.value !== 'case649' ||
+    !el('.kf-row[title="tests/case649.ts"]')
+  )
+    throw Error('lost file filter');
+  console.log(
+    'PASS folder tree, code, wrap, expand, refresh, Markdown, image, binary and keyboard file search',
+  );
+  await click('[aria-label="Changes"]');
+  await until(
+    () => el('.kr-code .monaco-diff-editor .view-line'),
+    'missing diff',
+  );
+  const item = new DataTransfer();
+  el('.kr-file')!.dispatchEvent(
+    new DragEvent('dragstart', { dataTransfer: item, bubbles: true }),
+  );
+  terminal!.dispatchEvent(
+    new DragEvent('drop', {
+      dataTransfer: item,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await until(() => sent.length > 0, 'review file drop');
+  if (sent.splice(0).join('') !== '/tmp/demo/src/utils/context.ts ')
+    throw Error('wrong review file');
+  const panel = el('.ks-side')!;
+  const width = panel.offsetWidth;
+  const handle = el('[aria-label="Review width"]')!;
+  handle.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }),
+  );
+  await tick();
+  if (panel.offsetWidth <= width) throw Error('review did not grow left');
+  await click('.kr-nav input');
+  if (el('progress')?.getAttribute('value') !== '1')
+    throw Error('review progress');
+  await click('[title="Next file"]');
+  await until(() => el('.kr-code .view-line'), 'missing second diff');
+  await click('[title="Expand review"]');
+  await until(
+    () => el('[title="Side by side"][aria-pressed=true]'),
+    'not split',
+  );
+  await click('[title="Unified"]');
+  await click('[title="Restore panel"]');
+  for (const i of [2, 3]) {
+    await click('.kr-modes button:nth-child(' + i + ')');
+    if (i === 3) {
+      await until(() => el('.kr-empty button'), 'GitHub login');
+      await click('.kr-empty button');
+    }
+    await until(() => el('.kr-revisions button'), 'list revisions');
+    await click('.kr-revisions button');
+    await until(() => el('.kr-code .view-line'), 'revision diff');
+    await click('[title="Back to list"]');
+  }
+  await click('[title="Close panel"]');
+  if (!attached.has(viewer) || terminal !== el('.ks-xterm .xterm'))
+    throw Error('review detached terminal');
+  console.log(
+    'PASS resize, expand, viewed, history, GitHub account and PR review, same terminal',
+  );
   const draft = resourceDraft('sandbox', {
     kind: 'Namespace',
     name: 'default',
@@ -490,9 +842,8 @@ async function smoke() {
   el('.ks-tab:last-child button')!.dispatchEvent(
     new MouseEvent('auxclick', { button: 1, bubbles: true }),
   );
-  await until(() => el(confirm), 'middle click did not prompt');
-  if (el(confirm)?.textContent !== 'Close tab') throw Error('wrong prompt');
-  await click(confirm);
+  await until(() => stopped.includes('t2'), 'idle tab did not close');
+  if (el(confirm)) throw Error('idle shell prompted');
   await check('t0');
   checkShells('t1');
   if (el('[aria-label="Close terminal t2"]') || el('.ks-parked'))
@@ -502,7 +853,13 @@ async function smoke() {
   await check('t1');
   checkShells('t1');
   await click('[aria-label="Close terminal t1"]');
-  await click(confirm);
+  if (el(confirm)?.textContent !== 'Close space')
+    throw Error('missing running job warning');
+  await click(cancel);
+  runningJobs.clear();
+  await click('[aria-label="Close terminal t1"]');
+  if (el(confirm)) throw Error('last idle tab prompted');
+  console.log('PASS silent idle tab and last shell close, running job warning');
   await until(
     () => el('.ks-empty h2')?.textContent === 'Start a workspace',
     'space survived',

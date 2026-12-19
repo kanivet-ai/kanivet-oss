@@ -95,6 +95,18 @@ for (const longPath of [false, true]) {
     for (let i = 0; i < 100 && !text.includes('kanivet-verified'); i++)
       await delay(60);
     assert.match(text, /kanivet-verified/);
+    const cwd = dir + '/checkout';
+    fs.mkdirSync(cwd);
+    execFileSync('git', ['init', '-q', cwd]);
+    fs.writeFileSync(cwd + '/review.txt', 'local edit\n');
+    const { files } = await core.request('review', { cwd, view: 'working' });
+    assert.deepEqual(files, [{ file: 'review.txt', group: 'untracked', status: '?' }]);
+    const listing = await core.request('review', { cwd, view: 'files' });
+    assert.deepEqual(listing.files, ['review.txt']);
+    const content = await core.request('review', { cwd, view: 'file', file: 'review.txt' });
+    assert.equal(content.text, 'local edit\n');
+    const preview = await core.request('review', { cwd, view: 'diff', ...files[0] });
+    assert.equal(preview.modified, 'local edit\n');
     core.input('demo', 'detach');
 
     // Two identically named shells in the same space. A second client should
@@ -118,7 +130,23 @@ for (const longPath of [false, true]) {
         /changed/,
       );
       assert.deepEqual(await ids(), [session.id, other.id].sort());
-      await core.request('kill', close);
+      const waitIdle = async () => {
+        for (let i=0;i<60;i++) {
+          if(await core.request('idle', close)) return;
+          await delay(80);
+        }
+        assert.fail('Shell did not return to idle');
+      };
+      await waitIdle();
+      await core.request('attach', {id:'jobs',terminal:other.id,cols:96,rows:30});
+      for (const job of ['sleep 1', 'sleep 1 &']) {
+        core.input('jobs', 'input', job+'\r');
+        await delay(180);
+        assert.equal(await core.request('closeIdle', close), false, job);
+        assert.deepEqual(await ids(), [session.id, other.id].sort());
+        await waitIdle();
+      }
+      assert.equal(await core.request('closeIdle',close),true);
       assert.deepEqual(await ids(), [session.id]);
     } finally {
       observer.close();
