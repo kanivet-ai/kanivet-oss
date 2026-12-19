@@ -76,13 +76,46 @@ test(
       await delay(60);
     assert.match(text, /kanivet-verified/);
     core.input('demo', 'detach');
+
+    // Two identically named shells in the same space. A second client should
+    // see only the confirmed target go away, even across a Core restart.
+    const other = await core.request('run', {
+      space: 'demo', program: 'shell', cwd: dir, machine: '', name: 'Demo',
+    });
+    const close = {
+      terminal: other.id, created: other.created, space: other.space,
+    };
+    const observer = new Core(() => {});
+    const ids = async () =>
+      (await observer.request('list')).terminals.map((t) => t.id).sort();
+    try {
+      await assert.rejects(
+        core.request('kill', { ...close, created: close.created + 1 }),
+        /changed/,
+      );
+      await assert.rejects(
+        core.request('kill', { ...close, space: 'other' }),
+        /changed/,
+      );
+      assert.deepEqual(await ids(), [session.id, other.id].sort());
+      await core.request('kill', close);
+      assert.deepEqual(await ids(), [session.id]);
+    } finally {
+      observer.close();
+    }
+
     core.close();
     command('server', 'restart');
     core = connect();
-    const [restored] = (await core.request('list')).terminals;
+    const live = (await core.request('list')).terminals;
+    assert.equal(live.length, 1);
+    const [restored] = live;
     assert.equal(restored.id, session.id);
     assert.equal(restored.space, 'demo');
     assert.equal(restored.created, session.created);
+    const record = await core.rpc('terminal.get', { terminal: session.id });
+    assert.equal(record.labels['herdr.space'], 'demo');
+    assert.match(record.labels['herdr.tab'], /^tb[0-9a-f]{32}$/);
     text = '';
     await attach();
     for (let i = 0; i < 100 && !text.includes('kanivet-verified'); i++)
