@@ -36,6 +36,8 @@ import {
 import { useStore } from '../../store';
 import {
   core,
+  coreMessage,
+  retryDelay,
   desktop,
   groupSpaces,
   primarySession,
@@ -255,6 +257,7 @@ export default function Spaces({
     if (!core) return;
     let alive = true,
       timer: number;
+    let failures = 0;
     async function poll() {
       try {
         const r = await core!.request<Snapshot>('list');
@@ -264,13 +267,14 @@ export default function Spaces({
             lastSnapshot.current = json;
             setSnapshot(r);
           }
+          failures = 0;
           fail('');
           load(true);
         }
       } catch (e) {
         if (alive) {
-          fail(String(e));
-          timer = window.setTimeout(poll, 10000);
+          fail(coreMessage(e));
+          timer = window.setTimeout(poll, retryDelay(failures++));
         }
         return;
       }
@@ -373,7 +377,7 @@ export default function Spaces({
             key: 'herdr.seen',
             value: String(active.turn),
           })
-          .catch((e) => warn(String(e)));
+          .catch((e) => warn(coreMessage(e)));
       }
     };
     mark();
@@ -491,7 +495,7 @@ export default function Spaces({
       open(null);
       refresh((n) => n + 1);
     } catch (e) {
-      warn(String(e));
+      warn(coreMessage(e));
     } finally {
       wait(false);
     }
@@ -989,7 +993,7 @@ export default function Spaces({
                   refresh((n) => n + 1);
                 }}
               >
-                Refresh
+                {issue ? 'Dismiss' : 'Retry now'}
               </button>
             </div>
           )}
@@ -1000,7 +1004,9 @@ export default function Spaces({
               </div>
             ) : !loaded ? (
               <div className="ks-empty">
-                {error ? 'Herdr Core unavailable' : 'Connecting to sessions…'}
+                {error
+                  ? 'Reconnecting to sessions…'
+                  : 'Connecting to sessions…'}
               </div>
             ) : !space ? (
               <div className="ks-empty">

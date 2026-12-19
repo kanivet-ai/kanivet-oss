@@ -31,6 +31,10 @@ Desktop packages include Herdr Core 0.1.23. Kanivet first looks for an executabl
 
 Kanivet stores Space names, paths, machine and cluster links, selection, tab order and split layout in local browser storage. The renderer detaches when a pane closes. Core owns the terminal history, processes, and recovery state. Kanivet uses `hc connect` with framed JSON-RPC, acknowledges output after xterm renders it, and requests up to 3,000 lines of history on attach.
 
+On macOS and Linux, Kanivet uses Herdr’s configured socket first. If Core rejects the path as too long, Kanivet retries once with a short socket in a private directory under `/tmp`. The path is stable for the same user, state directory and session. Kanivet leaves the Core state and shell configuration in place. To share that session with another client, configure both clients with the same short `HC_SOCKET` before starting Core.
+
+If the connection drops, Spaces retries automatically. Choose **Retry now** to refresh the session list or **Reconnect** to retry a terminal immediately.
+
 Closing Kanivet leaves sessions running. To keep jobs running during a laptop shutdown, choose a remote machine that stays online. On local host restart, recovery can resume supported agents or reopen a shell. It cannot preserve a running local process across power loss. An explicit exit or kill ends a session.
 
 Terminal access grants the privileges of the session user, independently of Kanivet's Kubernetes controls. A linked cluster is a navigation aid. Before pasting, check the program, working directory, host and actual shell context. Agent tools may read additional data under their own permissions.
@@ -49,7 +53,7 @@ npm run build
 node --test public/herdr.integration.test.js
 ```
 
-The optional test creates a private home, socket and Core session. It verifies shell input, output, detachment, a Core restart, and scrollback after reattachment.
+The optional test runs in isolation with both an explicit socket and an oversized runtime path. It verifies shell input, output, detachment, a Core restart, and scrollback after reattachment.
 
 ### Terminal scroll benchmark
 

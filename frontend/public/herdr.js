@@ -1,6 +1,7 @@
 // Herdr Core owns the PTYs. Closing this transport only detaches viewers.
 // Protocol reference: herdrdev/herdr-core, crates/herdr-core/src/{wire,attach}.rs.
 const { spawn } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -30,6 +31,39 @@ function executable(resources = process.resourcesPath, home = os.homedir(), sear
   }
   throw Error('Herdr Core unavailable. Reinstall Kanivet or install hc on PATH.');
 }
+// Let hc resolve config, environment overrides and the platform's holder
+// socket limit. A different socket must never mask a normal connection error.
+function socketTooLong(stderr) {
+  try {
+    const { error } = JSON.parse(stderr);
+    return error?.kind === 'usage' &&
+      /^the socket path for session .* is too long here \(\d+ bytes; this system allows \d+\)$/.test(error.message);
+  } catch {
+    return false;
+  }
+}
+
+function recoverySocket(env = process.env) {
+  const state = env.XDG_STATE_HOME || path.join(env.HOME || os.homedir(), '.local', 'state');
+  const session = env.HC_SESSION?.trim() || 'default';
+  // A stable address lets a new viewer find the same Core after app restart.
+  // Keep the socket and its longer holder names out of the long profile path.
+  const key = createHash('sha256')
+    .update(JSON.stringify([path.resolve(state), session]))
+    .digest('hex').slice(0, 32);
+  const uid = process.getuid();
+  const dir = `/tmp/kanivet-hc-${uid}-${key}`;
+  try {
+    fs.mkdirSync(dir, { mode: 0o700 });
+  } catch (e) {
+    if (e.code !== 'EEXIST') throw e;
+  }
+  const stat = fs.lstatSync(dir);
+  if (!stat.isDirectory() || stat.uid !== uid || (stat.mode & 0o777) !== 0o700)
+    throw Error('Unsafe socket directory');
+  return path.join(dir, 'hc.sock');
+}
+
 function frame(channel, kind, payload) {
   const h = Buffer.alloc(9);
   h.writeUInt32LE(channel);
@@ -89,29 +123,52 @@ class Core {
     this.earlyBytes = 0;
     this.seq = 0;
   }
-  start() {
+  start(socket) {
     if (this.child) return;
     const child = spawn(executable(), ['connect'], {
-      stdio: ['pipe', 'pipe', 'ignore'],
+      stdio: ['pipe', 'pipe', 'pipe'],
+      ...(socket && { env: { ...process.env, HC_SOCKET: socket } }),
       windowsHide: true,
     });
     this.child = child;
     this.buf = Buffer.alloc(0);
     this.partial = null;
     this.ready = false;
-    const fail = (e) => {
-      if (this.child === child)
-        this.close(e?.message || 'Herdr Core disconnected');
+    const fail = () => {
+      if (this.child === child) this.close('Herdr Core disconnected');
     };
+    let diagnostic = '';
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (text) => {
+      if (!this.ready && diagnostic.length < 4096)
+        diagnostic += text.slice(0, 4096 - diagnostic.length);
+    });
     child.on('error', fail);
-    child.stdin.on('error', fail);
-    child.on('close', () => fail());
+    child.stdin.on('error', () => {
+      // An early EPIPE can precede the diagnostic. Wait for stdio to drain.
+      if (this.ready) fail();
+    });
+    child.on('close', () => {
+      if (this.child !== child) return;
+      // Only hello has been sent. Keep the original queue and deadlines.
+      // Once framed, a request may already have run and cannot be replayed.
+      if (!this.ready && !socket && process.platform !== 'win32' && socketTooLong(diagnostic)) {
+        this.child = null;
+        try {
+          this.start(recoverySocket());
+        } catch {
+          this.close('Spaces could not create a private socket. Check temporary folder permissions.');
+        }
+        return;
+      }
+      fail();
+    });
     child.stdout.on('data', (data) => {
       if (this.child !== child) return;
       try {
         this.receive(data);
       } catch (e) {
-        fail(e);
+        this.close(e.message);
       }
     });
     child.stdin.write(
@@ -578,4 +635,4 @@ function registerHerdr(ipcMain, getWindow, url) {
     if (allowed(e) && owner === e.sender) core?.input(...args);
   });
 }
-module.exports = { executable, Core, frame, summary, registerHerdr };
+module.exports = { executable, Core, frame, summary, registerHerdr, recoverySocket, socketTooLong };

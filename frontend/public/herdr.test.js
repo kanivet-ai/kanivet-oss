@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { Core, summary, frame, registerHerdr } = require('./herdr');
+const { Core, summary, frame, registerHerdr, recoverySocket, socketTooLong } = require('./herdr');
 
 test('desktop agents use the core identity, space and shared labels, not the foreground binary name', () => {
   const t = summary({
@@ -220,5 +220,50 @@ test('temporary screenshots are privately staged with a generated name', async (
   } finally {
     await fs.unlink(saved);
     await fs.rmdir(path.dirname(saved));
+  }
+});
+
+test('only the Core socket-length diagnostic qualifies for recovery', () => {
+  const message = 'the socket path for session "default" is too long here (124 bytes; this system allows 103)';
+  const diagnostic = (kind, message) => JSON.stringify({ error: { kind, message } });
+  assert.equal(socketTooLong(diagnostic('usage', message) + '\n'), true);
+  assert.equal(socketTooLong(diagnostic('unavailable', message)), false);
+  assert.equal(socketTooLong(diagnostic('usage', 'unknown config key')), false);
+  assert.equal(socketTooLong(message), false);
+  assert.equal(socketTooLong(''), false);
+});
+
+test('recovery sockets are private, stable and scoped to Core state and session', {
+  skip: process.platform === 'win32',
+}, (t) => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = fs.mkdtempSync('/tmp/kv-test-');
+  const dirs = new Set([root]);
+  t.after(() => {
+    for (const dir of dirs) fs.rmdirSync(dir);
+  });
+  const locate = (state, session) => {
+    const socket = recoverySocket({ XDG_STATE_HOME: state, HC_SESSION: session });
+    dirs.add(path.dirname(socket));
+    return socket;
+  };
+  const state = root + '/長'.repeat(80);
+  const socket = locate(state);
+  const dir = path.dirname(socket);
+  assert.equal(socket, locate(state, ' default '));
+  assert.notEqual(socket, locate(state, 'work'));
+  assert.notEqual(socket, locate(root));
+  assert.ok(Buffer.byteLength(socket.replace(/\.sock$/, '.holder.12345678.sock')) <= 103);
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  fs.chmodSync(dir, 0o755);
+  assert.throws(() => locate(state), /Unsafe/);
+  fs.rmdirSync(dir);
+  dirs.delete(dir);
+  fs.symlinkSync(root, dir);
+  try {
+    assert.throws(() => locate(state), /Unsafe/);
+  } finally {
+    fs.unlinkSync(dir);
   }
 });
