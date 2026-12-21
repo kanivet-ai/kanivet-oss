@@ -50,6 +50,9 @@ for compact,size in [(False,'1440x900'),(True,'900x560')]:
         items={e['key']:e for e in json.loads(tree.read_text())['elements'] if e.get('key')}
         if name=='topology':
             assert {k for k in items if k.startswith('node-')}=={'node-0','node-1','node-2'}, key
+        if name=='add-sso':
+            url, region, login = [items[item]['rect'] for item in ('portal-url','portal-region','login-portal')]
+            assert url[1] < region[1] < login[1] and url[2]==region[2]==login[2], (key,url,region,login)
         if name=='aws-folded':
             assert 'source-aws-demo-east' not in items
         elif required.startswith('source-'):

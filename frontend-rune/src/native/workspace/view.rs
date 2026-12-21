@@ -827,6 +827,35 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
                 );
                 return true;
             }
+            if s.picker_page == 2 && s.manager.add_sso && s.manager.provider == 0 {
+                if let Some(idx) = s.manager.region_choice {
+                    let last = manager::REGIONS.len() - 1;
+                    let next = match e.key {
+                        Key::Up => idx.saturating_sub(1),
+                        Key::Down => (idx + 1).min(last),
+                        Key::Home => 0,
+                        Key::End => last,
+                        Key::Enter => {
+                            s.choose_region(idx);
+                            tx.focus("portal-region", false);
+                            return true;
+                        }
+                        Key::Escape => {
+                            s.manager.region_choice = None;
+                            tx.focus("portal-region", false);
+                            return true;
+                        }
+                        _ => return false,
+                    };
+                    s.manager.region_choice = Some(next);
+                    tx.scroll_into_view(format!("region-{}", manager::REGIONS[next].1));
+                    return true;
+                }
+                if tx.focused() == Some("portal-url") && e.key == Key::Enter {
+                    s.login_new_portal();
+                    return true;
+                }
+            }
             if s.picker_page == 1 && e.key == Key::Escape {
                 return s.cancel_group_edit();
             }
@@ -1036,31 +1065,36 @@ fn controls(s: &Workspace, p: P, w: f32, n: usize, id: Id) -> El {
         .gap(10.)
         .clip_rounded(0.)
         .child(
-            text("Namespaces:")
-                .font(TextStyle::new(12., 400.).lh(18.))
-                .color(p.sub)
-                .w(74.46875),
-        )
-        .child(
-            area(key_in(id, "namespace"), "Namespaces", p)
-                .h(28.)
-                .w(ns_width)
-                .pl(11.)
-                .pr(5.)
-                .fill(p.card)
-                .border(1., p.line)
-                .child(label(name, 12.5, 500., p.fg).grow(1.))
+            row()
+                .center_y()
+                .gap(8.)
                 .child(
-                    el().size(18., 18.)
-                        .center()
-                        .radius(5.)
-                        .fill(p.blue)
-                        .child(pic(&i::DOWN, 12., WHITE)),
+                    text("Namespaces:")
+                        .font(TextStyle::new(12., 400.).lh(18.))
+                        .color(p.sub)
+                        .w(76.46875),
                 )
-                .on_press(move |s: &mut Workspace| {
-                    s.grid.focus_list(id);
-                    s.pick(Picker::Namespace)
-                }),
+                .child(
+                    area(key_in(id, "namespace"), "Namespaces", p)
+                        .h(28.)
+                        .w(ns_width)
+                        .pl(11.)
+                        .pr(5.)
+                        .fill(p.card)
+                        .border(1., p.line)
+                        .child(label(name, 12.5, 500., p.fg).grow(1.))
+                        .child(
+                            el().size(18., 18.)
+                                .center()
+                                .radius(5.)
+                                .fill(p.blue)
+                                .child(pic(&i::DOWN, 12., WHITE)),
+                        )
+                        .on_press(move |s: &mut Workspace| {
+                            s.grid.focus_list(id);
+                            s.pick(Picker::Namespace)
+                        }),
+                ),
         )
         .child(if squeeze > 0. {
             col()

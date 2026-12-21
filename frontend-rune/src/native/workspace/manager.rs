@@ -63,6 +63,7 @@ pub struct Manager {
     pub portal_label: TextEdit,
     pub portal_confirm: Option<bool>,
     pub region: TextEdit,
+    pub region_choice: Option<usize>,
     pub job: Option<(bool, Value)>,
     pub results: Vec<Value>,
     pub discovered_at: Option<u64>,
@@ -76,6 +77,43 @@ pub struct Manager {
     running: BTreeMap<u64, Value>,
     queue: VecDeque<Value>,
 }
+// Keep order and optgroup names in sync with CloudDiscovery's AWSRegionSelect.
+pub const REGIONS: &[(&str, &str, &str)] = &[
+    ("US", "us-east-1", "N. Virginia"),
+    ("US", "us-east-2", "Ohio"),
+    ("US", "us-west-1", "N. California"),
+    ("US", "us-west-2", "Oregon"),
+    ("Canada", "ca-central-1", "Central"),
+    ("Canada", "ca-west-1", "Calgary"),
+    ("South America", "sa-east-1", "São Paulo"),
+    ("Europe", "eu-west-1", "Ireland"),
+    ("Europe", "eu-west-2", "London"),
+    ("Europe", "eu-west-3", "Paris"),
+    ("Europe", "eu-central-1", "Frankfurt"),
+    ("Europe", "eu-central-2", "Zurich"),
+    ("Europe", "eu-north-1", "Stockholm"),
+    ("Europe", "eu-south-1", "Milan"),
+    ("Europe", "eu-south-2", "Spain"),
+    ("Asia Pacific", "ap-northeast-1", "Tokyo"),
+    ("Asia Pacific", "ap-northeast-2", "Seoul"),
+    ("Asia Pacific", "ap-northeast-3", "Osaka"),
+    ("Asia Pacific", "ap-southeast-1", "Singapore"),
+    ("Asia Pacific", "ap-southeast-2", "Sydney"),
+    ("Asia Pacific", "ap-southeast-3", "Jakarta"),
+    ("Asia Pacific", "ap-southeast-4", "Melbourne"),
+    ("Asia Pacific", "ap-southeast-5", "Malaysia"),
+    ("Asia Pacific", "ap-southeast-6", "New Zealand"),
+    ("Asia Pacific", "ap-southeast-7", "Thailand"),
+    ("Asia Pacific", "ap-south-1", "Mumbai"),
+    ("Asia Pacific", "ap-south-2", "Hyderabad"),
+    ("Asia Pacific", "ap-east-1", "Hong Kong"),
+    ("Asia Pacific", "ap-east-2", "Taipei"),
+    ("Middle East", "me-south-1", "Bahrain"),
+    ("Middle East", "me-central-1", "UAE"),
+    ("Africa", "af-south-1", "Cape Town"),
+    ("Israel", "il-central-1", "Tel Aviv"),
+    ("Mexico", "mx-central-1", "Central"),
+];
 pub const PROVIDERS: [&str; 3] = ["aws", "gcp", "azure"];
 
 #[derive(Debug, PartialEq)]
@@ -429,6 +467,7 @@ impl Workspace {
             || self.manager.remove.take().is_some()
     }
     pub fn close_picker(&mut self) {
+        self.manager.region_choice = None;
         self.stop_discovery();
         self.desk.picker = None;
         self.picker_page = 0;
@@ -437,6 +476,7 @@ impl Workspace {
         self.manager.portal_menu = None;
     }
     pub fn picker_tab(&mut self, page: usize) {
+        self.manager.region_choice = None;
         if self.picker_page != page {
             self.stop_discovery();
         }
@@ -588,6 +628,7 @@ impl Workspace {
         self.read_picker(Imported, "cloud/imported");
     }
     pub fn provider(&mut self, i: usize) {
+        self.manager.region_choice = None;
         if self.manager.provider != i {
             self.stop_discovery();
             self.manager.importing = None;
@@ -619,7 +660,31 @@ impl Workspace {
             json!({"profile":profile.unwrap_or_default()}),
         )
     }
+    pub fn choose_region(&mut self, idx: usize) {
+        self.manager.region = TextEdit::new(REGIONS[idx].1);
+        self.manager.region_choice = None;
+    }
+    pub fn login_new_portal(&mut self) {
+        if !self.manager.add_sso
+            || self.manager.provider != 0
+            || self.manager.portal.text.trim().is_empty()
+        {
+            return;
+        }
+        let (url, region) = (
+            self.manager.portal.text.clone(),
+            self.manager.region.text.clone(),
+        );
+        self.manager.region_choice = None;
+        self.sso(&url, &region);
+    }
     pub fn sso(&mut self, url: &str, region: &str) {
+        let url = url
+            .trim()
+            .split('#')
+            .next()
+            .unwrap_or("")
+            .trim_end_matches('/');
         if self.manager.busy() {
             return;
         }
@@ -883,6 +948,7 @@ impl Workspace {
                     self.grid.sidebar.refresh();
                     if sso && m.add_sso {
                         m.add_sso = false;
+                        m.portal = TextEdit::default();
                         self.manage(
                             SavePortal,
                             Method::Post,
@@ -1080,6 +1146,27 @@ mod quick_tests {
     use crate::tests::{click, input, settle};
     use rune::{Env, KeyEvent, Runtime};
 
+    #[test]
+    fn choose_sso_region_and_cancel_with_keyboard() {
+        let mut rt = crate::tests::setup("picker");
+        click(&mut rt, "picker-tab-2");
+        click(&mut rt, "add-portal");
+        click(&mut rt, "login-portal");
+        assert!(rt.state.manager.error.is_empty() && rt.state.manager.job.is_none());
+        click(&mut rt, "portal-region");
+        rt.key(KeyEvent::from(Key::Down));
+        rt.key(KeyEvent::from(Key::Enter));
+        settle(&mut rt);
+        assert_eq!(rt.state.manager.region.text, "us-east-2");
+        click(&mut rt, "portal-region");
+        rt.key(KeyEvent::from(Key::Escape));
+        settle(&mut rt);
+        assert!(rt.state.manager.region_choice.is_none());
+        assert_eq!(rt.state.picker_page, 2);
+        click(&mut rt, "portal-region");
+        click(&mut rt, "region-us-west-1");
+        assert_eq!(rt.state.manager.region.text, "us-west-1");
+    }
     #[test]
     fn short_names_aliases_and_groups_keep_exact_context_identity() {
         let mut s = Workspace::default();

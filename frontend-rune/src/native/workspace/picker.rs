@@ -840,51 +840,156 @@ fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
     if active == 0 {
         left = left.child(
             title("IAM Identity Center", &i::CLOUD_LOCK, p)
+                .h(26.)
                 .child(space())
                 .child(
-                    glyph("add-portal", "Add an AWS access portal", &i::PLUS, p).on_press(
-                        |s: &mut Workspace| {
+                    glyph("add-portal", "Add an AWS access portal", &i::PLUS, p)
+                        .size(26., 26.)
+                        .on_press(|s: &mut Workspace| {
                             s.manager.add_sso = !s.manager.add_sso;
-                            s.manager.region = TextEdit::new("us-east-1")
-                        },
-                    ),
+                            s.manager.region_choice = None;
+                            if s.manager.region.text.is_empty() {
+                                s.choose_region(0)
+                            }
+                        }),
                 ),
         );
         if m.add_sso {
-            left = left.child(
-                row()
-                    .h(40.)
-                    .center_y()
-                    .w_full()
-                    .gap(5.)
-                    .child(
-                        field(
-                            &m.portal,
-                            "portal-url",
-                            "https://my-org.awsapps.com/start",
-                            p,
-                            28.,
+            let code = &m.region.text;
+            let index = manager::REGIONS
+                .iter()
+                .position(|v| v.1 == code)
+                .unwrap_or_default();
+            let caption = format!("{} ({})", code, manager::REGIONS[index].2);
+            let mut form = col()
+                .key("add-sso-form")
+                .w_full()
+                .radius(10.)
+                .fill(p.card)
+                .padding(10.)
+                .gap(8.)
+                .child(
+                    row()
+                        .w_full()
+                        .h(28.)
+                        .radius(6.)
+                        .fill(p.ctrl)
+                        .center_y()
+                        .child(
+                            field(
+                                &m.portal,
+                                "portal-url",
+                                "https://my-org.awsapps.com/start",
+                                p,
+                                28.,
+                            )
+                            .px(10.)
+                            .on_edit(|s: &mut Workspace| {
+                                s.manager.region_choice = None;
+                                &mut s.manager.portal
+                            }),
+                        ),
+                )
+                .child(
+                    area("portal-region", "Identity Center region", p)
+                        .w_full()
+                        .h(28.)
+                        .pl(11.)
+                        .pr(5.)
+                        .border(1., p.line)
+                        .child(label(caption, 12.5, 500., p.fg).grow(1.))
+                        .child(
+                            el().size(18., 18.)
+                                .radius(5.)
+                                .fill(p.blue)
+                                .center()
+                                .child(pic(&i::DOWN, 12., WHITE)),
                         )
-                        .grow(1.)
-                        .on_edit(|s: &mut Workspace| &mut s.manager.portal),
-                    )
-                    .child(
-                        field(&m.region, "portal-region", "Region", p, 28.)
-                            .w(90.)
-                            .on_edit(|s: &mut Workspace| &mut s.manager.region),
-                    )
-                    .child(
-                        btn("login-portal", "Sign in", p).on_press(|s: &mut Workspace| {
-                            let (url, region) =
-                                (s.manager.portal.text.clone(), s.manager.region.text.clone());
-                            s.sso(&url, &region)
+                        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                            if s.manager.region_choice.take().is_none() {
+                                s.manager.region_choice = Some(index);
+                                tx.scroll_into_view(format!("region-{}", manager::REGIONS[index].1))
+                            }
                         }),
-                    ),
-            )
+                );
+            if let Some(highlight) = m.region_choice {
+                let mut options = col().w_full().padding(4.);
+                let mut group = "";
+                for (idx, &(section, id, name)) in manager::REGIONS.iter().enumerate() {
+                    if section != group {
+                        group = section;
+                        options = options.child(
+                            row()
+                                .h(22.)
+                                .center_y()
+                                .px(7.)
+                                .child(label(group, 11.5, 600., p.sub)),
+                        );
+                    }
+                    options = options.child(
+                        area(format!("region-{id}"), name, p)
+                            .w_full()
+                            .h(24.)
+                            .gap(6.)
+                            .px(8.)
+                            .fill(if idx == highlight { p.blue } else { CLEAR })
+                            .child(
+                                label(
+                                    if idx == index { "✓" } else { "" },
+                                    12.,
+                                    500.,
+                                    if idx == highlight { WHITE } else { p.blue },
+                                )
+                                .w(14.),
+                            )
+                            .child(label(
+                                format!("{id} ({name})"),
+                                12.5,
+                                400.,
+                                if idx == highlight { WHITE } else { p.fg },
+                            ))
+                            .on_press(move |s: &mut Workspace| s.choose_region(idx)),
+                    );
+                }
+                form = form.child(
+                    col()
+                        .w_full()
+                        .h(165.)
+                        .radius(7.)
+                        .fill(p.win)
+                        .key("portal-regions")
+                        .scroll(ScrollSpec {
+                            stick_bottom: false,
+                        })
+                        .child(options),
+                )
+            }
+            let waiting = m.job.is_some();
+            let enabled = !m.busy() && !m.portal.text.trim().is_empty();
+            let login = area("login-portal", "Sign in", p)
+                .w_full()
+                .h(24.)
+                .center()
+                .fill(p.blue)
+                .child(label(
+                    if waiting {
+                        "Waiting for approval…"
+                    } else {
+                        "Sign in"
+                    },
+                    11.5,
+                    500.,
+                    WHITE,
+                ));
+            left = left.child(el().h(8.)).child(form.child(if enabled {
+                login.on_press(Workspace::login_new_portal)
+            } else {
+                login.opacity(0.5).focusable(false)
+            }))
         }
         let sessions = list(&m.auth["aws"], "sessions");
-        if sessions.is_empty() && !m.add_sso {
-            left=left.child(el().h(10.)).child(text("No AWS access portals yet. Add one with +, or run aws configure sso in a terminal. Portals in ~/.aws/config appear here automatically.").wrap().font(TextStyle::new(12.5,400.).lh(18.75)).color(p.dim).w_full().h(66.).px(38.).py(14.))
+        if sessions.is_empty() {
+            left=left.child(el().h(if m.add_sso {10.}else{8.})).child(text("No AWS access portals yet. Add one with +, or run aws configure sso in a terminal. Portals in ~/.aws/config appear here automatically.").wrap().font(TextStyle::new(12.5,400.).lh(18.75)).color(p.dim).w_full().h(66.).px(8.).py(14.))
         }
         for (index, session) in sessions.iter().enumerate() {
             let url = val(session, "startUrl").to_owned();

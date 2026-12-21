@@ -1087,7 +1087,12 @@ fn providers() {
     done(&mut rt);
     click(&mut rt, "aws");
     click(&mut rt, "add-portal");
-    input(&mut rt, "portal-url", "https://example.invalid/start");
+    click(&mut rt, "portal-region");
+    click(&mut rt, "region-us-east-2");
+    assert_eq!(rt.state.manager.region.text, "us-east-2");
+    click(&mut rt, "portal-region");
+    click(&mut rt, "region-us-east-1");
+    input(&mut rt, "portal-url", "  example.invalid/start/#fragment  ");
     click(&mut rt, "login-portal");
     done(&mut rt);
     assert!(rt.find("open-login").is_some());
