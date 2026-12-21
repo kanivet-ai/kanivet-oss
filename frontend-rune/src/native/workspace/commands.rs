@@ -6,12 +6,14 @@ pub(crate) enum Command {
     Kind(Kind),
     Resource(Id, String, String),
     Switch,
+    Compare,
     Cluster(String),
 }
 impl Command {
     pub(crate) fn run(&self, s: &mut Workspace) {
         s.commands = None;
         match self {
+            Self::Compare => s.compare_empty(),
             Self::Switch => s.pick(Picker::Cluster),
             Self::Cluster(name) => {
                 s.pick(Picker::Cluster);
@@ -55,17 +57,23 @@ pub(crate) fn commands(s: &Workspace) -> Vec<Command> {
                 .map(Command::Cluster)
                 .collect();
         }
-        return if "switch cluster".contains(term) {
-            vec![Command::Switch]
-        } else {
-            vec![]
-        };
+        let mut result = Vec::new();
+        if "switch cluster".contains(term) {
+            result.push(Command::Switch);
+        }
+        if "compare resources".contains(term) {
+            result.push(Command::Compare);
+        }
+        return result;
     }
     let mut results: Vec<_> = KINDS
         .into_iter()
         .filter(|k| k.1.contains(&q))
         .map(Command::Kind)
         .collect();
+    if "compare resources".starts_with(&q) {
+        results.push(Command::Compare);
+    }
     let mut lists = std::collections::BTreeSet::new();
     let mut seen = std::collections::BTreeSet::new();
     for id in s
@@ -162,6 +170,10 @@ pub(super) fn modal(s: &Workspace, p: P, w: f32, h: f32) -> El {
             for (ix, action) in commands.into_iter().enumerate() {
                 let (title, context) = match &action {
                     Command::Kind(k) => (k.0.into(), "Resources".to_string()),
+                    Command::Compare => (
+                        "Compare resources".into(),
+                        "Compare two resources or check for drift".into(),
+                    ),
                     Command::Switch => (
                         "switch cluster".into(),
                         "Quickly change the active cluster".into(),

@@ -32,7 +32,8 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
     let mut strip = row().h(35.).center_y().gap(4.);
     for &id in &leaf.tabs {
         let k = s.list(id).current().kind;
-        let selected = leaf.active == Some(id) && !log_front;
+        let selected =
+            leaf.active == Some(id) && !log_front && !s.topology_on(pane) && !s.comparison_on(pane);
         let pinned = s.grid.pinned.contains(&id);
         let font = TextStyle::new(11.5, 400.);
         let mut b = area(key_in(id, "active-list"), k.0, p)
@@ -42,13 +43,25 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
             .gap(6.)
             .fill(if selected { p.card } else { CLEAR })
             .box_shadow(tab_shadow(selected, p))
-            .child(pic(kind_icon(k), 15., p.blue))
+            .child(pic(
+                kind_icon(k),
+                15.,
+                if s.topology_on(pane) || s.comparison_on(pane) {
+                    p.dim
+                } else {
+                    p.blue
+                },
+            ))
             .child(
                 text(k.0)
                     .font(if pinned { font } else { font.italic() })
                     .color(if selected { p.fg } else { p.sub }),
             )
-            .on_press(move |s: &mut Workspace| s.grid.focus_list(id))
+            .on_press(move |s: &mut Workspace| {
+                s.park_comparison();
+                s.park_topology();
+                s.grid.focus_list(id)
+            })
             .on_double_press(move |s: &mut Workspace| {
                 s.grid.pinned.insert(id);
             })
@@ -70,6 +83,8 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
                     return;
                 }
                 if !moved {
+                    s.park_comparison();
+                    s.park_topology();
                     s.grid.focus_list(id);
                     if g.clicks > 1 {
                         s.grid.pinned.insert(id);
@@ -111,6 +126,22 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
                     .on_press(move |s: &mut Workspace| s.close_list(id)),
             ),
         );
+    }
+    if s.topology_on(pane)
+        || s.grid
+            .topology
+            .as_ref()
+            .is_some_and(|t| t.graph.pane == pane)
+    {
+        strip = strip.child(panels::graph::tab(s, p, pane));
+    }
+    if s.comparison_on(pane)
+        || s.grid
+            .comparison
+            .as_ref()
+            .is_some_and(|f| f.comparison.pane == pane)
+    {
+        strip = strip.child(panels::selection_view::tab(s, p, pane));
     }
     if has_log {
         let item = s.log_desk().item().unwrap();
@@ -214,6 +245,26 @@ pub(super) fn group(s: &Workspace, p: P, node: &Node, b: Bounds, center: Bounds)
             let pane = *pane;
             let leaf = &s.grid.leaves[&pane];
             let head = tabs(s, p, pane, b.w, center);
+            if s.comparison_on(pane) {
+                return col()
+                    .key("workspace-panel")
+                    .size(b.w, b.h)
+                    .clip_rounded(0.)
+                    .fill(p.bg)
+                    .child(head)
+                    .child(hline(p))
+                    .child(panels::selection_view::compare(s, p, b.w));
+            }
+            if s.topology_on(pane) {
+                return col()
+                    .key("workspace-panel")
+                    .size(b.w, b.h)
+                    .clip_rounded(0.)
+                    .fill(p.bg)
+                    .child(head)
+                    .child(hline(p))
+                    .child(panels::graph::graph(&s.panel, p, b.w, (b.h - 36.).max(0.)));
+            }
             if s.grid.centered == Some(pane) && s.grid.log_front && s.logging() {
                 return col()
                     .size(b.w, b.h)
@@ -388,6 +439,13 @@ pub(super) fn limit(n: usize) -> String {
 pub(super) fn menu(s: &Workspace, p: P, kind: Menu, x: f32, y: f32, w: f32, h: f32) -> El {
     let mut entries: Vec<(String, bool)> = vec![];
     match kind {
+        Menu::Bulk(id) => {
+            entries = s
+                .bulk_menu(id)
+                .into_iter()
+                .map(|name| (name.into(), false))
+                .collect()
+        }
         Menu::Cluster(idx) => {
             let current = s
                 .desk
@@ -453,116 +511,161 @@ pub(super) fn menu(s: &Workspace, p: P, kind: Menu, x: f32, y: f32, w: f32, h: f
             ]
         }
     }
-    let mw = if matches!(kind, Menu::Container | Menu::Cluster(_)) {
-        225.
-    } else {
-        176.
+    let bulk = matches!(kind, Menu::Bulk(_));
+    let mw = match kind {
+        Menu::Bulk(_) => 170.,
+        Menu::Container | Menu::Cluster(_) => 225.,
+        _ => 176.,
     };
-    let mh = (entries.len() as f32 * 28. + 10.).min(h * 0.7);
+    let x = if bulk { x - mw } else { x };
+    let item_height = if bulk { 29.5 } else { 28. };
+    let mh = (entries.len() as f32 * item_height + 10.).min(h * 0.7);
     let mut rows = col().w_full();
     for (n, (name, selected)) in entries.into_iter().enumerate() {
-        rows = rows.child(
-            area(format!("option-{n}"), &name, p)
-                .w_full()
-                .h(28.)
-                .px(9.)
+        let item = area(format!("option-{n}"), &name, p)
+            .w_full()
+            .h(item_height);
+        let item = if bulk {
+            let svg = match name.as_str() {
+                "Delete" => &i::BULK_DELETE,
+                "Remove Finalizers" => &i::BULK_FINALIZERS,
+                "Force Refresh" => &i::BULK_REFRESH,
+                "Compare" => &i::BULK_COMPARE,
+                _ => &i::RELOAD,
+            };
+            item.px(10.)
+                .gap(8.)
+                .hover(p.blue)
+                .hover_group()
+                .child(
+                    el().size(16., 14.)
+                        .center()
+                        .child(pic(svg, 14., p.sub.alpha(0.8)).group_color(WHITE)),
+                )
+                .child(label(&name, 13., 400., p.fg).group_color(WHITE))
+        } else {
+            item.px(9.)
                 .gap(7.)
                 .child(label(if selected { "✓" } else { "" }, 12., 500., p.blue).w(12.))
                 .child(label(&name, 12.5, 400., p.fg))
-                .on_press(move |s: &mut Workspace| {
-                    s.menu = None;
-                    match kind {
-                        Menu::Cluster(idx) => {
-                            if idx >= s.desk.tabs.len() {
-                                return;
-                            }
-                            match n {
-                                0 => s.menu = Some((Menu::Environment(idx), x, y)),
-                                1 => s.close(idx),
-                                2 => s.close_others(idx),
-                                3 if idx + 1 < s.desk.tabs.len() => s.close_right(idx),
-                                _ => s.close_all(),
-                            }
-                        }
-                        Menu::Environment(idx) => {
-                            if let Some(t) = s.desk.tabs.get(idx) {
-                                if n == 0 {
-                                    s.labels.remove(&t.cluster);
-                                } else {
-                                    s.labels.insert(t.cluster.clone(), name.clone());
-                                }
-                            }
-                        }
-                        Menu::Container => {
-                            if !selected {
-                                s.log_mut().tail.container = name.clone();
-                                s.restart_logs()
-                            }
-                        }
-                        Menu::Limit => {
-                            if !selected {
-                                s.log_mut().tail_lines = TAIL[n];
-                                s.restart_logs()
-                            }
-                        }
-                        Menu::LogTab => {
-                            if n == 0 {
-                                s.grid.move_logs(if s.grid.centered.is_some() {
-                                    None
-                                } else {
-                                    Some(s.grid.focus)
-                                })
-                            } else {
-                                s.close_logs()
-                            }
-                        }
-                        Menu::List(id) => {
-                            if let Some(pane) = s.grid.pane_of(id) {
-                                match n {
-                                    0 => {
-                                        if !s.grid.pinned.remove(&id) {
-                                            s.grid.pinned.insert(id);
-                                        }
-                                    }
-                                    1 => s.close_list(id),
-                                    2 => {
-                                        for other in s.grid.leaves[&pane].tabs.clone() {
-                                            if other != id {
-                                                s.close_list(other)
-                                            }
-                                        }
-                                    }
-                                    3 | 4 => s.split(pane, n == 4),
-                                    _ => {}
-                                }
-                            }
+        };
+        rows = rows.child(item.on_press(move |s: &mut Workspace| {
+            s.menu = None;
+            match kind {
+                Menu::Bulk(id) => s.open_selection(id, &name),
+                Menu::Cluster(idx) => {
+                    if idx >= s.desk.tabs.len() {
+                        return;
+                    }
+                    match n {
+                        0 => s.menu = Some((Menu::Environment(idx), x, y)),
+                        1 => s.close(idx),
+                        2 => s.close_others(idx),
+                        3 if idx + 1 < s.desk.tabs.len() => s.close_right(idx),
+                        _ => s.close_all(),
+                    }
+                }
+                Menu::Environment(idx) => {
+                    if let Some(t) = s.desk.tabs.get(idx) {
+                        if n == 0 {
+                            s.labels.remove(&t.cluster);
+                        } else {
+                            s.labels.insert(t.cluster.clone(), name.clone());
                         }
                     }
-                }),
-        )
+                }
+                Menu::Container => {
+                    if !selected {
+                        s.log_mut().tail.container = name.clone();
+                        s.restart_logs()
+                    }
+                }
+                Menu::Limit => {
+                    if !selected {
+                        s.log_mut().tail_lines = TAIL[n];
+                        s.restart_logs()
+                    }
+                }
+                Menu::LogTab => {
+                    if n == 0 {
+                        s.grid.move_logs(if s.grid.centered.is_some() {
+                            None
+                        } else {
+                            Some(s.grid.focus)
+                        })
+                    } else {
+                        s.close_logs()
+                    }
+                }
+                Menu::List(id) => {
+                    if let Some(pane) = s.grid.pane_of(id) {
+                        match n {
+                            0 => {
+                                if !s.grid.pinned.remove(&id) {
+                                    s.grid.pinned.insert(id);
+                                }
+                            }
+                            1 => s.close_list(id),
+                            2 => {
+                                for other in s.grid.leaves[&pane].tabs.clone() {
+                                    if other != id {
+                                        s.close_list(other)
+                                    }
+                                }
+                            }
+                            3 | 4 => s.split(pane, n == 4),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }))
     }
+    let popup = col()
+        .key("popup")
+        .role("menu")
+        .absolute(x.clamp(5., w - mw - 5.), y.clamp(5., h - mh - 5.))
+        .modal(true, |s: &mut Workspace| s.menu = None)
+        .size(mw, mh);
+    let popup = if bulk {
+        popup
+            .radius(10.)
+            .backdrop_blur(30.)
+            .fill(rgb(if p.dark { 0x323235 } else { 0xf6f6f7 }).alpha(0.92))
+            .box_shadow(rune::Shadow {
+                y: 24.,
+                blur: 60.,
+                spread: -10.,
+                color: Color::BLACK.alpha(if p.dark { 0.7 } else { 0.35 }),
+                ..Default::default()
+            })
+            .box_shadow(rune::Shadow {
+                spread: 0.5,
+                color: if p.dark {
+                    WHITE.alpha(0.12)
+                } else {
+                    Color::BLACK.alpha(0.15)
+                },
+                ..Default::default()
+            })
+    } else {
+        popup
+            .fill(p.win)
+            .border(1., p.line)
+            .radius(9.)
+            .shadow(6., 22., Color::BLACK.alpha(0.35))
+    };
     el().absolute(0., 0.)
         .size(w, h)
         .on_background_press(|s: &mut Workspace| s.menu = None)
         .child(
-            col()
-                .key("popup")
-                .role("menu")
-                .absolute(x.clamp(5., w - mw - 5.), y.clamp(5., h - mh - 5.))
-                .modal(true, |s: &mut Workspace| s.menu = None)
-                .size(mw, mh)
-                .fill(p.win)
-                .border(1., p.line)
-                .radius(9.)
-                .shadow(6., 22., Color::BLACK.alpha(0.35))
-                .padding(5.)
-                .child(
-                    fill()
-                        .scroll(ScrollSpec {
-                            stick_bottom: false,
-                        })
-                        .child(rows),
-                ),
+            popup.padding(5.).child(
+                fill()
+                    .scroll(ScrollSpec {
+                        stick_bottom: false,
+                    })
+                    .child(rows),
+            ),
         )
 }
 

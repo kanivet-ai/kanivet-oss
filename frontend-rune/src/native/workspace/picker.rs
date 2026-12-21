@@ -86,9 +86,217 @@ pub(super) fn body(s: &Workspace, p: P, w: f32, h: f32, compact: bool) -> El {
     })
 }
 
+pub(super) fn search_header(input: El, p: P, width: f32) -> El {
+    let mut bar = row().w_full().h(56.).center_y().px(18.).gap(12.).child(
+        row()
+            .h(32.)
+            .grow(1.)
+            .min_w(0.)
+            .pl(11.)
+            .pr(10.)
+            .gap(8.)
+            .center_y()
+            .fill(p.ctrl)
+            .radius(8.)
+            .focus_ring_for("picker-search", 3., 0., p.blue.alpha(0.35))
+            .focus_ring_always()
+            .child(pic(&i::SEARCH, 15., p.dim))
+            .child(input.no_focus_ring()),
+    );
+    if width > 600. {
+        let mut hints = row().w(208.75).h(16.5).gap(6.).center_y();
+        for (key, w, hint) in [
+            ("↑↓", 26.59375, "navigate"),
+            ("↵", 20.5, "select"),
+            ("esc", 27.6484375, "close"),
+        ] {
+            hints = hints
+                .child(
+                    el().size(w, 16.)
+                        .center()
+                        .radius(4.)
+                        .fill(p.ctrl)
+                        .child(label(key, 10.5, 400., p.sub)),
+                )
+                .child(label(hint, 11., 400., p.dim));
+        }
+        bar = bar.child(hints);
+    }
+    bar
+}
+
+pub(super) fn empty(d: &Desk, p: P) -> El {
+    let message = if !d.ready {
+        if d.backend.is_empty() || d.backend.contains("Starting") {
+            "Loading clusters..."
+        } else {
+            &d.backend
+        }
+    } else if d.filter.text.is_empty() {
+        "No clusters available"
+    } else {
+        "No matching clusters"
+    };
+    let mut body = fill().pt(56.).child(
+        row()
+            .w_full()
+            .center()
+            .child(label(message, 13., 400., p.sub)),
+    );
+    if (!d.ready || d.clusters.is_empty()) && message != "Loading clusters..." {
+        body = body.child(
+            row().w_full().center().child(
+                area("reload", "Reload contexts", p)
+                    .padding(10.)
+                    .child(label("Reload contexts", 13., 500., p.blue))
+                    .on_press(|s: &mut Workspace| {
+                        if s.desk.ready {
+                            s.manage(Task::Contexts, Method::Post, "clusters/refresh", json!({}));
+                        } else {
+                            s.desk.send(engine::Request::Clusters)
+                        }
+                    }),
+            ),
+        );
+    }
+    body
+}
+
+fn provider_icon(provider: &str, active: bool, group: bool, p: P) -> El {
+    match provider {
+        "aws" => pic(&i::AWS, 16., rgb(0xff9900)),
+        "azure" => pic(&i::AZURE, 16., if active { WHITE } else { rgb(0x0078d4) }),
+        "gcp" => pic(&i::GCP, 16., WHITE),
+        _ => pic(
+            if group { &i::GROUP_ITEM } else { &i::KUBE },
+            16.,
+            if active { WHITE } else { p.blue },
+        ),
+    }
+}
+fn connection(s: &Workspace, name: &str, p: P) -> El {
+    let (color, hint) = match s.connected(name) {
+        Some(true) => (p.green, "Connected"),
+        Some(false) => {
+            let reason = val(s.manager.status(name), "error");
+            (
+                p.red,
+                if reason.is_empty() {
+                    "Disconnected"
+                } else {
+                    reason
+                },
+            )
+        }
+        None => (rgb(0x8e8e93), "Status unknown"),
+    };
+    dot(7., color).help(hint.to_owned())
+}
+fn chip(value: &str, fg: Color, bg: Color) -> El {
+    row()
+        .h(16.)
+        .px(5.)
+        .center_y()
+        .fill(bg)
+        .radius(4.)
+        .child(label(value, 10.5, 400., fg))
+}
+
+pub(super) fn choice(s: &Workspace, name: &str, n: usize, selected: usize, p: P) -> El {
+    let m = &s.manager;
+    let active = n == selected;
+    let opened = s.desk.tabs.iter().any(|t| t.cluster == name);
+    let parsed = m.parse(name);
+    let group = m.group_name(name);
+    let title = m.caption(name);
+    let mut info = col().min_w(0.).grow(1.).gap(2.).child(
+        text(title.to_owned())
+            .font(TextStyle::new(13., if active { 500. } else { 400. }).lh(16.9))
+            .color(if active { WHITE } else { p.fg })
+            .w_full()
+            .truncate(),
+    );
+    let mut meta = row().gap(6.).center_y();
+    if !group.is_empty() {
+        meta = meta.child(label(
+            group,
+            11.5,
+            500.,
+            if active { WHITE.alpha(0.8) } else { p.blue },
+        ));
+    }
+    if !parsed.region.is_empty() {
+        meta = meta.child(chip(
+            parsed.region,
+            if active { WHITE } else { p.sub },
+            if active { WHITE.alpha(0.2) } else { p.ctrl },
+        ));
+    }
+    info = info.child(meta);
+    let mut item = area("choice", name, p)
+        .w_full()
+        .h(44.)
+        .px(10.)
+        .gap(10.)
+        .radius(8.)
+        .hover(CLEAR)
+        .fill(if active { p.blue } else { CLEAR })
+        .child(
+            el().size(28., 28.)
+                .center()
+                .radius(7.)
+                .fill(if active { WHITE.alpha(0.22) } else { p.ctrl })
+                .child(provider_icon(parsed.provider, active, false, p)),
+        )
+        .child(info);
+    if title != name {
+        item = item.help(name.to_owned());
+    }
+    if opened {
+        item = item.child(
+            row()
+                .h(16.)
+                .px(6.)
+                .center_y()
+                .radius(5.)
+                .fill(if active {
+                    WHITE.alpha(0.2)
+                } else {
+                    p.blue.alpha(0.14)
+                })
+                .child(label(
+                    "opened",
+                    10.5,
+                    600.,
+                    if active { WHITE } else { p.blue },
+                )),
+        );
+    }
+    if let Some(ms) = m.status(name)["responseTimeMs"].as_u64() {
+        item = item.child(label(
+            format!("{ms}ms"),
+            11.,
+            400.,
+            if active { WHITE.alpha(0.8) } else { p.dim },
+        ));
+    }
+    if s.connected(name) == Some(false) {
+        item = item.opacity(0.65);
+    }
+    let context = name.to_owned();
+    item.child(connection(s, name, p))
+        .on_pointer_move(move |s: &mut Workspace, point| {
+            if s.manager.accepts_pointer(point.x, point.y) {
+                s.highlight = n;
+            }
+        })
+        .on_press(move |s: &mut Workspace| s.choose(&context))
+}
+
 fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
     let m = &s.manager;
     let rw = 420f32.min((width - 20.) * 0.49);
+    let opened = |name: &str| s.desk.tabs.iter().any(|t| t.cluster == name);
     let mut left = col().w_full().gap(6.);
     if m.edit.is_some() {
         left = left.child(
@@ -160,15 +368,15 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
     for (index, g) in m.groups.iter().enumerate() {
         let id = g["id"].as_u64().unwrap_or_default();
         let name = val(g, "name").to_owned();
-        let members = s
+        let mut members = s
             .desk
             .clusters
             .iter()
             .filter(|n| m.group(n) == id)
             .collect::<Vec<_>>();
+        members.sort_by_key(|name| !opened(name));
         let open = !m.collapsed.contains(&id);
         let mut header = row()
-            .key(format!("drop-group-{id}"))
             .w_full()
             .h(34.)
             .center_y()
@@ -234,27 +442,63 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
                         .on_press(move |s: &mut Workspace| s.manager.remove = Some(id)),
                 );
         }
-        left = left.child(header);
+        let mut group = col()
+            .key(format!("drop-group-{id}"))
+            .w_full()
+            .gap(1.)
+            .child(header);
         if open {
+            if members.is_empty() {
+                group = group.child(row().h(42.).w_full().center().child(label(
+                    "Drag clusters here",
+                    12.,
+                    400.,
+                    p.dim,
+                )));
+            }
             for n in members {
-                left = left.child(member(s, n, true, p))
+                group = group.child(member(s, n, true, p));
             }
         }
+        left = left.child(group);
     }
     let mut free = col().w_full().gap(1.).px(6.).py(8.);
-    let query = m.search.text.trim().to_ascii_lowercase();
-    let mut count = 0;
-    for n in &s.desk.clusters {
-        if m.group(n) != 0 {
-            continue;
-        }
-        count += 1;
-        if format!("{n} {}", m.caption(n))
-            .to_ascii_lowercase()
-            .contains(&query)
+    let query = m.search.text.to_lowercase();
+    let mut available = s
+        .desk
+        .clusters
+        .iter()
+        .filter(|n| {
+            m.group(n) == 0
+                && (query.is_empty()
+                    || n.to_lowercase().contains(&query)
+                    || val(&m.aliases, n).to_lowercase().contains(&query))
+        })
+        .collect::<Vec<_>>();
+    available.sort_by_cached_key(|n| (!opened(n), m.sort_name(n).to_lowercase()));
+    let count = available.len();
+    if count == 0 {
+        let msg = if m
+            .pending
+            .values()
+            .any(|v| matches!(v, Task::Metadata | Task::Contexts))
         {
-            free = free.child(member(s, n, false, p))
-        }
+            "Discovering clusters..."
+        } else if query.is_empty() {
+            "All clusters are assigned"
+        } else {
+            "No matching clusters"
+        };
+        free = free.child(
+            row()
+                .h(66.)
+                .w_full()
+                .center()
+                .child(label(msg, 13., 400., p.sub)),
+        );
+    }
+    for n in available {
+        free = free.child(member(s, n, false, p));
     }
     row()
         .w_full()
@@ -287,6 +531,7 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
         )
         .child(
             col()
+                .key("drop-group-0")
                 .w(rw)
                 .h_full()
                 .fill(p.card)
@@ -350,6 +595,7 @@ fn member(s: &Workspace, name: &str, grouped: bool, p: P) -> El {
                 field(&m.alias_text, "alias", "Cluster alias", p, 28.)
                     .grow(1.)
                     .on_edit(|s: &mut Workspace| &mut s.manager.alias_text)
+                    .on_mount_any(|tx| tx.focus("alias", false))
                     .on_submit(|s: &mut Workspace, _| s.save_alias()),
             )
             .child(btn("save-alias", "Save", p).on_press(Workspace::save_alias))
@@ -358,13 +604,59 @@ fn member(s: &Workspace, name: &str, grouped: bool, p: P) -> El {
                     .on_press(|s: &mut Workspace| s.manager.alias = None),
             );
     }
-    let mut desc = col()
+    let parsed = m.parse(name);
+    let active = s.desk.current().cluster == name;
+    let opened = s.desk.tabs.iter().any(|t| t.cluster == name);
+    let mut meta = row().gap(6.).center_y().h(16.).w_full().clip_x();
+    if let Some(path) = m.kubeconfigs.get(name).filter(|v| !v.is_empty()) {
+        let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
+        let short = file
+            .strip_prefix("config.")
+            .or_else(|| file.strip_prefix("config"))
+            .filter(|v| !v.is_empty())
+            .unwrap_or(file);
+        meta = meta.child(
+            label(
+                short,
+                10.5,
+                400.,
+                if active { WHITE.alpha(0.8) } else { p.dim },
+            )
+            .help(path.clone())
+            .min_w(0.)
+            .shrink()
+            .truncate(),
+        );
+    }
+    let badge = match parsed.provider {
+        "aws" => name
+            .strip_prefix("arn:aws:eks:")
+            .and_then(|v| v.split(':').nth(1))
+            .unwrap_or("AWS"),
+        "azure" => "Azure",
+        "gcp" => "GCP",
+        _ => "",
+    };
+    for value in [badge, parsed.region].into_iter().filter(|v| !v.is_empty()) {
+        meta = meta.child(chip(
+            value,
+            if active { WHITE } else { p.sub },
+            if active { WHITE.alpha(0.2) } else { p.ctrl },
+        ));
+    }
+    let desc = col()
         .grow(1.)
         .min_w(0.)
-        .child(label(m.caption(name), 13., 500., p.fg));
-    if m.caption(name) != name {
-        desc = desc.child(label(name, 11., 400., p.sub))
-    }
+        .h(36.)
+        .gap(2.)
+        .child(
+            text(m.caption(name).to_owned())
+                .font(TextStyle::new(13., if opened { 500. } else { 400. }).lh(16.9))
+                .w_full()
+                .truncate()
+                .color(if active { WHITE } else { p.fg }),
+        )
+        .child(meta);
     let edit = n.clone();
     let mov = n.clone();
     let drag = n.clone();
@@ -372,71 +664,133 @@ fn member(s: &Workspace, name: &str, grouped: bool, p: P) -> El {
         .h(48.)
         .w_full()
         .center_y()
-        .px(8.)
-        .gap(3.)
+        .radius(6.)
+        .hover_group()
+        .fill(if active { p.blue } else { CLEAR })
+        .hover(if active { p.blue } else { p.hover })
+        .opacity(if s.connected(name) == Some(false) {
+            0.65
+        } else {
+            1.
+        })
         .child(
             area(format!("open-{name}"), name, p)
-                .h(45.)
+                .h(48.)
                 .grow(1.)
                 .min_w(0.)
-                .pt(5.)
-                .child(col().w(30.).h(35.).child(pic(&i::GROUP_ITEM, 16., p.blue)))
-                .child(desc.h(35.))
+                .pl(10.)
+                .gap(8.)
+                .hover(CLEAR)
+                .help(name.to_owned())
+                .child(col().w(20.).h(36.).child(
+                    el().size(20., 20.).center().child(provider_icon(
+                        parsed.provider,
+                        active,
+                        true,
+                        p,
+                    )),
+                ))
+                .child(desc)
                 .on_press(move |s: &mut Workspace| {
                     s.picker_page = 0;
                     s.choose(&n)
                 }),
         )
         .child(
-            glyph(format!("alias-{name}"), "Edit alias", &i::GROUP_EDIT, p).on_press(
-                move |s: &mut Workspace| {
-                    s.manager.alias = Some(edit.clone());
-                    s.manager.alias_text = TextEdit::new(val(&s.manager.aliases, &edit))
-                },
-            ),
-        )
-        .child(
-            glyph(format!("assign-{name}"), "Move to group", &i::GROUP_DRAG, p)
-                .on_press(move |s: &mut Workspace| s.manager.assign = Some(mov.clone()))
-                .on_drag(move |s: &mut Workspace, g, tx| {
-                    if g.phase != Phase::Up || g.cancelled() {
-                        return;
-                    }
-                    if g.dx.abs() + g.dy.abs() < 5. {
-                        s.manager.assign = Some(drag.clone());
-                        return;
-                    }
-                    let [x, y] = g.window_point();
-                    for row in &s.manager.groups {
-                        let Some(id) = row["id"].as_u64() else {
-                            continue;
-                        };
-                        let name = drag.clone();
-                        tx.read_layout(
-                            format!("drop-group-{id}"),
-                            move |s: &mut Workspace, rect, _| {
-                                if let Some([l, t, w, h]) = rect
-                                    && x >= l
-                                    && x < l + w
-                                    && y >= t
-                                    && y < t + h
-                                    && s.picker_page == 1
-                                {
-                                    s.assign_group(&name, id)
-                                }
-                            },
-                        );
-                    }
-                }),
+            glyph(
+                format!("alias-{name}"),
+                "Edit cluster alias",
+                &i::GROUP_EDIT,
+                p,
+            )
+            .size(18., 18.)
+            .group_opacity(0., 1.)
+            .on_press(move |s: &mut Workspace| {
+                s.manager.alias = Some(edit.clone());
+                s.manager.alias_text = TextEdit::new(val(&s.manager.aliases, &edit))
+            }),
         );
+    if !val(&m.aliases, name).is_empty() {
+        let reset = name.to_owned();
+        r = r.child(
+            glyph(
+                format!("reset-alias-{name}"),
+                "Reset to original name",
+                &i::RELOAD,
+                p,
+            )
+            .size(18., 18.)
+            .group_opacity(0., 1.)
+            .on_press(move |s: &mut Workspace| {
+                s.group_change(
+                    Method::Delete,
+                    &format!("cluster-aliases/{}", engine::enc(&reset)),
+                    Value::Null,
+                );
+            }),
+        );
+    }
+    let mut status = row().center_y().px(8.).gap(5.);
+    if opened && !active {
+        status = status.child(dot(6., p.blue).help("Cluster is open in a tab"));
+    }
+    status = status.child(connection(s, name, p));
+    if let Some(ms) = m.status(name)["responseTimeMs"].as_u64() {
+        status = status.child(label(
+            format!("{ms}ms"),
+            11.,
+            400.,
+            if active { WHITE.alpha(0.8) } else { p.dim },
+        ));
+    }
+    r = r.child(status);
     if grouped {
         let n = name.to_owned();
         r = r.child(
             glyph(format!("unassign-{name}"), "Remove from group", &i::X, p)
+                .group_opacity(0., 1.)
                 .on_press(move |s: &mut Workspace| s.assign_group(&n, 0)),
         )
     }
-    r
+    r.child(
+        glyph(format!("assign-{name}"), "Move to group", &i::GROUP_DRAG, p)
+            .h(48.)
+            .group_opacity(0., 1.)
+            .on_press(move |s: &mut Workspace| s.manager.assign = Some(mov.clone()))
+            .on_drag(move |s: &mut Workspace, g, tx| {
+                if g.phase != Phase::Up || g.cancelled() {
+                    return;
+                }
+                if g.dx.abs() + g.dy.abs() < 5. {
+                    s.manager.assign = Some(drag.clone());
+                    return;
+                }
+                let [x, y] = g.window_point();
+                for id in s
+                    .manager
+                    .groups
+                    .iter()
+                    .filter_map(|row| row["id"].as_u64())
+                    .chain(grouped.then_some(0))
+                {
+                    let name = drag.clone();
+                    tx.read_layout(
+                        format!("drop-group-{id}"),
+                        move |s: &mut Workspace, rect, _| {
+                            if let Some([l, t, w, h]) = rect
+                                && x >= l
+                                && x < l + w
+                                && y >= t
+                                && y < t + h
+                                && s.picker_page == 1
+                            {
+                                s.assign_group(&name, id)
+                            }
+                        },
+                    );
+                }
+            }),
+    )
 }
 
 fn title(name: &str, svg: &'static Icon, p: P) -> El {

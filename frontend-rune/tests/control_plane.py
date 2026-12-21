@@ -289,6 +289,18 @@ current-context: kanivet-test
                 while not (home/'change-cm').exists(): time.sleep(.025)
                 kube('patch','configmap','fixture','-n','shop','--type=merge','-p',json.dumps({'data':{'app.conf':'concurrent-write'}}))
                 (home/'changed-cm').touch()
+                while not (home/'change-bulk').exists(): time.sleep(.025)
+                kube('patch','configmap','fixture','-n','shop','--type=merge','-p',json.dumps({'data':{'updated':'yes'}}))
+                (home/'changed-bulk').touch()
+                while not (home/'verify-bulk').exists(): time.sleep(.025)
+                for name in ('from-rune','fixture'):
+                    data=kube('get','configmap',name,'-n','shop','-o','json')
+                    assert 'kanivet.io/force-refreshed-at' not in json.loads(data.stdout)['metadata'].get('annotations',{})
+                (home/'verified-bulk').touch()
+                while not (home/'seed-bulk').exists(): time.sleep(.025)
+                for name in ('bulk-one','bulk-two'):
+                    kube('create','-f','-',obj=dict(apiVersion='v1',kind='ConfigMap',
+                        metadata=dict(namespace='shop',name=name,finalizers=['test.invalid/fixture'])))
         threading.Thread(target=change,daemon=True).start()
         env['KANIVET_INTEGRATION']='1'
         if 'kanivet_workspace' in Path(sys.argv[1]).name:

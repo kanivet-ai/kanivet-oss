@@ -5,12 +5,18 @@ use engine::{Request, Response, enc};
 use inventory::{list, val};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
+#[path = "topology.rs"]
+pub mod topology;
+#[path = "yaml.rs"]
+pub mod yaml;
 
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum Page {
     #[default]
     Closed,
     Actions,
+    Bulk,
+    Compare,
     Edit,
     Create,
     Scale,
@@ -46,6 +52,8 @@ impl Page {
         match self {
             Closed => "",
             Actions => "More actions",
+            Bulk => "Selected resources",
+            Compare => "Compare",
             Edit => "Edit YAML",
             Create => "Create New Resource",
             Scale => "Scale",
@@ -111,12 +119,14 @@ pub enum Confirm {
 }
 #[derive(Default)]
 pub struct Panel {
+    pub comparison: selection::Comparison,
     pub console: Option<console::Terminal>,
     pub page: Page,
     pub cluster: String,
     pub target: Value,
     pub data: Value,
     pub doc: TextEdit,
+    pub yaml: yaml::State,
     pub original: String,
     pub loaded: bool,
     pub first: TextEdit,
@@ -135,6 +145,7 @@ pub struct Panel {
     pub pages: Vec<String>,
     pub zoom: f32,
     pub expand_neighbors: bool,
+    pub graph: topology::GraphState,
     pub metric: String,
     pub range: String,
     port_queue: VecDeque<String>,
@@ -190,6 +201,12 @@ impl Workspace {
         self.open_target(page, Value::Null)
     }
     pub fn open_target(&mut self, page: Page, target: Value) {
+        if self.panel.page == Compare && page != Compare {
+            self.park_comparison();
+        }
+        if self.panel.page == Topology && page != Topology {
+            self.park_topology();
+        }
         let t = self.desk.current();
         if t.cluster.is_empty() && !matches!(page, Terminal | Appearance | Spaces) {
             self.pick(Picker::Cluster);
@@ -237,11 +254,15 @@ impl Workspace {
                     }
                 }
                 if page == Edit && self.demo {
-                    panel.doc = TextEdit::new(fixture::demo_yaml(detail));
+                    panel.doc = TextEdit::new(yaml::demo_manifest(detail));
                     panel.original = panel.doc.text.clone();
                     panel.loaded = true;
                 }
             }
+        }
+        if page == Topology {
+            self.grid.topology = None;
+            panel.graph.pane = self.grid.focus;
         }
         if page == Create {
             let id = self.grid.active().unwrap_or(0);
@@ -251,10 +272,9 @@ impl Workspace {
             } else {
                 ns.as_str()
             };
-            panel.original = format!(
-                "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: new-resource\n  namespace: {ns}\ndata: {{}}\n"
-            );
+            panel.original = yaml::new_resource(ns);
             panel.doc = TextEdit::new(&panel.original);
+            panel.doc.set_caret(0);
             panel.loaded = true;
         }
         if page == Access && !panel.target.is_null() {
@@ -354,7 +374,9 @@ impl Workspace {
         if self.panel.page != Actions {
             return;
         }
+        self.grid.topology = None;
         self.panel.page = Topology;
+        self.panel.graph.pane = self.grid.focus;
         self.panel.namespace = self.panel.ns().into();
         self.panel.focus = format!(
             "{}/{}/{}",
@@ -364,7 +386,7 @@ impl Workspace {
         );
         self.panel_load()
     }
-    fn dispatch(&mut self, stage: Stage, path: String, body: Option<Value>) {
+    pub(super) fn dispatch(&mut self, stage: Stage, path: String, body: Option<Value>) {
         if self.panel.pending.is_some() {
             return;
         }
@@ -378,7 +400,12 @@ impl Workspace {
         if self.demo {
             if stage == Stage::Read {
                 self.panel.data = demo(self);
-                if self.panel.page == Edit && !self.panel.loaded {
+                if self.panel.page == Edit && self.panel.loaded {
+                    self.panel.doc = TextEdit::new(&self.panel.original);
+                    self.panel.doc.set_caret(0);
+                    self.panel.yaml = yaml::State::default();
+                    self.yaml_changed();
+                } else if self.panel.page == Edit {
                     self.panel.error = "No manifest available in this demo.".into();
                 }
             } else {
@@ -396,12 +423,20 @@ impl Workspace {
             .send(Request::Operation(self.operation_id, path, body));
     }
     pub fn panel_load(&mut self) {
+        if self.panel.page == Topology {
+            self.panel.graph.refreshed = std::time::Instant::now();
+        }
         let f = &self.panel;
         if f.pending.is_some() {
             return;
         }
         let suffix = format!("?cluster={}", enc(&f.cluster));
         let (path, body) = match f.page {
+            Compare => {
+                self.compare_load();
+                return;
+            }
+            Bulk => return,
             Edit => (
                 "workspace".into(),
                 Some(json!({"op":"read","cluster":f.cluster,"target":f.target})),
@@ -517,10 +552,15 @@ impl Workspace {
                 let (group, version) = api
                     .split_once('/')
                     .unwrap_or(("_", if api.is_empty() { "v1" } else { api }));
-                let depth = if f.expand_neighbors { 2 } else { 1 };
+                let depth = if f.expand_neighbors || !f.graph.expanded.is_empty() {
+                    2
+                } else {
+                    1
+                };
+                let idle = f.graph.idle;
                 (
                     format!(
-                        "cluster/topology/neighbors/{}/{}/{}/{}/{}{suffix}&depth={depth}&context={}",
+                        "cluster/topology/neighbors/{}/{}/{}/{}/{}{suffix}&depth={depth}&context={}&includeIdle={idle}",
                         enc(group),
                         enc(version),
                         enc(f.kind()),
@@ -533,8 +573,9 @@ impl Workspace {
             }
             Topology if !f.namespace.is_empty() => (
                 format!(
-                    "cluster/topology/namespace/{}{suffix}&includeIdle=true",
-                    enc(&f.namespace)
+                    "cluster/topology/namespace/{}{suffix}&includeIdle={}",
+                    enc(&f.namespace),
+                    f.graph.idle
                 ),
                 None,
             ),
@@ -616,6 +657,18 @@ impl Workspace {
         if self.panel.page == Edit && !self.panel.dirty() {
             self.panel.error = "There are no changes to save.".into();
             return;
+        }
+        if self.panel.page.editor() {
+            self.yaml_changed();
+            if self.panel.yaml.diagnostic.is_some() {
+                self.panel.error = if self.demo {
+                    format!("Offline demo. {}", self.panel.yaml_status())
+                } else {
+                    self.panel.yaml_status()
+                };
+                self.yaml_jump_error();
+                return;
+            }
         }
         let mut v = match self.panel.payload() {
             Ok(v) => v,
@@ -738,6 +791,10 @@ impl Workspace {
             self.panel = Panel::default();
             return;
         }
+        if self.panel.page == Create && stage == Stage::Read {
+            self.yaml_resource_response(res);
+            return;
+        }
         let v = match res {
             Err(msg) => {
                 self.panel.error = msg;
@@ -747,6 +804,8 @@ impl Workspace {
             Ok(v) => v,
         };
         match stage {
+            _ if self.panel.page == Bulk => self.bulk_response(stage, v),
+            _ if self.panel.page == Compare => self.compare_response(v),
             Stage::Read if self.panel.page == Settings => {
                 self.panel.first = TextEdit::new(val(&v, "mimirTenant"));
                 self.panel.second = TextEdit::new(val(&v, "mimirNamespace"));
@@ -762,6 +821,9 @@ impl Workspace {
                 self.panel.target["resourceVersion"] = v["version"].clone();
                 self.panel.original = val(&v, "yaml").to_owned();
                 self.panel.doc = TextEdit::new(&self.panel.original);
+                self.panel.doc.set_caret(0);
+                self.panel.yaml = yaml::State::default();
+                self.yaml_changed();
                 self.panel.loaded = true
             }
             Stage::Read | Stage::Conversation if self.panel.page == Chat => {
@@ -810,6 +872,13 @@ impl Workspace {
         }
     }
     pub fn panel_key(&mut self, e: &rune::KeyEvent) -> bool {
+        if self.panel.page.editor()
+            && self.panel.confirm.is_none()
+            && self.panel.pending.is_none()
+            && self.yaml_key(e)
+        {
+            return true;
+        }
         if let Some(t) = self.panel.console.as_mut() {
             if e.is_command('w') {
                 self.panel_close();
@@ -830,7 +899,7 @@ impl Workspace {
             self.validate_action();
             return true;
         }
-        if e.is_command('r') {
+        if e.is_command('r') && self.panel.page != Create {
             self.panel_refresh();
             return true;
         }
@@ -892,14 +961,17 @@ fn demo(s: &Workspace) -> Value {
         Helm => {
             json!({"entries":[{"revision":2,"status":"deployed","chart":"shop-chart"},{"revision":1,"status":"superseded","chart":"shop-chart"}],"manifest":"# Offline demo","replicas":2})
         }
-        Topology if s.panel.namespace.is_empty() => {
+        Topology if s.panel.namespace.is_empty() && s.panel.target.is_null() => {
             json!({"namespaces":[{"namespace":"shop","health":"warning","pods":{"healthy":8,"warning":1}},{"namespace":"platform","health":"healthy","pods":{"healthy":3}},{"namespace":"monitoring","health":"healthy","pods":{"healthy":1}}]})
         }
         Topology => {
             let ns = &s.panel.namespace;
-            if s.desk.current().kind == POD && ns == "shop" {
+            if ns == "shop" {
                 let mut graph = fixture::DATA["topology"].clone();
-                if !s.panel.target.is_null() && !s.panel.expand_neighbors {
+                if !s.panel.target.is_null()
+                    && !s.panel.expand_neighbors
+                    && s.panel.graph.expanded.is_empty()
+                {
                     let focus = format!("{}/{}/{}", s.panel.kind(), s.panel.ns(), s.panel.name());
                     let mut visible = std::collections::BTreeSet::from([focus.clone()]);
                     graph["edges"].as_array_mut().unwrap().retain(|edge| {

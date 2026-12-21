@@ -122,6 +122,26 @@ client.get = (async (path, config) => {
   const nodes = data.topology.nodes.filter(n => ids.has(n.id));
   return { data: { focus, nodes, edges } };
 }) as typeof client.get;
+// Use the same offline identity projection as the native comparison sample.
+// Live comparison runs through the upstream Go service in integration.sh.
+const realPost = client.post.bind(client);
+client.post = (async (path, body, config) => {
+  if (path !== '/compare') return realPost(path, body, config);
+  const { a, b } = body;
+  const side = (ref) => ({
+    ref,
+    label: ref.namespace + '/' + ref.name,
+    yaml: ['kind: ' + ref.kind, 'metadata:', '  name: ' + ref.name, '  namespace: ' + ref.namespace].join('\n'),
+  });
+  const changes = ['name', 'namespace', 'kind'].filter(key => a[key] !== b[key]).map(key => ({
+    path: key === 'kind' ? key : 'metadata.' + key, type: 'changed', a: a[key], b: b[key]
+  }));
+  return { data: {
+    a: side(a), b: side(b), changes, summary: [], identical: !changes.length,
+    stats: { changed: changes.length, added: 0, removed: 0 },
+    notes: ['Offline sample compares identifying fields only.']
+  } };
+}) as typeof client.post;
 const events = [
   {
     type: 'Warning',

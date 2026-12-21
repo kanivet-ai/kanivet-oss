@@ -42,3 +42,5 @@ defaults/themes/atom-one-dark.json from the same Herdr App revision.
 done.pcm and request.pcm are conversions of assets/sounds/done.mp3 and
 assets/sounds/request.mp3 from that revision to interleaved stereo S16LE
 at 48000 and 44100 Hz respectively (Apache-2.0).
+
+YAML diagnostics use yaml-rust2 0.13.2 (MIT) with arraydeque, hashlink, foldhash and hashbrown. See LICENSE-YAML for the dependency notices.

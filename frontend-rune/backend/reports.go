@@ -9,6 +9,7 @@ import (
 	"github.com/kanivet/backend/internal/cache"
 	"github.com/kanivet/backend/internal/certs"
 	"github.com/kanivet/backend/internal/changes"
+	"github.com/kanivet/backend/internal/compare"
 	"github.com/kanivet/backend/internal/finops"
 	"github.com/kanivet/backend/internal/health"
 	"github.com/kanivet/backend/internal/helm"
@@ -42,6 +43,9 @@ func reports(r *gin.Engine, client *k8s.Client, h *api.Handler, watches *watcher
 	v.GET("/metrics/settings", h.GetMetricsSettings)
 	v.PUT("/metrics/settings", h.PutMetricsSettings)
 	hs := helm.NewService(client)
+	diff := compare.NewHandler(compare.NewService(client, hs))
+	v.POST("/compare", diff.Compare)
+	v.GET("/compare/baselines", diff.Baselines)
 	helmAPI := helm.NewHandler(hs)
 	v.GET("/helm/releases", helmAPI.ListReleases)
 	v.GET("/helm/releases/:namespace/:name/history", helmAPI.GetReleaseHistory)

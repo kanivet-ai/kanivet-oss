@@ -3,6 +3,8 @@
 mod actions;
 #[path = "workspace/console.rs"]
 mod console;
+#[path = "workspace/selection.rs"]
+mod selection;
 use actions::Page;
 #[path = "workspace/counts.rs"]
 mod counts;
@@ -15,6 +17,7 @@ use panes::{Bounds, DropTarget, Grid, Id, Zone};
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Menu {
     Cluster(usize),
+    Bulk(Id),
     Environment(usize),
     List(Id),
     Container,
@@ -115,6 +118,9 @@ impl Workspace {
     }
     fn pick(&mut self, which: Picker) {
         self.desk.open(which);
+        if which == Picker::Cluster {
+            self.reopen_find();
+        }
         self.highlight = 0;
         self.picker_page = 0;
         self.notice = None;
@@ -129,16 +135,7 @@ impl Workspace {
                 .cloned()
                 .collect()
         } else {
-            let q = self.desk.filter.text.trim().to_ascii_lowercase();
-            self.desk
-                .clusters
-                .iter()
-                .filter(|name| {
-                    name.to_ascii_lowercase().contains(&q)
-                        || self.manager.caption(name).to_ascii_lowercase().contains(&q)
-                })
-                .cloned()
-                .collect()
+            self.quick_choices()
         };
         if self.desk.picker == Some(Picker::Namespace) {
             choices.insert(0, "All namespaces".into());
@@ -360,10 +357,15 @@ impl Workspace {
         if self.desk.picker.is_some() {
             if self.picker_page != 0 && self.desk.picker == Some(Picker::Cluster) {
                 if e.key == Key::Escape {
-                    self.close_picker();
+                    if self.picker_page != 1 || !self.cancel_group_edit() {
+                        self.close_picker();
+                    }
                     return true;
                 }
                 return false;
+            }
+            if matches!(e.key, Key::Up | Key::Down) && self.desk.picker == Some(Picker::Cluster) {
+                self.manager.keyboard(true);
             }
             let options = self.options();
             match e.key {
@@ -442,7 +444,30 @@ fn main() {
         #[cfg(target_os = "macos")]
         families: ("System Font", "Menlo"),
         on_key: Some(|s, e, tx| {
-            if s.panel.page != Page::Closed {
+            if s.panel.page == Page::Topology && s.desk.picker.is_none() {
+                if e.is_command('f')
+                    || (tx.focused() != Some("topo-search")
+                        && matches!(&e.key, Key::Text(t) if t=="/"))
+                {
+                    tx.focus("topo-search", false);
+                    return true;
+                }
+                if s.topology_key(e) {
+                    return true;
+                }
+            } else if s.panel.page == Page::Compare {
+                if e.key == Key::Escape && s.desk.picker.is_none() && s.commands.is_none() {
+                    let c = &mut s.panel.comparison;
+                    if c.edit.take().is_none() {
+                        if c.queries.iter().any(|q| !q.text.is_empty()) {
+                            c.queries = Default::default();
+                        } else {
+                            s.panel_close()
+                        }
+                    }
+                    return true;
+                }
+            } else if s.panel.page != Page::Closed && s.panel.page != Page::Topology {
                 return s.panel_key(e);
             }
             if s.commands.is_some() || s.shortcuts_open {
@@ -454,7 +479,9 @@ fn main() {
             }
             if e.is_command('f') || e.is_command('F') {
                 tx.focus(
-                    if s.desk.picker.is_some() {
+                    if s.desk.picker == Some(Picker::Cluster) && s.picker_page == 1 {
+                        "group-search"
+                    } else if s.desk.picker.is_some() {
                         "picker-search"
                     } else if s.logging() {
                         "log-search"
@@ -532,6 +559,8 @@ fn main() {
                     tx.instant();
                     w.receive(batch);
                     if checkpoint {
+                        w.poll_topology();
+                        w.compare_query();
                         w.poll_chat();
                         w.poll_manager()
                     }

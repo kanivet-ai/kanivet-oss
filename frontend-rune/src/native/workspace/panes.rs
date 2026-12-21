@@ -145,7 +145,8 @@ pub struct Location {
 }
 #[derive(Default)]
 pub struct Choices {
-    pub checked: BTreeSet<String>,
+    // Bind checkboxes to UIDs so name reuse cannot retarget an action.
+    pub checked: BTreeMap<String, String>,
     pub query: TextEdit,
 }
 #[derive(Default)]
@@ -165,6 +166,8 @@ pub struct LogTab {
     pub options: LogOptions,
 }
 pub struct Grid {
+    pub comparison: Option<Box<actions::Panel>>,
+    pub topology: Option<Box<actions::Panel>>,
     pub sidebar: counts::Sidebar,
     pub root: Node,
     pub leaves: BTreeMap<Id, Leaf>,
@@ -186,6 +189,8 @@ pub struct Grid {
 impl Default for Grid {
     fn default() -> Self {
         Self {
+            comparison: None,
+            topology: None,
             sidebar: Default::default(),
             root: Node::Leaf(0),
             leaves: BTreeMap::from([(
@@ -383,6 +388,8 @@ impl Workspace {
         self.grid.filters.entry((id, k)).or_default()
     }
     pub fn freeze_grid(&mut self) {
+        self.freeze_comparison();
+        self.freeze_topology();
         let name = self.desk.current().cluster.clone();
         if name.is_empty() {
             return;
@@ -420,6 +427,8 @@ impl Workspace {
         }
         self.collapsed = self.grid.inspector_collapsed;
         self.sync_counts();
+        self.thaw_topology();
+        self.thaw_comparison();
     }
     pub fn receive(&mut self, batch: Vec<engine::Update>) {
         let mut groups = BTreeMap::<Id, Vec<engine::Update>>::new();
@@ -439,7 +448,7 @@ impl Workspace {
                     self.managed(action, res);
                     continue;
                 }
-                if !self.grid.sidebar.result(id, &res) {
+                if !self.compare_search_result(id, &res) && !self.grid.sidebar.result(id, &res) {
                     self.panel_response(id, res);
                 }
                 continue;
@@ -548,6 +557,25 @@ impl Workspace {
         }
     }
     pub fn close_pane(&mut self, pane: Id) {
+        if self
+            .grid
+            .comparison
+            .as_ref()
+            .is_some_and(|p| p.comparison.pane == pane)
+        {
+            self.grid.comparison = None;
+        }
+        if self.comparison_on(pane) || self.topology_on(pane) {
+            self.panel_close();
+        }
+        if self
+            .grid
+            .topology
+            .as_ref()
+            .is_some_and(|p| p.graph.pane == pane)
+        {
+            self.grid.topology = None;
+        }
         if self.grid.centered == Some(pane) {
             self.grid.move_logs(None)
         }
@@ -559,6 +587,8 @@ impl Workspace {
         }
     }
     pub fn open_list(&mut self, k: Kind) -> Id {
+        self.park_comparison();
+        self.park_topology();
         let pane = self.grid.focus;
         let tabs = self.grid.leaves[&pane].tabs.clone();
         if let Some(&id) = tabs.iter().find(|id| self.list(**id).current().kind == k) {

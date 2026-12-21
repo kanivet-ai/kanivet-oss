@@ -24,12 +24,30 @@ import (
 	"github.com/kanivet/backend/internal/k8s"
 	"github.com/kanivet/backend/internal/k8s/watcher"
 	"github.com/kanivet/backend/internal/localsecurity"
+	"github.com/kanivet/backend/internal/search"
 	"github.com/kanivet/backend/internal/terminal/infrastructure"
 	"github.com/kanivet/backend/internal/terminal/service"
 	terminalws "github.com/kanivet/backend/internal/terminal/websocket"
 	ws "github.com/kanivet/backend/internal/websocket"
 	"github.com/kanivet/backend/internal/websocket/handlers"
 )
+
+// Forward normal websocket messages unchanged while indexing resources
+// already watched by the user. Never start a watch on a second cluster to
+// populate the comparison picker.
+type indexedWatches struct {
+	watcher.Broadcaster
+	index *search.SearchBroadcaster
+}
+
+func (b indexedWatches) Broadcast(topic string, message watcher.Message) error {
+	_ = b.index.Broadcast(topic, message)
+	return b.Broadcaster.Broadcast(topic, message)
+}
+func (b indexedWatches) BroadcastDirect(topic string, message watcher.Message) error {
+	_ = b.index.BroadcastDirect(topic, message)
+	return b.Broadcaster.BroadcastDirect(topic, message)
+}
 
 func main() {
 	if os.Getenv("KANIVET_SESSION_SECRET") == "" {
@@ -49,7 +67,20 @@ func main() {
 	defer h.GetDB().CloseMetricsCache()
 	sockets := ws.NewServer()
 	h.AttachHub(sockets.Hub())
-	watches := watcher.NewService(client, sockets.GetBroadcaster())
+	var out watcher.Broadcaster = sockets.GetBroadcaster()
+	index := h.GetSearchService()
+	var sink *search.SearchBroadcaster
+	if index != nil && len(os.Args) == 2 && os.Args[1] == "--workspace" {
+		sink = &search.SearchBroadcaster{}
+		out = indexedWatches{out, sink}
+	}
+	watches := watcher.NewService(client, out)
+	if sink != nil {
+		bridge := search.NewWatcherBridge(index, watches)
+		sink.SetBridge(bridge)
+		index.SetWatchedChecker(watches.IsWatching)
+		h.SetWatcherBridge(bridge)
+	}
 	watches.SetInvalidationBus(bus)
 	sockets.SetupDefaultHandlers(watches)
 	logs := handlers.NewLogsHandler(client)
@@ -63,6 +94,9 @@ func main() {
 	r.GET("/api/v1/cluster/resource-events/:group/:version/:kind/:namespace/:name", resourceEvents(client))
 	if len(os.Args) == 2 && os.Args[1] == "--workspace" {
 		workspaceRoutes(r, h, client)
+		if sink != nil {
+			r.GET("/api/v1/search", h.Search)
+		}
 		discovery := cloud.NewService(h.GetDB())
 		discovery.SetKubeconfigResolver(client.KubeconfigPathForContext)
 		client.SetAWSProfileResolver(discovery.AWSProfileForCluster)

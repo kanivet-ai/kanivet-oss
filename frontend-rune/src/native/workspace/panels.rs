@@ -94,139 +94,8 @@ fn health(v: &Value, p: P) -> Color {
         _ => p.dim,
     }
 }
-fn editor(s: &Workspace, p: P, height: f32, docked: bool) -> El {
-    let f = &s.panel;
-    let mut body = fill().gap(7.);
-    if !f.loaded {
-        return body.child(label("Resource manifest unavailable", 13., 400., p.sub));
-    }
-    let feedback = if s.demo || !f.error.is_empty() {
-        34.
-    } else {
-        0.
-    };
-    let edit = CodeEditor::new(&f.doc)
-        .language("yaml")
-        .line_numbers(true)
-        .height(if docked {
-            (height - 102. - feedback).max(95.)
-        } else {
-            (height - 130. - feedback).max(125.)
-        })
-        .on_edit(|s: &mut Workspace| &mut s.panel.doc)
-        .build(&Kit::neutral(p.dark))
-        .key("yaml-editor");
-    body = body.child(fill().clip_rounded(8.).child(edit));
-    let dirty = if f.dirty() { "Unsaved changes" } else { "YAML" };
-    let apply = if f.page == Create { "Create" } else { "Apply" };
-    if docked {
-        let mut top = bar()
-            .px(10.)
-            .fill(p.side)
-            .child(label(
-                if f.page == Edit { f.kind() } else { "YAML" },
-                11.,
-                600.,
-                p.blue,
-            ))
-            .child(
-                mono(
-                    if f.page == Edit {
-                        f.name()
-                    } else {
-                        "New Resource"
-                    },
-                    12.,
-                    500.,
-                    p.fg,
-                )
-                .grow(1.),
-            )
-            .child(label(f.ns(), 11.5, 400., p.sub));
-        if f.page == Edit {
-            top = top.child(
-                button("panel-refresh", "Refresh  ⌘R", p)
-                    .on_press(|s: &mut Workspace| s.panel_refresh()),
-            )
-        }
-        let mut result = fill().child(
-            top.child(
-                primary("yaml-save", &format!("{apply}  ⌘S"), p, false)
-                    .fill(if f.page == Edit && !f.dirty() {
-                        p.blue.alpha(0.45)
-                    } else {
-                        p.blue
-                    })
-                    .on_press(|s: &mut Workspace| s.validate_action()),
-            ),
-        );
-        if s.demo {
-            result = result.child(
-                row()
-                    .h(34.)
-                    .w_full()
-                    .px(12.)
-                    .center_y()
-                    .fill(p.orange.alpha(0.13))
-                    .child(label(
-                        "Offline demo    ·    Changes stay in this editor",
-                        12.,
-                        500.,
-                        p.orange,
-                    )),
-            )
-        }
-        return result.child(body).child(
-            row()
-                .w_full()
-                .h(24.)
-                .px(10.)
-                .center_y()
-                .gap(12.)
-                .fill(p.side)
-                .child(label(
-                    dirty,
-                    11.,
-                    500.,
-                    if f.dirty() { p.orange } else { p.sub },
-                ))
-                .child(label(
-                    format!("{} lines", f.doc.text.lines().count()),
-                    11.,
-                    400.,
-                    p.sub,
-                ))
-                .child(space())
-                .child(
-                    area("yaml-copy", "Copy", p)
-                        .h(22.)
-                        .child(label("Copy", 11., 500., p.sub))
-                        .on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
-                            tx.copy(s.panel.doc.text.clone())
-                        }),
-                ),
-        );
-    }
-    body.child(
-        bar()
-            .child(label(
-                format!("{dirty}   ·   {} lines", f.doc.text.lines().count()),
-                12.,
-                500.,
-                if f.dirty() { p.orange } else { p.sub },
-            ))
-            .child(space())
-            .child(
-                button("yaml-copy", "Copy", p).on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
-                    tx.copy(s.panel.doc.text.clone())
-                }),
-            )
-            .child(
-                primary("yaml-save", apply, p, false)
-                    .on_press(|s: &mut Workspace| s.validate_action()),
-            ),
-    )
-}
+#[path = "editor.rs"]
+mod editor;
 fn actions_menu(f: &Panel, p: P) -> El {
     let mut body = fill().gap(1.);
     for (page, key, visible) in [
@@ -248,6 +117,7 @@ fn actions_menu(f: &Panel, p: P) -> El {
         ),
         (Metrics, "metrics", f.kind() == "Pod"),
         (Topology, "neighbors", true),
+        (Compare, "compare-resource", true),
         (Delete, "delete", true),
     ] {
         if !visible {
@@ -269,6 +139,8 @@ fn actions_menu(f: &Panel, p: P) -> El {
                 .on_press(move |s: &mut Workspace| {
                     if page == Topology {
                         s.resource_topology()
+                    } else if page == Compare {
+                        s.compare_inspected()
                     } else {
                         s.open_panel(page)
                     }
@@ -722,9 +594,11 @@ fn val_index(data: &Value, i: usize) -> String {
         .unwrap_or_default()
 }
 #[path = "graph.rs"]
-mod graph;
+pub(super) mod graph;
 #[path = "reports.rs"]
 mod reports;
+#[path = "selection_view.rs"]
+pub(super) mod selection_view;
 #[path = "terminal_view.rs"]
 mod terminal_view;
 pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked: bool) -> El {
@@ -732,6 +606,7 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
     let wide = matches!(
         f.page,
         Edit | Create
+            | Compare
             | Overview
             | Topology
             | Network
@@ -804,7 +679,7 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         } else {
             172.
         };
-        (w - 198., 237., 182., mh)
+        (w - 198., 237., 182., mh + 29.)
     } else {
         ((w - width) / 2., (h - height) / 2., width, height)
     };
@@ -822,7 +697,9 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         .grow(1.)
         .min_w(0.),
     );
-    if docked {
+    if docked && f.page.editor() {
+        title = editor::title(f, p);
+    } else if docked {
         title = bar()
             .px(8.)
             .fill(p.side)
@@ -903,7 +780,7 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         && f.console.is_none()
         && !docked
         && !chat_drawer
-        && !matches!(f.page, Create | Terminal | Shell)
+        && !matches!(f.page, Edit | Create | Terminal | Shell)
         && f.pending.is_none()
     {
         title = title.child(
@@ -958,7 +835,7 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
             }
         })
     }
-    if !f.error.is_empty() {
+    if !f.error.is_empty() && (!f.page.editor() || !f.loaded || f.confirm.is_some()) {
         panel = panel.child(
             label(&f.error, 12.5, 500., p.red)
                 .h(21.)
@@ -988,12 +865,14 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         ))
     } else {
         match f.page {
-            Edit | Create => editor(s, p, height, docked),
+            Edit | Create => editor::render(s, p, width, height, docked),
             Actions => actions_menu(f, p),
+            Bulk => selection_view::review(f, p),
+            Compare => selection_view::compare(s, p, width),
             Forward | Delete | Scale | Restart => operation(f, p),
             Network => network(f, p),
             Overview => overview(f, p),
-            Topology => graph::graph(f, p, width, height),
+            Topology => unreachable!("Topology renders inside its center pane"),
             Metrics => metrics(f, p),
             Events => events(f, p),
             Catalog => catalog(f, p),

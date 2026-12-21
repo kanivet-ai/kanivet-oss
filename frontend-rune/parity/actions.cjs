@@ -148,6 +148,9 @@ app
           tree.elements.filter((e) => e.key === 'topo-node-name').length !== 3)
       )
         throw Error('Missing focus graph');
+      if (tree.text.includes('This view ran into an error') ||
+        (name === 'compare' && !tree.text.includes('2 changed')))
+        throw Error('Failed to render ' + name);
       const image = await wc.capturePage();
       const file = path.join(output, name);
       tree.inputs = await wc.executeJavaScript(

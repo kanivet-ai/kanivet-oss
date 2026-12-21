@@ -807,6 +807,73 @@ fn live() {
     wait(&mut rt, "created ConfigMap watch", |s| {
         s.inventory.rows.contains_key("shop/from-rune")
     });
+    // Operate on only the two disposable ConfigMaps, even if the server
+    // creates its own namespace metadata in the background.
+    for name in ["shop/fixture", "shop/from-rune"] {
+        let n = rt.state.visible().iter().position(|&k| k == name).unwrap();
+        click(&mut rt, &format!("check-{n}"));
+    }
+    click(&mut rt, "bulk-actions");
+    click(&mut rt, "option-3");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.page, Page::Compare);
+    let response = &rt.state.panel.data;
+    assert_eq!(response["identical"], false);
+    assert!(inventory::val(&response["a"], "yaml").contains("concurrent-write"));
+    assert!(inventory::val(&response["b"], "yaml").contains("from-rune"));
+    click(&mut rt, "swap");
+    success(&mut rt);
+    click(&mut rt, "includeMetadata");
+    success(&mut rt);
+    assert!(inventory::val(&rt.state.panel.data["b"], "yaml").contains("concurrent-write"));
+    click(&mut rt, "panel-close");
+    println!("Passed live Compare, swap, and metadata normalization");
+    for pass in 0..3 {
+        click(&mut rt, "bulk-actions");
+        click(&mut rt, "option-2");
+        success(&mut rt);
+        assert_eq!(rt.state.panel.section, "ready", "{:?}", rt.state.panel.data);
+        assert_eq!(inventory::list(&rt.state.panel.target, "targets").len(), 2);
+        if pass == 0 {
+            click(&mut rt, "bulk-cancel");
+            continue;
+        }
+        if pass == 1 {
+            std::fs::write("change-bulk", "go").unwrap();
+            let start = Instant::now();
+            while !std::path::Path::new("changed-bulk").exists() {
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
+        click(&mut rt, "bulk-confirm");
+        success(&mut rt);
+        let v = &rt.state.panel.data;
+        assert_eq!(v["committed"], pass == 2, "{v:?}");
+        assert_eq!(v["failed"], if pass == 1 { 1 } else { 0 }, "{v:?}");
+        assert!(
+            inventory::list(v, "results")
+                .iter()
+                .all(|r| r["applied"] == (pass == 2))
+        );
+        click(&mut rt, "bulk-cancel");
+        if pass == 1 {
+            std::fs::write("verify-bulk", "go").unwrap();
+            let start = Instant::now();
+            while !std::path::Path::new("verified-bulk").exists() {
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            rt.update(|s, _| s.refresh_list(s.grid.active().unwrap()));
+        }
+        wait(&mut rt, "bulk refresh", |s| {
+            s.inventory.live && s.inventory.rows.contains_key("shop/from-rune")
+        });
+    }
+    assert!(rt.find("bulk-actions").is_none());
+    println!(
+        "Passed bulk cancel, stale batch rejection before writes and confirmed two-resource refresh"
+    );
     click(&mut rt, "res-shop/from-rune");
     click(&mut rt, "more");
     click(&mut rt, "delete");
@@ -814,6 +881,36 @@ fn live() {
     commit(&mut rt);
     wait(&mut rt, "deleted ConfigMap watch", |s| {
         !s.inventory.rows.contains_key("shop/from-rune")
+    });
+    std::fs::write("seed-bulk", "go").unwrap();
+    wait(&mut rt, "two objects with finalizers", |s| {
+        ["one", "two"]
+            .iter()
+            .all(|n| s.inventory.rows.contains_key(&format!("shop/bulk-{n}")))
+    });
+    for action in ["option-1", "option-0"] {
+        for name in ["shop/bulk-one", "shop/bulk-two"] {
+            let n = rt.state.visible().iter().position(|&k| k == name).unwrap();
+            click(&mut rt, &format!("check-{n}"));
+        }
+        click(&mut rt, "bulk-actions");
+        click(&mut rt, action);
+        success(&mut rt);
+        assert_eq!(rt.state.panel.section, "ready", "{:?}", rt.state.panel.data);
+        click(&mut rt, "bulk-confirm");
+        success(&mut rt);
+        let v = &rt.state.panel.data;
+        assert!(
+            v["committed"] == true && v["failed"] == 0 && inventory::list(v, "results").len() == 2,
+            "{v:?}"
+        );
+        click(&mut rt, "bulk-cancel");
+        wait(&mut rt, "refreshed after batch action", |s| {
+            s.inventory.live && s.inventory.rows.contains_key("shop/fixture")
+        });
+    }
+    wait(&mut rt, "bulk deletion after finalizer removal", |s| {
+        !s.inventory.rows.keys().any(|k| k.starts_with("shop/bulk-"))
     });
     click(&mut rt, "deployments");
     wait(&mut rt, "workload watch", |s| {

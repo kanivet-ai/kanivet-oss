@@ -1,7 +1,7 @@
 use super::*;
 use rune::{Env, KeyEvent, Runtime};
 type Rt = Runtime<Workspace>;
-fn setup(name: &str) -> Rt {
+pub(super) fn setup(name: &str) -> Rt {
     let mut s = Workspace::default();
     fixture::open(&mut s, name, true);
     let mut rt = Runtime::new(s, view::render, (1440., 900.), Env::new(true, 1.));
@@ -141,10 +141,11 @@ fn log_matches_and_keys() {
     let id = s.move_row(true).unwrap();
     assert!(id.starts_with("res-shop/checkout-worker"));
     s.pick(Picker::Cluster);
+    assert_eq!(s.options(), ["demo-west", "demo-east", "demo-local"]);
     assert!(s.key(&KeyEvent::from(Key::Down)));
     assert_eq!(s.highlight, 1);
     assert!(s.key(&KeyEvent::from(Key::Enter)));
-    assert_eq!(s.desk.current().cluster, "demo-local");
+    assert_eq!(s.desk.current().cluster, "demo-east");
 }
 
 #[test]

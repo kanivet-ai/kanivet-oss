@@ -27,7 +27,7 @@ fn selection(t: &Tab, d: Option<&Desk>) -> Value {
         Value::Null
     }
 }
-fn cluster(tab: &Tab, desk: Option<&Desk>, g: &Grid) -> Value {
+fn cluster(tab: &Tab, desk: Option<&Desk>, g: &Grid, active: Option<&actions::Panel>) -> Value {
     let mut leaves = vec![];
     for (pane, leaf) in &g.leaves {
         let mut tabs = vec![];
@@ -62,8 +62,15 @@ fn cluster(tab: &Tab, desk: Option<&Desk>, g: &Grid) -> Value {
         .iter()
         .map(|p| json!({"id":p.id,"key":p.key,"uid":p.uid}))
         .collect();
-    json!({"cluster":tab.cluster,"expanded":g.sidebar.expanded,"tree":tree(&g.root),"leaves":leaves,"focus":g.focus,"inspector":g.inspector,
-        "centered":g.centered,"front":g.log_front,"collapsed":g.inspector_collapsed,"pins":pins,"streams":streams})
+    let mut snapshot = json!({"cluster":tab.cluster,"expanded":g.sidebar.expanded,"tree":tree(&g.root),"leaves":leaves,"focus":g.focus,"inspector":g.inspector,
+        "centered":g.centered,"front":g.log_front,"collapsed":g.inspector_collapsed,"pins":pins,"streams":streams});
+    if let Some(tab) = selection::snapshot(active, g, &tab.cluster) {
+        snapshot["comparison"] = tab;
+    }
+    if let Some(tab) = actions::topology::snapshot(active, g, &tab.cluster) {
+        snapshot["topology"] = tab;
+    }
+    snapshot
 }
 pub(super) fn snapshot(s: &Workspace) -> Value {
     if s.desk.current().cluster.is_empty() {
@@ -72,9 +79,9 @@ pub(super) fn snapshot(s: &Workspace) -> Value {
     let mut tabs = vec![];
     for (i, t) in s.desk.tabs.iter().enumerate() {
         if i == s.desk.active {
-            tabs.push(cluster(t, Some(&s.desk), &s.grid))
+            tabs.push(cluster(t, Some(&s.desk), &s.grid, Some(&s.panel)))
         } else if let Some(g) = s.saved.get(&t.cluster) {
-            tabs.push(cluster(t, None, g))
+            tabs.push(cluster(t, None, g, None))
         }
     }
     json!({"version":1,"reopen":true,"active":s.desk.current().cluster,"tabs":tabs,"collapsed":s.collapsed})
@@ -249,6 +256,12 @@ fn unpack(s: &mut Workspace, v: &Value) -> Option<(Tab, Grid)> {
     if g.logs != 0 {
         g.centered = id(&v["centered"]).and_then(|i| panes.get(&i).copied());
         g.log_front = g.centered.is_some() && v["front"] == true;
+    }
+    if let Some(&pane) = id(&v["comparison"]["pane"]).and_then(|i| panes.get(&i)) {
+        g.comparison = selection::unpack(name, pane, &v["comparison"]);
+    }
+    if let Some(&pane) = id(&v["topology"]["pane"]).and_then(|i| panes.get(&i)) {
+        g.topology = actions::topology::unpack(name, pane, &v["topology"]);
     }
     Some((tab, g))
 }

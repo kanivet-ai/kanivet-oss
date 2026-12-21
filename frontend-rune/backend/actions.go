@@ -42,6 +42,8 @@ func workspaceRoutes(r *gin.Engine, h *api.Handler, client *k8s.Client) {
 	chatRoutes(v)
 	spaces(v)
 	v.POST("/clusters/refresh", h.RefreshClusters)
+	v.POST("/clusters/status/batch", h.GetBatchClusterStatus)
+	v.POST("/workspace/bulk", bulkResources(client))
 	v.GET("/cluster-aliases", h.GetClusterAliases)
 	v.POST("/cluster-aliases", h.SetClusterAlias)
 	v.DELETE("/cluster-aliases/*clusterName", h.DeleteClusterAlias)
@@ -109,6 +111,7 @@ func workspaceRoutes(r *gin.Engine, h *api.Handler, client *k8s.Client) {
 	v.GET("/metrics/providers", h.GetAvailableMetricProviders)
 	v.POST("/metrics/pods/:namespace/:pod", h.QueryPodMetrics)
 	v.GET("/cluster/api-resources", h.ListAPIResources)
+	v.GET("/cluster/resource-schema/:group/:version/:kind", h.GetResourceSchema)
 	v.GET("/workspace/objects", catalog(client))
 	v.POST("/workspace", func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
@@ -313,6 +316,15 @@ func (q actionRequest) execute(ctx context.Context, client *k8s.Client) (gin.H, 
 	case "delete":
 		uid := types.UID(t.UID)
 		err = ri.Delete(ctx, t.Name, metav1.DeleteOptions{DryRun: dry, Preconditions: &metav1.Preconditions{UID: &uid, ResourceVersion: &t.ResourceVersion}})
+	case "clearFinalizers", "forceRefresh":
+		meta := gin.H{"uid": t.UID, "resourceVersion": t.ResourceVersion}
+		if q.Op == "clearFinalizers" {
+			meta["finalizers"] = []string{}
+		} else {
+			meta["annotations"] = gin.H{"kanivet.io/force-refreshed-at": time.Now().UTC().Format(time.RFC3339Nano)}
+		}
+		patch, _ := json.Marshal(gin.H{"metadata": meta})
+		_, err = ri.Patch(ctx, t.Name, types.MergePatchType, patch, metav1.PatchOptions{DryRun: dry})
 	case "scale", "restart":
 		if gvr.Group != "apps" {
 			return nil, fmt.Errorf("expected an apps workload")

@@ -11,6 +11,8 @@ pub enum Task {
     Assignments,
     Aliases,
     Contexts,
+    Metadata,
+    Statuses,
     Change,
     Auth,
     Profiles,
@@ -34,6 +36,12 @@ pub struct Manager {
     pub groups: Vec<Value>,
     pub assigned: Value,
     pub aliases: Value,
+    providers: BTreeMap<String, String>,
+    pub kubeconfigs: BTreeMap<String, String>,
+    statuses: Value,
+    last_status: Option<std::time::Instant>,
+    pub keyboard_nav: bool,
+    pointer_anchor: Option<(f32, f32)>,
     pub edit: Option<u64>,
     pub name: TextEdit,
     pub search: TextEdit,
@@ -69,7 +77,102 @@ pub struct Manager {
     queue: VecDeque<Value>,
 }
 pub const PROVIDERS: [&str; 3] = ["aws", "gcp", "azure"];
+
+#[derive(Debug, PartialEq)]
+pub struct ContextName<'a> {
+    pub provider: &'a str,
+    pub name: &'a str,
+    pub region: &'a str,
+}
 impl Manager {
+    // Match parseClusterName in the Electron renderer. Display names must never
+    // be used as kubeconfig identities (two accounts may share the same name).
+    pub fn parse<'a>(&'a self, context: &'a str) -> ContextName<'a> {
+        if let Some(raw) = context.strip_prefix("vcluster:")
+            && let Some((parent, name)) = raw.rsplit_once(':')
+            && let Some((host, ns)) = parent.rsplit_once(':')
+            && !host.is_empty()
+            && !ns.is_empty()
+            && !name.is_empty()
+        {
+            return ContextName {
+                provider: "vcluster",
+                name,
+                region: "",
+            };
+        }
+        if let Some(raw) = context.strip_prefix("arn:aws:eks:")
+            && let Some((region, rest)) = raw.split_once(':')
+            && let Some((account, name)) = rest.split_once(":cluster/")
+            && !region.is_empty()
+            && !account.is_empty()
+            && !account.contains(':')
+            && !name.is_empty()
+        {
+            return ContextName {
+                provider: "aws",
+                name,
+                region,
+            };
+        }
+        if let Some(raw) = context.strip_prefix("gke_")
+            && let Some((project, rest)) = raw.split_once('_')
+            && let Some((region, name)) = rest.split_once('_')
+            && !region.is_empty()
+            && !project.is_empty()
+            && !name.is_empty()
+        {
+            return ContextName {
+                provider: "gcp",
+                name,
+                region,
+            };
+        }
+        let provider = self
+            .providers
+            .get(context)
+            .map(String::as_str)
+            .filter(|v| PROVIDERS.contains(v))
+            .unwrap_or_else(|| {
+                if context.to_ascii_lowercase().contains("aks") || context.contains("azure") {
+                    "azure"
+                } else {
+                    "other"
+                }
+            });
+        ContextName {
+            provider,
+            name: context,
+            region: "",
+        }
+    }
+    pub fn group_name(&self, context: &str) -> &str {
+        let id = self.group(context);
+        if id == 0 {
+            return "";
+        }
+        self.groups
+            .iter()
+            .find(|r| r["id"] == id)
+            .map_or("", |r| val(r, "name"))
+    }
+    pub fn status(&self, context: &str) -> &Value {
+        &self.statuses[context]
+    }
+    pub fn keyboard(&mut self, active: bool) {
+        self.keyboard_nav = active;
+        self.pointer_anchor = None;
+    }
+    pub fn accepts_pointer(&mut self, x: f32, y: f32) -> bool {
+        if self.keyboard_nav {
+            let (ax, ay) = *self.pointer_anchor.get_or_insert((x, y));
+            if (ax - x).abs() <= 5. && (ay - y).abs() <= 5. {
+                return false;
+            }
+            self.keyboard(false);
+        }
+        true
+    }
     fn now() -> u64 {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -176,6 +279,10 @@ impl Manager {
         self.running.clear();
         self.queue.clear();
         self.loaded = false;
+        self.statuses = Value::Null;
+        self.last_status = None;
+        self.providers.clear();
+        self.kubeconfigs.clear();
         self.job = None;
         self.batch.clear();
         self.importing = None;
@@ -191,6 +298,12 @@ impl Manager {
         !self.running.is_empty() || !self.queue.is_empty()
     }
     pub fn caption<'a>(&'a self, context: &'a str) -> &'a str {
+        self.aliases[context]
+            .as_str()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| self.parse(context).name)
+    }
+    pub fn sort_name<'a>(&'a self, context: &'a str) -> &'a str {
         self.aliases[context]
             .as_str()
             .filter(|v| !v.is_empty())
@@ -236,6 +349,85 @@ impl Manager {
     }
 }
 impl Workspace {
+    pub fn quick_choices(&self) -> Vec<String> {
+        let q = self.desk.filter.text.to_lowercase();
+        let m = &self.manager;
+        let mut choices: Vec<_> = self
+            .desk
+            .clusters
+            .iter()
+            .filter(|name| {
+                q.is_empty()
+                    || name.to_lowercase().contains(&q)
+                    || m.caption(name).to_lowercase().contains(&q)
+                    || m.group_name(name).to_lowercase().contains(&q)
+            })
+            .collect();
+        choices.sort_by_cached_key(|name| {
+            let opened = self.desk.tabs.iter().any(|tab| &tab.cluster == *name);
+            let healthy = self.connected(name) == Some(true);
+            (!opened, !healthy, m.sort_name(name).to_lowercase())
+        });
+        choices.into_iter().cloned().collect()
+    }
+    pub fn connected(&self, name: &str) -> Option<bool> {
+        self.manager.status(name)["healthy"].as_bool().or_else(|| {
+            if self.demo
+                || (self.desk.current().cluster == name
+                    && self.desk.ready
+                    && self.desk.inventory.live)
+            {
+                Some(true)
+            } else {
+                None
+            }
+        })
+    }
+    fn cached_statuses(&mut self) {
+        if self.demo
+            || !self.desk.ready
+            || self.desk.tx.is_none()
+            || self.desk.picker != Some(Picker::Cluster)
+            || self.picker_page == 2
+            || self.desk.clusters.is_empty()
+            || self
+                .manager
+                .last_status
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(10))
+        {
+            return;
+        }
+        self.manager.last_status = Some(std::time::Instant::now());
+        // The picker must never initiate authentication or probe inactive clusters.
+        self.manage(
+            Statuses,
+            Method::Post,
+            "clusters/status/batch",
+            json!({"clusters":self.desk.clusters,"cachedOnly":true}),
+        );
+    }
+    pub fn reopen_find(&mut self) {
+        self.manager.search = TextEdit::default();
+        self.manager.edit = None;
+        self.manager.remove = None;
+        self.manager.assign = None;
+        self.manager.alias = None;
+        self.highlight = 0;
+        self.manager.keyboard(false);
+        self.desk.filter = TextEdit::default();
+        self.manager.last_status = None;
+        if !self.demo && self.desk.ready && self.desk.tx.is_some() {
+            self.load_groups();
+            self.read_picker(Metadata, "clusters");
+            self.cached_statuses();
+        }
+    }
+    pub fn cancel_group_edit(&mut self) -> bool {
+        self.manager.alias.take().is_some()
+            || self.manager.edit.take().is_some()
+            || self.manager.assign.take().is_some()
+            || self.manager.remove.take().is_some()
+    }
     pub fn close_picker(&mut self) {
         self.stop_discovery();
         self.desk.picker = None;
@@ -254,12 +446,14 @@ impl Workspace {
         match page {
             1 => self.load_groups(),
             2 => self.cloud_load(),
-            _ => self.highlight = 0,
+            _ => self.reopen_find(),
         }
     }
     pub fn sync_groups(&mut self) {
         if !self.demo && self.desk.tx.is_some() && self.desk.ready && !self.manager.loaded {
             self.load_groups();
+            self.read_picker(Metadata, "clusters");
+            self.cached_statuses();
         }
     }
     fn load_groups(&mut self) {
@@ -493,6 +687,7 @@ impl Workspace {
         }
     }
     pub fn poll_manager(&mut self) {
+        self.cached_statuses();
         if !self.manager.batch.is_empty() {
             self.read_picker(
                 Progress,
@@ -565,6 +760,9 @@ impl Workspace {
         let v = match res {
             Ok(v) => v,
             Err(e) => {
+                if matches!(t, Statuses | Metadata) {
+                    return;
+                }
                 if matches!(t, Login(_) | Cancel) {
                     m.job = None
                 }
@@ -579,13 +777,48 @@ impl Workspace {
             Groups => m.groups = list(&v, "groups").to_vec(),
             Assignments => m.assigned = v["assignments"].clone(),
             Aliases => m.aliases = v["aliases"].clone(),
-            Contexts => {
+            Statuses => {
+                if let Some(latest) = v["statuses"].as_object() {
+                    if let Some(cache) = m.statuses.as_object_mut() {
+                        cache.extend(latest.clone());
+                    } else {
+                        m.statuses = v["statuses"].clone();
+                    }
+                }
+            }
+            Contexts | Metadata => {
+                m.kubeconfigs = list(&v, "clusters")
+                    .iter()
+                    .filter_map(|r| {
+                        Some((
+                            r["name"].as_str()?.to_owned(),
+                            r["kubeconfig"].as_str()?.to_owned(),
+                        ))
+                    })
+                    .collect();
+                m.providers = list(&v, "clusters")
+                    .iter()
+                    .filter_map(|r| {
+                        Some((
+                            r["name"].as_str()?.to_owned(),
+                            r["provider"].as_str()?.to_owned(),
+                        ))
+                    })
+                    .collect();
+                if t == Metadata {
+                    return;
+                }
+                m.pending.retain(|_, a| !matches!(a, Metadata | Statuses));
                 self.desk.clusters = list(&v, "clusters")
                     .iter()
                     .filter_map(|r| r["name"].as_str().map(str::to_owned))
                     .collect();
                 self.desk.clusters.sort();
-                self.desk.clusters.dedup()
+                self.desk.clusters.dedup();
+                self.highlight = 0;
+                m.last_status = None;
+                m.statuses = Value::Null;
+                self.cached_statuses();
             }
             Change => {
                 m.alias = None;
@@ -838,5 +1071,132 @@ impl Workspace {
             }
         }
         self.start_sources();
+    }
+}
+
+#[cfg(test)]
+mod quick_tests {
+    use super::*;
+    use crate::tests::{click, input, settle};
+    use rune::{Env, KeyEvent, Runtime};
+
+    #[test]
+    fn short_names_aliases_and_groups_keep_exact_context_identity() {
+        let mut s = Workspace::default();
+        fixture::open(&mut s, "picker", true);
+        let eks = "arn:aws:eks:eu-west-1:123:cluster/example";
+        let gke = "gke_project_us-west1_example";
+        s.desk.clusters = vec![eks.into(), gke.into(), "aks-stage".into()];
+        s.manager.groups = vec![json!({"id":7,"name":"Équipe"})];
+        s.manager.assigned = json!({(eks):7});
+        assert_eq!(s.manager.caption(eks), "example");
+        assert_eq!(s.manager.caption(gke), "example");
+        assert_eq!(s.manager.parse(eks).region, "eu-west-1");
+        assert_eq!(s.manager.parse(gke).region, "us-west1");
+        assert_eq!(s.manager.parse("vcluster:parent:ns:test").name, "test");
+        assert_eq!(s.manager.parse("aks-stage").provider, "azure");
+        s.manager.aliases = json!({(eks):"Production"});
+        for q in ["équi", "prod", "EU-west"] {
+            s.desk.filter = TextEdit::new(q);
+            assert_eq!(s.options(), [eks]);
+        }
+        s.desk.filter = TextEdit::new("us-west");
+        assert_eq!(s.options(), [gke]);
+    }
+
+    #[test]
+    fn online_first_uses_only_cached_health_and_keeps_contexts_on_metadata_refresh() {
+        let mut s = Workspace::default();
+        s.desk.receive(engine::Update::Ready(vec![
+            "offline".into(),
+            "online".into(),
+            "unknown".into(),
+        ]));
+        let (sender, rx) = mpsc::channel();
+        s.desk.tx = Some(sender);
+        s.pick(Picker::Cluster);
+        s.poll_manager();
+        let calls: Vec<_> = rx
+            .try_iter()
+            .filter_map(|req| {
+                if let Request::Manage(_, Method::Post, path, body) = req {
+                    Some((path, body))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(
+            calls,
+            [(
+                "clusters/status/batch".into(),
+                json!({"clusters":s.desk.clusters,"cachedOnly":true})
+            )]
+        );
+        s.managed(
+            Metadata,
+            Ok(json!({"clusters":[{"name":"online","provider":"aws","kubeconfig":"config.dev"}]})),
+        );
+        assert_eq!(s.manager.parse("online").provider, "aws");
+        assert_eq!(s.manager.kubeconfigs["online"], "config.dev");
+        s.managed(Statuses, Ok(json!({"statuses":{"online":{"healthy":true,"responseTimeMs":9},"offline":{"healthy":false}}})));
+        assert_eq!(s.connected("unknown"), None);
+        assert_eq!(s.options(), ["online", "offline", "unknown"]);
+        s.manager.keyboard(true);
+        assert!(!s.manager.accepts_pointer(120., 60.));
+        assert!(!s.manager.accepts_pointer(123., 60.));
+        assert!(s.manager.accepts_pointer(126., 60.));
+    }
+
+    #[test]
+    fn search_arrows_enter_and_double_escape_go_through_the_modal() {
+        let mut s = Workspace::default();
+        fixture::open(&mut s, "picker", true);
+        let mut rt = Runtime::new(s, view::render, (1440., 900.), Env::new(true, 1.));
+        rt.frame(0.);
+        settle(&mut rt);
+        input(&mut rt, "picker-search", "demo");
+        rt.key(KeyEvent::from(Key::Down));
+        settle(&mut rt);
+        assert_eq!(rt.state.highlight, 1);
+        rt.key(KeyEvent::from(Key::Escape));
+        settle(&mut rt);
+        assert_eq!(rt.state.desk.picker, Some(Picker::Cluster));
+        rt.key(KeyEvent::from(Key::Escape));
+        settle(&mut rt);
+        assert!(rt.state.desk.picker.is_none());
+        click(&mut rt, "open-cluster");
+        input(&mut rt, "picker-search", "demo");
+        rt.key(KeyEvent::from(Key::Down));
+        settle(&mut rt);
+        rt.key(KeyEvent::from(Key::Enter));
+        settle(&mut rt);
+        assert_eq!(rt.state.desk.current().cluster, "demo-local");
+    }
+
+    #[test]
+    fn quick_find_reset_group_search_and_cancel_edit() {
+        let mut s = Workspace::default();
+        fixture::open(&mut s, "picker", true);
+        s.manager.groups = vec![json!({"id":7,"name":"Production"})];
+        s.manager.assigned = json!({"demo-west":7});
+        let mut rt = Runtime::new(s, view::render, (1440., 900.), Env::new(true, 1.));
+        rt.frame(0.);
+        settle(&mut rt);
+        input(&mut rt, "picker-search", "prod");
+        assert_eq!(rt.state.options(), ["demo-west"]);
+        click(&mut rt, "picker-tab-1");
+        input(&mut rt, "group-search", "east");
+        assert!(rt.find("open-demo-east").is_some());
+        assert!(rt.find("open-demo-local").is_none());
+        click(&mut rt, "alias-demo-east");
+        assert!(rt.find("alias").is_some());
+        rt.key(KeyEvent::from(Key::Escape));
+        settle(&mut rt);
+        assert!(rt.find("alias").is_none());
+        click(&mut rt, "picker-tab-0");
+        assert_eq!(rt.state.options().len(), 3);
+        click(&mut rt, "choice-demo-west");
+        assert_eq!(rt.state.desk.current().cluster, "demo-west");
     }
 }

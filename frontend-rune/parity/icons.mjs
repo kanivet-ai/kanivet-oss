@@ -1,6 +1,6 @@
 // Port the actual inline vectors (Kanivet, Radix) from the pinned test window.
 // Do not use rasterized reference images in the native binary.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 const icons = (name) =>
   JSON.parse(
     readFileSync('target/parity/reference/' + name + '-dark.json'),
@@ -137,6 +137,19 @@ for (const category of ['config', 'storage', 'rbac', 'cluster']) {
     more['ROW_' + resource.name.toUpperCase()] = icon;
   }
 }
+const bulkIcons = ['BULK_DELETE', 'BULK_FINALIZERS', 'BULK_REFRESH', 'BULK_COMPARE'];
+const capturedBulk = existsSync('target/actions/reference/actions-menu.json');
+if (capturedBulk) {
+  const menu = action('actions-menu').filter((e) => e.key === 'bulk-action-icon');
+  for (const [i, name] of bulkIcons.entries()) {
+    if (!menu[i]) throw Error('Missing bulk action icon ' + name);
+    more[name] = menu[i];
+  }
+}
+// ResourceList.css draws the checkmark with two rotated borders.
+more.TABLE_CHECK = {
+  svg: '<svg viewBox="0 0 14 14" fill="none"><path d="M3.3 6.7L6 9.4L11 4.4" stroke="currentColor" stroke-width="1.6"/></svg>',
+};
 for (const [name, n] of Object.entries({ ...map, KUBE: -1, ...more })) {
   const svg = (
     typeof n === 'object' ? n : n < 0 ? icons('picker')[17] : base[n]
@@ -159,8 +172,10 @@ for (const [name, n] of Object.entries({ ...map, KUBE: -1, ...more })) {
 }
 const file = 'src/native/workspace/icons.rs';
 // ReplicaSets remain available through command search.
-const previous = readFileSync(file, 'utf8')
-  .split('\n')
-  .find((line) => line.startsWith('pub static REPLICA:'));
-if (!previous) throw Error('Missing original ReplicaSet icon');
-writeFileSync(file, out + previous + '\n');
+const previous = readFileSync(file, 'utf8').split('\n');
+for (const name of [...(capturedBulk ? [] : bulkIcons), 'REPLICA']) {
+  const line = previous.find((entry) => entry.startsWith('pub static ' + name + ':'));
+  if (!line) throw Error('Missing original ' + name + ' icon');
+  out += line + '\n';
+}
+writeFileSync(file, out);

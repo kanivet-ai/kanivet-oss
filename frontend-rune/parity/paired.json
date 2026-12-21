@@ -252,5 +252,59 @@
       ]
     ],
     "required": "source-aws-demo-east"
+  },
+  "selected": {
+    "scene": "pods",
+    "steps": [
+      [
+        "check-0",
+        ".resource-table tbody tr:nth-child(1) .checkbox-column input"
+      ],
+      [
+        "check-1",
+        ".resource-table tbody tr:nth-child(2) .checkbox-column input"
+      ]
+    ],
+    "required": "bulk-actions"
+  },
+  "actions-menu": {
+    "scene": "pods",
+    "steps": [
+      [
+        "check-0",
+        ".resource-table tbody tr:nth-child(1) .checkbox-column input"
+      ],
+      [
+        "check-1",
+        ".resource-table tbody tr:nth-child(2) .checkbox-column input"
+      ],
+      [
+        "bulk-actions",
+        ".bulk-actions-button"
+      ]
+    ],
+    "required": "option-3"
+  },
+  "compare": {
+    "scene": "pods",
+    "steps": [
+      [
+        "check-0",
+        ".resource-table tbody tr:nth-child(1) .checkbox-column input"
+      ],
+      [
+        "check-1",
+        ".resource-table tbody tr:nth-child(2) .checkbox-column input"
+      ],
+      [
+        "bulk-actions",
+        ".bulk-actions-button"
+      ],
+      [
+        "option-3",
+        ".bulk-actions-menu .bulk-action-item:nth-child(4)"
+      ]
+    ],
+    "required": "compare-diff"
   }
 }

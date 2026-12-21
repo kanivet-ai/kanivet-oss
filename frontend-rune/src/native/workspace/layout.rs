@@ -6,7 +6,7 @@ fn file() -> Option<PathBuf> {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
     Some(PathBuf::from(home).join(".kanivet-workspace-actions").join(
         if std::env::args().any(|a| a == "--picker") {
-            "picker-layout-v1.json"
+            "picker-layout-v2.json"
         } else {
             "layout-v1.json"
         },
@@ -49,8 +49,15 @@ fn snapshot(s: &Workspace) -> Value {
     json!({"discovery":s.manager.cache,"labels":s.labels,"controls":s.controls_open,"session":super::session::snapshot(s),"sidebar":s.sidebar,"inspector":s.inspector,"dock":s.dock,"wrap":s.wrap,"timestamps":s.timestamps,"dark":s.dark,"columns":s.resize})
 }
 pub fn restore(s: &mut Workspace) {
-    if let Some(path) = file()
-        && std::fs::metadata(&path).is_ok_and(|m| m.len() <= 4 * 1024 * 1024)
+    // Seed the new picker profile from the older preview exactly once.
+    // Writes always go to the new path, even if both previews are open.
+    if let Some(path) = file().map(|path| {
+        if path.ends_with("picker-layout-v2.json") && !path.exists() {
+            path.with_file_name("picker-layout-v1.json")
+        } else {
+            path
+        }
+    }) && std::fs::metadata(&path).is_ok_and(|m| m.len() <= 4 * 1024 * 1024)
         && let Ok(bytes) = std::fs::read(path)
         && let Ok(value) = serde_json::from_slice(&bytes)
     {

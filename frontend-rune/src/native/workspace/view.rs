@@ -482,7 +482,8 @@ fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
             let name = val(r, "name");
             let group = val(r, "group");
             let kind = KINDS.into_iter().find(|k| k.1 == name && k.2 == group);
-            let active = s.grid.pane_of(s.grid.highlighted).is_some()
+            let active = !matches!(s.panel.page, Page::Topology | Page::Compare)
+                && s.grid.pane_of(s.grid.highlighted).is_some()
                 && Some(s.list(s.grid.highlighted).current().kind) == kind;
             let number = s
                 .count(group, name)
@@ -592,7 +593,13 @@ fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
     ] {
         if let Some(icon) = svg {
             if matches(name) {
-                let item = leaf(name, name, icon, 0, false);
+                let item = leaf(
+                    name,
+                    name,
+                    icon,
+                    0,
+                    name == "Topology" && s.panel.page == Page::Topology,
+                );
                 tree = tree.child(match name {
                     "Topology" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Topology)),
                     "Network" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Network)),
@@ -732,7 +739,11 @@ fn ns_menu(s: &Workspace, p: P, w: f32, h: f32, x: f32, cw: f32, y: f32) -> El {
 fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
     let d = &s.desk;
 
-    let choices = s.options();
+    let choices = if s.picker_page == 0 {
+        s.options()
+    } else {
+        Vec::new()
+    };
     let selected = s.highlight.min(choices.len().saturating_sub(1));
     let compact = width <= 900.;
     let mw = if compact {
@@ -745,17 +756,18 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
     } else {
         (height - 80.).min(if width >= 1600. { 800. } else { 720. })
     };
-    let mut tabs = row().h(26.).gap(2.).padding(2.).radius(7.).fill(p.ctrl);
+    let mut tabs = row().h(26.).gap(1.).padding(2.).radius(7.).fill(p.ctrl);
     for (idx, label_str) in ["Quick Find", "Manage Groups", "Cloud Discovery"]
         .into_iter()
         .enumerate()
     {
         let b = area(format!("picker-tab-{idx}"), label_str, p)
             .h(22.)
+            .w([85.390625, 115.15625, 118.453125][idx])
             .center()
-            .px(12.)
             .radius(5.)
             .fill(if idx == s.picker_page { p.card } else { CLEAR })
+            .hover(CLEAR)
             .child(label(
                 label_str,
                 12.,
@@ -767,6 +779,7 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
     let input = field(&d.filter, "picker-search", "Search clusters...", p, 32.)
         .on_edit(|s: &mut Workspace| {
             s.highlight = 0;
+            s.manager.keyboard(true);
             &mut s.desk.filter
         })
         .on_mount_any(|tx| tx.focus("picker-search", false))
@@ -801,6 +814,37 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
         .role("dialog")
         .label("Cluster selector")
         .modal(true, |s: &mut Workspace| s.close_picker())
+        // Modal key previews run before Rune dismisses a dialog or edits its field.
+        .on_key_preview(|s: &mut Workspace, e, tx| {
+            if (e.is_command('f') || e.is_command('F')) && s.picker_page < 2 {
+                tx.focus(
+                    if s.picker_page == 1 {
+                        "group-search"
+                    } else {
+                        "picker-search"
+                    },
+                    false,
+                );
+                return true;
+            }
+            if s.picker_page == 1 && e.key == Key::Escape {
+                return s.cancel_group_edit();
+            }
+            if s.picker_page != 0 || tx.focused() != Some("picker-search") {
+                return false;
+            }
+            match e.key {
+                Key::Escape => tx.blur(),
+                Key::Up | Key::Down => {
+                    s.key(e);
+                    if let Some(v) = s.options().get(s.highlight) {
+                        tx.scroll_into_view(format!("choice-{v}"));
+                    }
+                }
+                _ => return false,
+            }
+            true
+        })
         .child(
             row()
                 .w_full()
@@ -811,7 +855,10 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
                 .child(tabs)
                 .child(space())
                 .child(
-                    tool("cancel", "Close", &i::X, p)
+                    area("cancel", "Close", p)
+                        .size(28., 28.)
+                        .center()
+                        .child(pic(&i::X, 15., p.sub))
                         .on_press(|s: &mut Workspace| s.close_picker()),
                 ),
         )
@@ -820,45 +867,7 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
         sheet = sheet.child(picker::body(s, p, mw, mh, compact));
     } else {
         sheet = sheet
-            .child(
-                row()
-                    .w_full()
-                    .h(56.)
-                    .center_y()
-                    .px(18.)
-                    .gap(12.)
-                    .child(search(input, p, 32.).grow(1.).min_w(0.))
-                    .child(
-                        row()
-                            .w(209.)
-                            .gap(6.)
-                            .center_y()
-                            .child(
-                                mono("↑↓", 10., 400., p.sub)
-                                    .px(6.)
-                                    .py(2.)
-                                    .radius(4.)
-                                    .fill(p.ctrl),
-                            )
-                            .child(label("navigate", 11., 400., p.dim))
-                            .child(
-                                mono("↵", 10., 400., p.sub)
-                                    .px(6.)
-                                    .py(2.)
-                                    .radius(4.)
-                                    .fill(p.ctrl),
-                            )
-                            .child(label("select", 11., 400., p.dim))
-                            .child(
-                                mono("esc", 10., 400., p.sub)
-                                    .px(5.)
-                                    .py(2.)
-                                    .radius(4.)
-                                    .fill(p.ctrl),
-                            )
-                            .child(label("close", 11., 400., p.dim)),
-                    ),
-            )
+            .child(picker::search_header(input, p, mw))
             .child(hline(p));
         if d.ready
             && d.current().cluster.is_empty()
@@ -882,28 +891,8 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
             }
         }
         if !d.ready || choices.is_empty() {
-            sheet = sheet.child(
-                fill()
-                    .center()
-                    .child(label(
-                        if !d.ready {
-                            &d.backend
-                        } else {
-                            "No matching clusters"
-                        },
-                        13.,
-                        400.,
-                        p.sub,
-                    ))
-                    .child(
-                        area("reload", "Reload contexts", p)
-                            .padding(10.)
-                            .child(label("Reload contexts", 13., 500., p.blue))
-                            .on_press(|s: &mut Workspace| s.desk.send(engine::Request::Clusters)),
-                    ),
-            )
+            sheet = sheet.child(picker::empty(d, p));
         } else {
-            let s_is_demo = s.demo;
             let keys = Rc::new(choices);
             let vals = keys.clone();
             let items = col()
@@ -913,38 +902,10 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
                     keys.len(),
                     44.,
                     move |_: &Workspace, n| format!("choice-{}", keys[n]).into(),
-                    move |s: &Workspace, n| {
-                        let active = n == selected;
-                        let v = vals[n].clone();
-                        let name = v.clone();
-                        let mut b = area("choice", &v, p)
-                            .w_full()
-                            .h(44.)
-                            .px(10.)
-                            .gap(10.)
-                            .radius(8.)
-                            .fill(if active { p.blue } else { CLEAR })
-                            .child(
-                                el().size(28., 28.)
-                                    .radius(7.)
-                                    .fill(if active { WHITE.alpha(0.22) } else { p.ctrl })
-                                    .child(pic(&i::KUBE, 16., p.blue)),
-                            )
-                            .child(label(
-                                s.manager.caption(&v),
-                                13.,
-                                if active { 500. } else { 400. },
-                                if active { WHITE } else { p.fg },
-                            ))
-                            .child(space());
-                        if s_is_demo {
-                            b = b.child(dot(7., p.green))
-                        }
-                        b.on_press(move |s: &mut Workspace| s.choose(&name))
-                    },
+                    move |s: &Workspace, n| picker::choice(s, &vals[n], n, selected, p),
                 );
             sheet = sheet.child(
-                fill().px(10.).py(8.).child(
+                fill().px(10.).pt(8.).pb(10.).child(
                     fill()
                         .key(format!("choices-{}", d.filter.text))
                         .scroll(ScrollSpec {
@@ -959,6 +920,7 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
         .size(width, height)
         .fill(Color::BLACK.alpha(if p.dark { 0.38 } else { 0.18 }))
         .center()
+        .on_background_press(|s: &mut Workspace| s.close_picker())
         .child(sheet)
 }
 fn grip(key: &str, w: f32, h: f32, p: P) -> El {
@@ -966,6 +928,64 @@ fn grip(key: &str, w: f32, h: f32, p: P) -> El {
         .size(w, h)
         .hover(p.blue.alpha(0.36))
         .press(p.blue)
+}
+fn selection_tint(p: P) -> Color {
+    p.blue.alpha(if p.dark { 0.18 } else { 0.12 })
+}
+fn selection_tools(count: usize, id: Id, p: P, open: bool) -> El {
+    let count = row()
+        .h(18.)
+        .px(7.)
+        .gap(4.)
+        .center_y()
+        .radius(5.)
+        .fill(selection_tint(p))
+        .child(
+            label(format!("{count} selected"), 11., 600., p.blue)
+                .font(TextStyle::new(11., 600.).features("'tnum' 1")),
+        )
+        .child(
+            area(key_in(id, "clear-selection"), "Clear selection", p)
+                .size(16., 16.)
+                .center()
+                .radius(4.)
+                .hover_group()
+                .child(pic(&i::X, 11., p.dim).group_color(p.fg))
+                .on_press(move |s: &mut Workspace| s.filter_mut(id).checked.clear()),
+        );
+    let hovered = rgb(if p.dark { 0x383839 } else { 0xf4f4f4 });
+    let button = area(key_in(id, "bulk-actions"), "Actions", p)
+        .h(24.)
+        .px(9.)
+        .gap(5.)
+        .fill(if open { hovered } else { p.card })
+        .hover(CLEAR)
+        .hover_fill(hovered)
+        .box_shadow(rune::Shadow {
+            spread: 0.5,
+            color: if p.dark {
+                WHITE.alpha(0.14)
+            } else {
+                Color::BLACK.alpha(0.13)
+            },
+            ..Default::default()
+        })
+        .shadow(1., 2., Color::BLACK.alpha(0.08))
+        .child(label("Actions", 11.5, 500., p.fg))
+        .child(pic(&i::DOWN, 12., p.dim.alpha(0.6)))
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+            s.grid.focus_list(id);
+            // Anchor to the actual right edge, including split-pane and multi-digit counts.
+            tx.read_layout(
+                key_in(id, "bulk-actions"),
+                move |s: &mut Workspace, rect, _| {
+                    if let Some([x, y, w, h]) = rect {
+                        s.menu = Some((Menu::Bulk(id), x + w, y + h + 4.));
+                    }
+                },
+            );
+        });
+    row().h(24.).center_y().gap(10.).child(count).child(button)
 }
 fn controls(s: &Workspace, p: P, w: f32, n: usize, id: Id) -> El {
     let t = s.list(id).current();
@@ -990,6 +1010,22 @@ fn controls(s: &Workspace, p: P, w: f32, n: usize, id: Id) -> El {
         s.grid.focus_list(id);
         &mut s.filter_mut(id).query
     });
+    let selected = s.filter(id).map_or(0, |f| f.checked.len());
+    let open = matches!(s.menu, Some((Menu::Bulk(list), _, _)) if list == id);
+    if selected > 0 && w < 555. {
+        let compact = row()
+            .key(key_in(id, "controls"))
+            .size(w, 39.)
+            .px(8.)
+            .gap(6.)
+            .center_y()
+            .clip_rounded(0.)
+            .child(selection_tools(selected, id, p, open));
+        if w < 270. {
+            return compact;
+        }
+        return compact.child(search(query, p, 28.).grow(1.).min_w(0.));
+    }
     let squeeze = (588. - w).max(0.);
     let ns_width = (186. - 0.85 * squeeze).max(160.);
     let mut r = row()
@@ -999,7 +1035,12 @@ fn controls(s: &Workspace, p: P, w: f32, n: usize, id: Id) -> El {
         .center_y()
         .gap(10.)
         .clip_rounded(0.)
-        .child(label("Namespaces:", 11.5, 400., p.sub).w(74.5).min_w(74.5))
+        .child(
+            text("Namespaces:")
+                .font(TextStyle::new(12., 400.).lh(18.))
+                .color(p.sub)
+                .w(74.46875),
+        )
         .child(
             area(key_in(id, "namespace"), "Namespaces", p)
                 .h(28.)
@@ -1028,15 +1069,21 @@ fn controls(s: &Workspace, p: P, w: f32, n: usize, id: Id) -> El {
                 .child(label(n.to_string(), 11.5, 400., p.sub))
                 .child(label("items", 11.5, 400., p.sub))
         } else {
-            label(format!("{n} items"), 11.5, 400., p.sub).w(49.)
+            label(format!("{n} items"), 11.5, 400., p.sub).min_w(47.53125)
         });
+    if selected > 0 {
+        r = r.child(selection_tools(selected, id, p, open));
+    }
     if squeeze == 0. {
         r = r.child(space())
     }
-    let mut control =
-        search(query, p, 28.)
-            .w(230.)
-            .fill(if p.dark { rgb(0x353539) } else { rgb(0xefeff0) });
+    let mut control = search(query, p, 28.)
+        .w(if selected > 0 {
+            (w - 557.).clamp(0., 230.)
+        } else {
+            230.
+        })
+        .fill(if p.dark { rgb(0x353539) } else { rgb(0xefeff0) });
     if filtered {
         control = control
             .child(
@@ -1054,7 +1101,11 @@ fn controls(s: &Workspace, p: P, w: f32, n: usize, id: Id) -> El {
                     }),
             );
     }
-    r.child(control)
+    if selected > 0 && w < 663. {
+        r
+    } else {
+        r.child(control)
+    }
 }
 #[derive(Clone, Copy)]
 struct Column(&'static str, Option<Sort>, f32);
@@ -1089,21 +1140,52 @@ fn columns(k: Kind, s: &Workspace, w: f32) -> Vec<Column> {
     }
     v
 }
-fn tick(checked: bool, p: P) -> El {
+fn tick(checked: bool, selected: bool, p: P) -> El {
+    let bg = match (checked, selected) {
+        (true, true) => WHITE,
+        (true, false) => p.blue,
+        (false, true) => WHITE.alpha(0.25),
+        (false, false) => p.card,
+    };
     let b = el()
-        .size(16., 16.)
-        .radius(5.)
-        .border(1., p.line.alpha(0.7))
-        .fill(if checked { p.blue } else { p.card })
+        .size(14., 14.)
+        .radius(4.)
+        .fill(bg)
+        .group_fill(rgb(if p.dark { 0x383839 } else { 0xf4f4f4 }))
         .center();
     if checked {
-        b.child(label("✓", 12., 600., WHITE))
+        b.shadow(0.5, 1., Color::BLACK.alpha(0.12)).child(pic(
+            &i::TABLE_CHECK,
+            14.,
+            if selected { p.blue } else { WHITE },
+        ))
     } else {
-        b
+        b.box_shadow(rune::Shadow {
+            spread: 0.5,
+            color: if selected {
+                WHITE.alpha(0.4)
+            } else if p.dark {
+                WHITE.alpha(0.14)
+            } else {
+                Color::BLACK.alpha(0.13)
+            },
+            ..Default::default()
+        })
     }
 }
-fn header(s: &Workspace, p: P, cols: &[Column], w: f32, id: Id) -> El {
-    let t = s.list(id).current();
+fn header(s: &Workspace, p: P, cols: &[Column], w: f32, id: Id, keys: &[String]) -> El {
+    let d = s.list(id);
+    let t = d.current();
+    let all_checked = !keys.is_empty()
+        && s.filter(id).is_some_and(|f| {
+            f.checked.len() >= keys.len()
+                && keys.iter().all(|key| {
+                    d.inventory
+                        .rows
+                        .get(key)
+                        .is_some_and(|item| f.checked.get(key) == Some(&item.uid))
+                })
+        });
     let mut head = row().size(w, 26.).center_y();
     for (idx, &Column(name, sort, width)) in cols.iter().enumerate() {
         if idx == 0 {
@@ -1111,23 +1193,15 @@ fn header(s: &Workspace, p: P, cols: &[Column], w: f32, id: Id) -> El {
                 area(key_in(id, "select-all"), "Select all rows", p)
                     .w(width)
                     .h_full()
-                    .pl(8.)
-                    .child(tick(s.filter(id).is_some_and(|f| !f.checked.is_empty()), p))
+                    .pl(6.)
+                    .pt(1.65625)
+                    .hover_group()
+                    .hover(CLEAR)
+                    .center()
+                    .child(tick(all_checked, false, p))
                     .on_press(move |s: &mut Workspace| {
                         s.grid.focus_list(id);
-                        let all = s
-                            .visible_in(id)
-                            .into_iter()
-                            .map(String::from)
-                            .collect::<Vec<_>>();
-                        let checked = &mut s.filter_mut(id).checked;
-                        if all.iter().all(|key| checked.contains(key)) {
-                            for key in all {
-                                checked.remove(&key);
-                            }
-                        } else {
-                            checked.extend(all)
-                        }
+                        s.toggle_all(id);
                     }),
             );
             continue;
@@ -1169,8 +1243,10 @@ fn resource_row(s: &Workspace, p: P, item: &Item, cols: &[Column], w: f32, n: us
     let d = s.list(id);
     let key = item.key.clone();
 
-    let selected =
-        d.selected.as_ref() == Some(&key) || s.filter(id).is_some_and(|f| f.checked.contains(&key));
+    let selected = d.selected.as_ref() == Some(&key);
+    let checked = s
+        .filter(id)
+        .is_some_and(|f| f.checked.get(&key) == Some(&item.uid));
     let fg = if selected { WHITE } else { p.fg };
     let ns = if selected { WHITE } else { p.blue };
     let bg = if selected {
@@ -1184,7 +1260,8 @@ fn resource_row(s: &Workspace, p: P, item: &Item, cols: &[Column], w: f32, n: us
         .size(w, 30.)
         .radius(0.)
         .fill(bg)
-        .hover(if selected { p.blue } else { p.hover });
+        .hover_group()
+        .hover(bg);
     for &Column(name, sort, width) in cols {
         let check = key.clone();
         let cell = if let Some(Sort::Field(index)) = sort {
@@ -1193,21 +1270,16 @@ fn resource_row(s: &Workspace, p: P, item: &Item, cols: &[Column], w: f32, n: us
         } else {
             match name {
                 "" => area(key_in(id, &format!("check-{n}")), "Select row", p)
-                    .pl(2.)
+                    .w((width - 6.).max(14.))
                     .h(26.)
-                    .child(
-                        if selected && !s.filter(id).is_some_and(|f| f.checked.contains(&key)) {
-                            el().size(16., 16.).radius(5.).fill(WHITE.alpha(0.25))
-                        } else {
-                            tick(s.filter(id).is_some_and(|f| f.checked.contains(&key)), p)
-                        },
-                    )
+                    .pt(2.421875)
+                    .hover_group()
+                    .center()
+                    .hover(CLEAR)
+                    .child(tick(checked, selected, p))
                     .on_press(move |s: &mut Workspace| {
                         s.grid.focus_list(id);
-                        let checked = &mut s.filter_mut(id).checked;
-                        if !checked.remove(&check) {
-                            checked.insert(check.clone());
-                        }
+                        s.toggle_check(id, &check);
                     }),
                 "Name" => label(&item.name, 12.5, 400., fg).help(item.name.clone()),
                 "Namespace" => label(&item.ns, 12.5, 400., ns),
@@ -1269,6 +1341,20 @@ fn resource_row(s: &Workspace, p: P, item: &Item, cols: &[Column], w: f32, n: us
                 .w(width)
                 .pl(6.)
                 .center_y()
+                // As in the DOM, the stripe belongs to the row, while checked
+                // and hover fills replace one another on its cells.
+                .fill(if checked && !selected {
+                    selection_tint(p)
+                } else {
+                    CLEAR
+                })
+                .group_fill(if selected {
+                    CLEAR
+                } else if p.dark {
+                    WHITE.alpha(0.055)
+                } else {
+                    Color::BLACK.alpha(0.045)
+                })
                 .clip_rounded(0.)
                 .child(cell),
         );
@@ -1316,7 +1402,7 @@ fn table(s: &Workspace, p: P, w: f32, h: f32, id: Id, head: El) -> El {
         .w(cw)
         .pb(bottom)
         .h_full()
-        .child(header(s, p, &cols, cw, id))
+        .child(header(s, p, &cols, cw, id, &keys))
         .child(thin_line(hair(p)));
     let offset = rune::Live::new([0., 0.]);
     let track_h = (h - 76. - bottom - if d.inventory.live { 0. } else { 25. }).max(0.);
@@ -2924,7 +3010,7 @@ pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     if s.commands.is_some() || s.shortcuts_open {
         root = root.child(palette::modal(s, p, w, h))
     }
-    if s.panel.page != Page::Closed {
+    if !matches!(s.panel.page, Page::Closed | Page::Topology | Page::Compare) {
         root = root.child(panels::render(s, p, w, h, bounds, editor_dock))
     }
     if let Some(msg) = &s.notice {

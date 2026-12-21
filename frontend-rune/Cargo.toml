@@ -19,6 +19,7 @@ regex = "1.12"
 fancy-regex = { version = "0.21.0", default-features = false, features = ["std", "unicode"] }
 vt100 = "0.16"
 base64 = "0.23"
+yaml-rust2 = { version = "0.13.2", default-features = false }
 
 [[bin]]
 name = "kanivet-workspace"
