@@ -1,0 +1,166 @@
+use super::*;
+use engine::{
+    Request, enc,
+    transport::{Input, Output},
+};
+use std::sync::mpsc::{SyncSender, sync_channel};
+pub struct Terminal {
+    pub id: u64,
+    pub parser: vt100::Parser,
+    pub status: String,
+    pub ready: bool,
+    pub container: String,
+    input: SyncSender<Input>,
+}
+impl Terminal {
+    pub fn update(&mut self, token: u64, msg: Output) {
+        if token != self.id {
+            return;
+        }
+        match msg {
+            Output::Ready => {
+                self.ready = true;
+                self.status = "Connected".into();
+            }
+            Output::Closed(text) => {
+                self.ready = false;
+                self.status = text;
+            }
+            Output::Bytes(bytes) => self.parser.process(&bytes),
+        }
+    }
+    fn send(&mut self, input: Input) {
+        if self.input.try_send(input).is_err() {
+            self.status = "Terminal input unavailable. Check the connection.".into();
+        }
+    }
+    pub fn resize(&mut self, width: f32, height: f32) {
+        let size = (
+            ((height - 12.) / 17.).floor().clamp(5., 120.) as u16,
+            ((width - 18.) / 8.).floor().clamp(16., 280.) as u16,
+        );
+        if self.parser.screen().size() != size {
+            self.parser.screen_mut().set_size(size.0, size.1);
+            self.send(Input::Size(size.1, size.0))
+        }
+    }
+    pub fn paste(&mut self, text: &str) {
+        if !self.ready {
+            return;
+        }
+        let data = if self.parser.screen().bracketed_paste() {
+            format!("\x1b[200~{text}\x1b[201~")
+        } else {
+            text.to_string()
+        };
+        self.send(Input::Data(data))
+    }
+    pub fn scroll(&mut self, delta: isize) {
+        let screen = self.parser.screen_mut();
+        screen.set_scrollback(screen.scrollback().saturating_add_signed(delta));
+    }
+    pub fn key(&mut self, e: &rune::KeyEvent) -> bool {
+        if !self.ready {
+            return false;
+        }
+        let screen = self.parser.screen();
+        let k = match &e.key {
+            Key::Text(s) if e.mods.ctrl && s.len() == 1 => {
+                ((s.as_bytes()[0] & 0x1f) as char).to_string()
+            }
+            Key::Command(c) if e.mods.ctrl && c.is_ascii() => {
+                ((*c as u8 & 0x1f) as char).to_string()
+            }
+            Key::Text(s) if !e.mods.cmd => s.clone(),
+            Key::Enter => "\r".into(),
+            Key::Tab if e.mods.shift => "\x1b[Z".into(),
+            Key::Tab => "\t".into(),
+            Key::Backspace => "\x7f".into(),
+            Key::Delete => "\x1b[3~".into(),
+            Key::Escape => "\x1b".into(),
+            Key::Up | Key::Down | Key::Left | Key::Right | Key::Home | Key::End => {
+                let letter = match e.key {
+                    Key::Up => "A",
+                    Key::Down => "B",
+                    Key::Right => "C",
+                    Key::Left => "D",
+                    Key::Home => "H",
+                    _ => "F",
+                };
+                format!(
+                    "{}{}",
+                    if screen.application_cursor() {
+                        "\x1bO"
+                    } else {
+                        "\x1b["
+                    },
+                    letter
+                )
+            }
+            Key::PageUp | Key::PageDown if e.mods.shift => {
+                self.scroll(if e.key == Key::PageUp { 15 } else { -15 });
+                return true;
+            }
+            Key::PageUp => "\x1b[5~".into(),
+            Key::PageDown => "\x1b[6~".into(),
+            Key::Function(n @ 1..=4) => format!("\x1bO{}", (b'P' + *n - 1) as char),
+            Key::Function(n @ 5..=12) => format!(
+                "\x1b[{}~",
+                [15, 17, 18, 19, 20, 21, 23, 24][*n as usize - 5]
+            ),
+            _ => return false,
+        };
+        self.parser.screen_mut().set_scrollback(0);
+        self.send(Input::Data(k));
+        true
+    }
+}
+impl Workspace {
+    pub fn begin_terminal(&mut self, container: String) {
+        if self.demo {
+            self.panel.error = "Offline demo. Terminals require a live session.".into();
+            return;
+        }
+        if !self.desk.ready {
+            self.panel.error = "Backend disconnected.".into();
+            return;
+        }
+        let remote = if self.panel.page == Page::Shell {
+            let f = &self.panel;
+            if f.cluster != self.desk.current().cluster
+                || !self
+                    .inspected()
+                    .item()
+                    .is_some_and(|i| i.uid == f.target["uid"] && i.key == f.key())
+            {
+                self.panel.error = "The original pod is no longer selected.".into();
+                return;
+            }
+            Some(format!(
+                "/exec?cluster={}&namespace={}&pod={}&container={}&uid={}",
+                enc(&f.cluster),
+                enc(f.ns()),
+                enc(f.name()),
+                enc(&container),
+                enc(inventory::val(&f.target, "uid"))
+            ))
+        } else if self.panel.page == Page::Terminal {
+            None
+        } else {
+            return;
+        };
+        self.operation_id += 1;
+        let id = self.operation_id;
+        let (input, rx) = sync_channel(1024);
+        self.panel.error.clear();
+        self.panel.console = Some(Terminal {
+            id,
+            parser: vt100::Parser::new(26, 96, 4000),
+            container,
+            input,
+            status: "Connecting…".into(),
+            ready: false,
+        });
+        self.desk.send(Request::Console(id, remote, rx))
+    }
+}

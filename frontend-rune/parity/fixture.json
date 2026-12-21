@@ -1,0 +1,21 @@
+{
+  "now": "2026-12-19T13:31:30Z",
+  "clusters":["demo-west","demo-east","demo-local"],
+  "namespaces":["default","kube-system","monitoring","platform","shop"],
+  "pods":[
+    ["auth-685b47d9-dlfch","platform",0,420],
+    ["cart-747d9755-rfrvk","shop",0,900],
+    ["checkout-api-756bc8fc45-qw6vz","shop",7,1380],
+    ["checkout-worker-58bb68dd6f-qsxkj","shop",1,1860],
+    ["frontend-67cd87d78c-mnp74","shop",0,2360],
+    ["gateway-8bc5c758df-vw2dr","platform",0,2820],
+    ["kube-dns-85f69d5767-qmsqw","kube-system",0,3300],
+    ["metrics-76b8b96659-dt7hc","monitoring",0,3890],
+    ["orders-77499458bd-57smp","shop",0,4320],
+    ["payment-7d7fd9df6-7fdm8","shop",0,5030],
+    ["redis-0","shop",0,5370],
+    ["redis-1","shop",0,6030],
+    ["search-679bff9686-gqd8p","shop",0,6420]
+  ],
+  "lines":["INFO  starting checkout API v2.8.0","INFO  configuration loaded","INFO  listening on :8080","INFO  connecting to orders-db.shop:5432","WARN  connection timeout after 3s","INFO  retrying in 1s","WARN  connection timeout after 3s","ERROR  database unavailable, shutting down"]
+}

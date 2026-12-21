@@ -1,0 +1,147 @@
+// Native desktop entry point. Built inside a private staging copy of Kanivet's
+// Go module so the handlers, Kubernetes client and WebSocket protocol stay shared.
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"sort"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/fields"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/kanivet/backend/internal/api"
+	"github.com/kanivet/backend/internal/cache"
+	"github.com/kanivet/backend/internal/k8s"
+	"github.com/kanivet/backend/internal/k8s/watcher"
+	"github.com/kanivet/backend/internal/localsecurity"
+	"github.com/kanivet/backend/internal/terminal/infrastructure"
+	"github.com/kanivet/backend/internal/terminal/service"
+	terminalws "github.com/kanivet/backend/internal/terminal/websocket"
+	ws "github.com/kanivet/backend/internal/websocket"
+	"github.com/kanivet/backend/internal/websocket/handlers"
+)
+
+func main() {
+	if os.Getenv("KANIVET_SESSION_SECRET") == "" {
+		log.Fatal("Launch from Kanivet Native")
+	}
+	// Initialize middleware in this process only. Neither PTYs nor
+	// kubeconfig credential helpers inherit the bridge credential.
+	localsecurity.SetSessionSecret(os.Getenv("KANIVET_SESSION_SECRET"))
+	if err := os.Unsetenv("KANIVET_SESSION_SECRET"); err != nil {
+		log.Fatal(err)
+	}
+	gin.SetMode(gin.ReleaseMode)
+	client := k8s.NewClient()
+	bus := cache.NewInvalidationBus()
+	caches := cache.NewCacheWithInvalidation(5*time.Minute, 10*time.Minute, bus)
+	h := api.NewHandlerWithDeps(client, caches.Cache, bus)
+	defer h.GetDB().CloseMetricsCache()
+	sockets := ws.NewServer()
+	h.AttachHub(sockets.Hub())
+	watches := watcher.NewService(client, sockets.GetBroadcaster())
+	watches.SetInvalidationBus(bus)
+	sockets.SetupDefaultHandlers(watches)
+	logs := handlers.NewLogsHandler(client)
+	sockets.RegisterHandler("logs", logs)
+
+	r := gin.New()
+	r.Use(gin.Recovery(), localsecurity.SessionSecretMiddleware())
+	r.GET("/api/v1/clusters", h.ListClusters)
+	r.GET("/api/v1/cluster/namespaces", h.ListNamespaces)
+	r.GET("/api/v1/cluster/resource/:group/:version/:kind/:namespace/:name", h.GetResourceDetailsQuery)
+	r.GET("/api/v1/cluster/resource-events/:group/:version/:kind/:namespace/:name", resourceEvents(client))
+	if len(os.Args) == 2 && os.Args[1] == "--workspace" {
+		workspaceRoutes(r, h, client)
+		defer reports(r, client, h, watches)()
+		terminals := service.NewTerminalService(infrastructure.NewPTYTerminalFactory())
+		sockets.RegisterHandler("terminal", terminalws.NewTerminalHandler(terminals))
+		r.GET("/api/v1/ws/exec", verifyTarget(client, "Pod"), h.HandleExecWebSocket)
+	}
+	r.GET("/api/v1/ws", func(c *gin.Context) { sockets.ServeHTTP(c.Writer, c.Request) })
+
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		log.Fatal(err)
+	}
+	server := &http.Server{Handler: r, ReadHeaderTimeout: 5 * time.Second}
+	done := make(chan struct{})
+	go func() { _, _ = io.Copy(io.Discard, os.Stdin); close(done) }()
+	go func() {
+		if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
+			log.Fatal(err)
+		}
+	}()
+	fmt.Printf("KANIVET_PORT=%d\n", listener.Addr().(*net.TCPAddr).Port)
+	<-done
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = server.Shutdown(ctx)
+	logs.Shutdown()
+	_ = sockets.Shutdown(ctx)
+	watches.Shutdown()
+	h.Shutdown()
+	client.ShutdownVClusters()
+}
+
+// Use a single namespaced list. The general events handler also starts a
+// cluster-wide listener and persists event history beyond the active tab.
+func resourceEvents(client *k8s.Client) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		cluster, ns, uid := c.Query("cluster"), c.Param("namespace"), c.Query("uid")
+		if cluster == "" || ns == "" || uid == "" {
+			c.AbortWithStatus(http.StatusBadRequest)
+			return
+		}
+		kc, err := client.GetClientForCluster(cluster)
+		if err != nil {
+			c.AbortWithStatus(http.StatusBadGateway)
+			return
+		}
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
+		defer cancel()
+		list, err := kc.CoreV1().Events(ns).List(ctx, metav1.ListOptions{
+			FieldSelector: fields.Set{"involvedObject.uid": uid, "involvedObject.name": c.Param("name"), "involvedObject.kind": c.Param("kind")}.String(),
+		})
+		if err != nil {
+			if apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err) {
+				c.AbortWithStatus(http.StatusForbidden)
+			} else {
+				c.AbortWithStatus(http.StatusBadGateway)
+			}
+			return
+		}
+		type event struct {
+			Type    string    `json:"type"`
+			Reason  string    `json:"reason"`
+			Message string    `json:"message"`
+			Count   int32     `json:"count"`
+			Last    time.Time `json:"lastTimestamp"`
+		}
+		rows := make([]event, 0, len(list.Items))
+		for _, e := range list.Items {
+			seen, count := e.LastTimestamp.Time, e.Count
+			if seen.IsZero() {
+				seen = e.EventTime.Time
+			}
+			if seen.IsZero() {
+				seen = e.CreationTimestamp.Time
+			}
+			if e.Series != nil {
+				seen, count = e.Series.LastObservedTime.Time, e.Series.Count
+			}
+			rows = append(rows, event{e.Type, e.Reason, e.Message, count, seen})
+		}
+		sort.SliceStable(rows, func(i, j int) bool { return rows[i].Last.After(rows[j].Last) })
+		c.JSON(http.StatusOK, rows)
+	}
+}

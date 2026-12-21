@@ -1,0 +1,315 @@
+// The pinned renderer, with deterministic transport and store data. No app CSS overrides.
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import './src/index.css';
+import './src/styles/radix-bridge.css';
+import './src/styles/primitives.css';
+import App from './src/App';
+import './src/components/finops/FinOpsFilters.css';
+import './src/components/detailView/shared/DetailViewShared.css';
+import './src/components/Terminal.css';
+import './src/components/PodShell.css';
+import './src/components/common/Terminal.css';
+import './src/components/ResourceSelector.css';
+import './src/components/CrossplaneTrace.css';
+import './src/components/ThemeSettings.css';
+import { useStore } from './src/store';
+import { createInitialTabState, rebuildTabIndex } from './src/store/utils';
+import { wsManager } from './src/services/api/websocket';
+import { themeService } from './src/services/themeService';
+import api from './src/services/api';
+import data from './fixture.json';
+
+const params = new URLSearchParams(location.search);
+const mode = params.get('theme') || 'dark';
+const scene = params.get('scene') || 'logs';
+const cluster = data.clusters[0];
+const nil = async () => {};
+const empty = async () => [];
+const now = Date.parse(data.now);
+const OriginalDate = Date;
+window.Date = class extends OriginalDate {
+  constructor(...a) {
+    if (a.length) super(...a);
+    else super(now);
+  }
+  static now() {
+    return now;
+  }
+} as any;
+localStorage.clear();
+localStorage.setItem('kanivet.starProjectPrompt.dismissed', 'true');
+localStorage.setItem('kanivet.featureTours.seen', '["rightsizing-v1"]');
+localStorage.setItem('kanivet-theme-cache', mode);
+document.documentElement.dataset.theme = mode;
+window.electronAPI = {
+  herdr: { request: empty, listen: () => () => {}, input: () => {} },
+  tray: { updateTabs: nil, updateSSOSessions: nil },
+  writeLog: nil,
+};
+Object.assign(themeService, {
+  listThemes: empty,
+  getSettings: async () => ({ currentMode: mode }),
+});
+const stress = params.get("stress")==="1";
+const samples=stress ? [...data.pods,...Array.from({length:9987},(_,i)=>[
+  "worker-"+String(13+i).padStart(5,"0"),"shop",0,5100
+])] : data.pods;
+const pods = samples.map(([name, namespace, restarts, seconds], i) => {
+  const creationTimestamp = new Date(now - seconds * 1000).toISOString();
+  const containers = [
+    { name: 'api', image: 'shop/checkout:2.8.0' },
+    { name: 'proxy', image: 'shop/proxy:1.6.1' },
+  ];
+  const containerStatuses = containers.map(({ name, image }, j) => ({
+    name,
+    image,
+    restartCount: j ? 0 : restarts,
+    ready: i !== 2 || j === 1,
+    state:
+      i === 2 && !j
+        ? {
+            waiting: {
+              reason: 'CrashLoopBackOff',
+              message: 'Back-off restarting failed container',
+            },
+          }
+        : { running: { startedAt: creationTimestamp } },
+  }));
+  const nodeName = 'worker-0' + (1 + (i % 4));
+  return {
+    name,
+    namespace,
+    creationTimestamp,
+    restarts,
+    containers,
+    containerStatuses,
+    kind: 'Pod',
+    apiVersion: 'v1',
+    phase: 'Running',
+    nodeName,
+    uid: name,
+    metadata: {
+      name,
+      namespace,
+      creationTimestamp,
+      resourceVersion: '10',
+      uid: name,
+      labels: { app: 'checkout-api', version: '2.8.0' },
+    },
+    spec: { containers, nodeName, serviceAccountName: 'checkout' },
+    status: { phase: 'Running', containerStatuses, podIP: '10.42.2.21' },
+  };
+});
+const selected = pods[2];
+const events = [
+  {
+    type: 'Warning',
+    reason: 'BackOff',
+    count: 7,
+    message: 'Back-off restarting failed container api',
+    lastTimestamp: data.now,
+  },
+];
+const statuses = Object.fromEntries(
+  data.clusters.map((name) => [
+    name,
+    { healthy: true, status: 'connected', name },
+  ]),
+);
+Object.assign(api, {
+  waitForBackend: nil,
+  getNamespaces: async () => data.namespaces,
+  getResourceDetails: async () => selected,
+  getResourceEvents: async () => events,
+  getClusters: async () => data.clusters.map((name) => ({ name })),
+  getClusterStatus: async () => statuses[cluster],
+  getClusterAliases: async () => ({}),
+  getClustersByGroup: async () => ({}),
+  getClusterGroups: empty,
+  getRecentClusters: empty,
+});
+wsManager.sendWS = (msg) => {
+  const p = msg.payload;
+  if (msg.type !== 'logs' || p.action !== 'start') return;
+  const send = (v) =>
+    wsManager
+      .getHandlers()
+      .get('logs')
+      ?.forEach((fn) => fn({ payload: { ...v, key: p.key } }));
+  setTimeout(() => {
+    send({ type: 'connected' });
+    send({
+      type: 'batch',
+      sequence: 1,
+      lines: (stress ? Array.from({length:50000},(_,i)=>data.lines[i%8]) : data.lines).map((s, i) => ({
+        data: s,
+        timestamp: '2026-12-19T13:31:' + (10 + (i%8)) + '.000Z',
+        podName: selected.name,
+        container: 'api',
+      })),
+    });
+  }, 40);
+};
+const page = (id, label, type, section) => ({
+  id,
+  label,
+  type,
+  section,
+  data: { cluster },
+});
+const kind = (id, label, kind, count) => ({
+  id: 'workloads-core-v1-' + id,
+  type: 'resource',
+  label,
+  data: {
+    cluster,
+    kind,
+    group: kind === 'Pod' ? '' : ['Job', 'CronJob'].includes(kind) ? 'batch' : 'apps',
+    name: id,
+    version: 'v1',
+    namespaced: true,
+  },
+  count,
+});
+const resources = [
+  kind('pods', 'Pods', 'Pod', pods.length),
+  kind('deployments', 'Deployments', 'Deployment', 7),
+  kind('statefulsets', 'StatefulSets', 'StatefulSet', 2),
+  kind('daemonsets', 'DaemonSets', 'DaemonSet', 1),
+  kind('replicasets', 'ReplicaSets', 'ReplicaSet', 4),
+  kind('jobs', 'Jobs', 'Job', 4),
+  kind('cronjobs', 'CronJobs', 'CronJob', 4),
+];
+const treeData = [
+  page('cluster-overview', 'Overview', 'overview', 'top'),
+  page('cluster-issues', 'Issues', 'issues', 'top'),
+  {
+    id: 'workloads',
+    label: 'Workloads',
+    type: 'category',
+    expanded: true,
+    children: resources,
+    data: { categoryId: 'workloads' },
+  },
+  ...[
+    ['networking', 'Networking'],
+    ['config', 'Config'],
+    ['storage', 'Storage'],
+    ['rbac', 'Access Control'],
+    ['cluster', 'Cluster'],
+    ['custom', 'Custom Resources'],
+  ].map(([id, label]) => ({
+    id,
+    label,
+    type: 'category',
+    data: { categoryId: id },
+  })),
+  {
+    id: 'cluster-events',
+    label: 'Events',
+    type: 'resource',
+    hideCount: true,
+    data: {
+      name: 'events',
+      group: '',
+      version: 'v1',
+      kind: 'Event',
+      namespaced: true,
+      cluster,
+    },
+  },
+  page('changes-feed', 'Changes', 'changes', 'insights'),
+  page(
+    'incident-timeline',
+    'Incident Timeline',
+    'incident-timeline',
+    'insights',
+  ),
+  page('topology', 'Topology', 'topology', 'insights'),
+  page('network-page', 'Network', 'network', 'insights'),
+  page('cluster-audit', 'Audit', 'audit', 'assurance'),
+  page('access-explorer', 'Access', 'access', 'assurance'),
+  page('certificates-dashboard', 'Certificates', 'certificates', 'assurance'),
+  page(
+    'upgrade-readiness',
+    'Upgrade readiness',
+    'upgrade-readiness',
+    'assurance',
+  ),
+  page('finops-dashboard', 'FinOps', 'finops', 'cost'),
+  page('rightsizing-dashboard', 'Rightsizing', 'rightsizing', 'cost'),
+  page('helm-releases', 'Helm Releases', 'helm', 'integrations'),
+  page('cluster-settings', 'Cluster settings', 'cluster-settings', 'bottom'),
+];
+const list = {
+  id: 'pods',
+  title: 'Pods',
+  resource: resources[0].data,
+  items: pods,
+  selectedItem: ['pods', 'split', 'stack'].includes(scene) ? null : selected,
+  cluster,
+  selectedNamespaces: [],
+  sortBy: 'name',
+  sortOrder: 'asc',
+  isPinned: false,
+  paneId: 'root',
+};
+const tab = {
+  id: cluster,
+  name: cluster,
+  state: {
+    ...createInitialTabState(),
+    treeData,
+    expandedNodes: new Set(['workloads']),
+    selectedNode: resources[0],
+    listItems: pods,
+    selectedItem: list.selectedItem,
+    sortBy: 'name',
+    sortOrder: 'asc',
+    namespaces: data.namespaces,
+    resourceListTabs: [list],
+    activeResourceListTab: list.id,
+    activeResourceListTabByPane: { root: list.id },
+    ...(['split', 'stack'].includes(scene) ? {
+      centerPaneLayout: {
+        id: 'pane-2',
+        type: 'split',
+        direction: scene === 'stack' ? 'horizontal' : 'vertical',
+        children: ['root', 'pane-1'].map(id => ({
+          id, type: 'resourceList', tabId: cluster, size: 50,
+        })),
+      },
+      focusedCenterPaneId: 'pane-1',
+    } : {}),
+    hasReceivedInitialListData: true,
+  },
+};
+const activeTabs = scene === 'picker' || scene === 'empty' ? [] : [tab];
+useStore.setState({
+  activeTabs,
+  currentTab: activeTabs.length ? cluster : null,
+  tabIndexMap: rebuildTabIndex(activeTabs),
+  clusters: data.clusters,
+  backendState: 'connected',
+  websocketState: 'connected',
+  clusterStatuses: statuses,
+  hydrateFromStorage: () => {},
+  loadClusterAliases: nil,
+  loadClusters: nil,
+  loadNamespaces: nil,
+  loadListItems: nil,
+  loadTreeData: nil,
+  loadClusterStatus: nil,
+  restoreWorkspaceContent: () => {},
+  loadDetails: async () => selected,
+  refreshDetails: nil,
+});
+if (list.selectedItem && activeTabs.length) {
+  useStore
+    .getState()
+    .openDetailTab(resources[0].data, selected, cluster, false);
+  if (scene === 'logs')
+    useStore.getState().openBottomTab('logs', selected, cluster);
+}
+ReactDOM.createRoot(document.getElementById('root')!).render(<App />);

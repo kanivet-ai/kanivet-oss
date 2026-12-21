@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kanivet · Electron and Rune comparison</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101114;color:#eeeef0;font:14px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+main{width:min(1520px,95vw);margin:0 auto;padding:24px 0 48px}header,.row,.summary,nav{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+header{margin-bottom:20px}strong{font-weight:550}h1{font-size:23px;margin:0;letter-spacing:-.7px;font-weight:600}small,footer,td{font-variant-numeric:tabular-nums}small,footer{color:#abaeb7;font-size:13px}
+.badge{font-size:18px;font-weight:750;background:linear-gradient(145deg,#aca7ff,#5343d7);color:white;border-radius:8px;display:grid;place-items:center;width:34px;height:34px}
+a{color:#8fc4ff;text-decoration:none}a:hover{text-decoration:underline}header a,nav{margin-left:auto}
+select,button{cursor:pointer;background:#202126;color:#d6d8df;font:inherit;font-weight:500;border:1px solid #35373f;padding:6px 12px;border-radius:7px}button:hover,select:hover{background:#35363c}
+button[aria-pressed=true]{color:white;background:#235eb8;border-color:#427bd7}nav{gap:4px}select{font-size:13px}
+.summary{gap:20px;margin:14px 0 10px;color:#c2c3ca;font-size:13px}.summary strong{color:#fff}.summary #result{color:#ffb482;font-weight:600}
+#frame{position:relative;display:grid;grid-template-columns:1fr;overflow:hidden;border:1px solid #3b3e46;border-radius:9px;background:#1a1b1e;isolation:isolate}
+#frame img{width:100%;display:block;grid-area:1/1;min-width:0}#frame.split{cursor:ew-resize;touch-action:pan-y}#frame.split #rune{clip-path:inset(0 0 0 var(--at))}
+#frame.split:after{content:'';position:absolute;inset:0 auto 0 var(--at);width:2px;background:#69afff;box-shadow:0 0 0 1px #0f244a99}
+#frame[data-mode=reference] #rune,#frame[data-mode=native] #electron,#frame:not([data-mode=diff]) #diff{display:none}
+#frame[data-mode=diff] #rune,#frame[data-mode=diff] #electron{display:none}
+.legend{display:flex;align-items:center;color:#bbbfc8;gap:12px;min-height:44px;font-size:13px}.legend input{flex:1;accent-color:#5d9ffa}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:13px;margin:8px 0 16px}th,td{border-bottom:1px solid #2a2b31;padding:7px 8px}th{font-weight:500;color:#a9abb5}
+td:last-child,th:last-child{text-align:right}#hint{color:#adb0bb;margin-left:auto}footer{max-width:1000px}footer p{margin:6px 0}
+@media(max-width:850px){nav{margin:0;width:100%}#hint{display:none}.summary{gap:10px}button{padding:5px 8px}table{font-size:11px}}
+</style>
+<main>
+<header><div class="badge">K</div><div><h1>Kanivet workspace comparison</h1><small>/*REVISION*/ &nbsp;·&nbsp; macOS &nbsp;·&nbsp; Electron 28.3.3 and Rune 295c17c</small></div><a href="report.json">Raw results ↗</a></header>
+<div class="row">
+<select id="scene" aria-label="Screen"><option value="logs">Pod logs</option><option value="detail">Pod inspector</option><option value="pods">Pod list</option><option value="split">Vertical split</option><option value="stack">Horizontal split</option><option value="picker">Cluster picker</option></select>
+<select id="theme" aria-label="Appearance"><option value="dark">Dark</option><option value="light">Light</option></select>
+<select id="size" aria-label="Window"><option value="">1440 × 900</option><option value="-compact">900 × 560</option></select>
+<nav aria-label="View"><button data-mode="split">Compare</button><button data-mode="reference">Electron</button><button data-mode="native">Rune</button><button data-mode="diff">Pixel diff</button></nav>
+</div>
+<div class="summary"><span id="result"></span><span id="stat"></span><span id="boxes"></span><span id="hint"></span></div>
+<div id="frame" style="--at:50%">
+<img id="electron" draggable="false" alt="Pinned Electron reference">
+<img id="rune" draggable="false" alt="Native Rune render">
+<img id="diff" draggable="false" alt="Changed pixels in orange on a dark background">
+</div>
+<div class="legend" id="legend"><strong>Electron</strong><input type="range" min="0" max="100" step="0.1" value="50" aria-label="Comparison divider"><strong>Rune</strong></div>
+<table><thead><tr><th>Region</th><th>Electron (x, y, w, h)</th><th>Rune (x, y, w, h)</th><th>Different pixels</th></tr></thead><tbody></tbody></table>
+<footer>
+<p id="suite"></p>
+<p>The comparison uses the full sRGB content area at the original scale. Every change to a color or alpha channel counts. Orange shows a difference. Brighter orange means a larger change. No pixels are masked. Region measurements use the reference bounds and may overlap.</p>
+<p>Both clients receive synthetic pod and log data. The metrics error is intentional. The Electron capture uses the pinned React components with a test transport. Rune runs in CPU mode. System window decorations and live GPU rendering are outside this comparison.</p>
+<p><a id="raw1">Electron PNG</a> &nbsp;·&nbsp; <a id="raw2">Rune PNG</a> &nbsp;·&nbsp; <a id="raw3">Diff PNG</a></p>
+</footer></main>
+<script>
+const data=/*REPORT*/;
+const $=q=>document.querySelector(q),frame=$('#frame'),range=$('input');
+const number=n=>n.toLocaleString('en-US'),pct=(n,d)=>(100*n/d).toFixed(2)+'%';
+const results=data.results;
+const all=results.flatMap(r=>Object.values(r.layout));
+const labels={titlebar:'Title bar',sidebar:'Sidebar',picker:'Cluster picker','resource-list':'Resource list',inspector:'Inspector',dock:'Log dock','list-1-empty':'New pane'};
+$('#suite').textContent=results.filter(r=>r.pass).length+' of '+results.length+' captures are identical. '+all.filter(r=>r.aligned).length+' of '+all.length+' region bounds match. ' + results.filter(r=>r.stable).length + ' of ' + results.length + ' captures are repeatable in both clients.';
+function change(){
+ const name=$('#scene').value+'-'+$('#theme').value+$('#size').value;
+ const r=results.find(v=>v.name===name);
+ for(const [idx,dir] of ['reference','native','diff'].entries()){
+    const src=dir+'/'+name+'.png';
+    frame.children[idx].src=src;
+    $('#raw'+(idx+1)).href=src;
+ }
+ const regions=Object.values(r.layout);
+ $('#result').textContent=r.pass?'Exact match':(r.stable?'Different pixels · ':'Unstable capture · ')+pct(r.changed,r.pixels);
+ $('#stat').textContent=number(r.changed)+' of '+number(r.pixels)+' at '+r.scale+'×';
+ $('#boxes').textContent=regions.filter(b=>b.aligned).length+' of '+regions.length+' region bounds match';
+ $('tbody').replaceChildren();
+ for(const [key,box] of Object.entries(r.layout)){
+   const tr=$('tbody').insertRow();
+   for(const v of [labels[key],box.electron.join(', '),box.rune.join(', '),pct(box.changed,box.pixels)])tr.insertCell().textContent=v;
+ }
+}
+function mode(m){
+ frame.dataset.mode=m;frame.classList.toggle('split',m==='split');
+ $('#legend').style.display=m==='split'?'flex':'none';
+ for(const b of document.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.mode===m));
+ $('#hint').textContent=m==='split'?'Drag the divider to compare':m==='diff'?'Orange marks every pixel that differs':'';
+}
+function slide(){frame.style.setProperty('--at',range.value+'%')}
+function drag(e){if(frame.dataset.mode!=='split')return;const r=frame.getBoundingClientRect();range.value=(e.clientX-r.left)*100/r.width;slide()}
+frame.onpointerdown=e=>{frame.setPointerCapture(e.pointerId);drag(e)};
+frame.onpointermove=e=>{if(frame.hasPointerCapture(e.pointerId))drag(e)};
+range.oninput=slide;
+for(const b of document.querySelectorAll('button'))b.onclick=()=>mode(b.dataset.mode);
+for(const s of document.querySelectorAll('select'))s.onchange=change;
+mode('split');change()
+</script></html>

@@ -1,0 +1,128 @@
+// Session restore waits for discovery of available cluster contexts.
+use super::Workspace;
+use serde_json::{Value, json};
+use std::path::PathBuf;
+fn file() -> Option<PathBuf> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+    Some(
+        PathBuf::from(home)
+            .join(".kanivet-workspace-actions")
+            .join("layout-v1.json"),
+    )
+}
+fn apply(s: &mut Workspace, v: &Value) {
+    let dimension = |n: &Value| {
+        n.as_f64()
+            .filter(|x| (40.0..=8192.).contains(x))
+            .map(|x| x as f32)
+    };
+    s.labels = v["labels"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, v)| {
+            let text = v.as_str()?;
+            super::ENVIRONMENTS[1..]
+                .contains(&text)
+                .then(|| (name.clone(), text.to_owned()))
+        })
+        .collect();
+    s.sidebar = dimension(&v["sidebar"]);
+    s.inspector = dimension(&v["inspector"]);
+    s.dock = dimension(&v["dock"]);
+    s.wrap = v["wrap"].as_bool().unwrap_or(false);
+    s.timestamps = v["timestamps"].as_bool().unwrap_or(false);
+    s.dark = v["dark"].as_bool();
+    s.controls_open = v["controls"].as_bool().unwrap_or(false);
+    s.previous_session = v
+        .get("session")
+        .filter(|session| session["version"] == 1)
+        .cloned();
+    for (i, c) in s.resize.iter_mut().enumerate() {
+        *c = dimension(&v["columns"][i]).unwrap_or_default()
+    }
+}
+fn snapshot(s: &Workspace) -> Value {
+    json!({"labels":s.labels,"controls":s.controls_open,"session":super::session::snapshot(s),"sidebar":s.sidebar,"inspector":s.inspector,"dock":s.dock,"wrap":s.wrap,"timestamps":s.timestamps,"dark":s.dark,"columns":s.resize})
+}
+pub fn restore(s: &mut Workspace) {
+    if let Some(path) = file()
+        && std::fs::metadata(&path).is_ok_and(|m| m.len() <= 4 * 1024 * 1024)
+        && let Ok(bytes) = std::fs::read(path)
+        && let Ok(value) = serde_json::from_slice(&bytes)
+    {
+        apply(s, &value)
+    }
+}
+pub fn checkpoint(s: &Workspace) -> Option<String> {
+    if s.demo || !s.desk.ready {
+        None
+    } else {
+        Some(snapshot(s).to_string())
+    }
+}
+pub fn save(s: &Workspace) -> std::io::Result<()> {
+    if s.demo {
+        return Ok(());
+    }
+    write(&snapshot(s).to_string(), true)
+}
+pub fn write(bytes: &str, final_save: bool) -> std::io::Result<()> {
+    // A worker checkpoint may race with quit. The quit snapshot wins.
+    static FINISHED: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+    let mut finished = FINISHED.lock().unwrap_or_else(|e| e.into_inner());
+    if *finished && !final_save {
+        return Ok(());
+    }
+    if bytes.len() > 4 * 1024 * 1024 {
+        return Err(std::io::Error::other("Workspace exceeds 4 MiB"));
+    }
+    let Some(path) = file() else { return Ok(()) };
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temporary = path.with_extension(format!("{}-{suffix}.tmp", std::process::id()));
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut out = options.open(&temporary)?;
+    out.write_all(bytes.as_bytes())?;
+    out.sync_all()?;
+    drop(out);
+    std::fs::rename(temporary, path)?;
+    if final_save {
+        *finished = true;
+    }
+    Ok(())
+}
+#[test]
+fn preferences_do_not_reconnect_or_save_log_queries() {
+    let mut s = Workspace::default();
+    super::fixture::open(&mut s, "logs", true);
+    s.wrap = true;
+    s.labels.insert("demo-west".into(), "Development".into());
+    s.timestamps = true;
+    s.sidebar = Some(305.);
+    s.inspector = Some(422.);
+    s.dock = Some(278.);
+    s.resize[1] = 212.;
+    s.desk.tail.query = rune::TextEdit::new("private");
+    let stored = snapshot(&s);
+    assert!(!stored.to_string().contains("private"));
+    let mut fresh = Workspace::default();
+    apply(&mut fresh, &stored);
+    assert_eq!(snapshot(&fresh), stored);
+    assert!(fresh.desk.current().cluster.is_empty());
+    apply(
+        &mut fresh,
+        &json!({"sidebar":-4,"inspector":"NaN","columns":[1e90]}),
+    );
+    assert!(fresh.sidebar.is_none() && fresh.inspector.is_none() && fresh.resize[0] == 0.);
+}

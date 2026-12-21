@@ -1,0 +1,782 @@
+//! State for the native editor, workload actions and cluster pages.
+//! Never persist these buffers or infer a target from the active tab at submit time.
+use super::*;
+use engine::{Request, Response, enc};
+use inventory::{list, val};
+use serde_json::{Value, json};
+use std::collections::VecDeque;
+
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub enum Page {
+    #[default]
+    Closed,
+    Actions,
+    Edit,
+    Create,
+    Scale,
+    Restart,
+    Delete,
+    Forward,
+    Network,
+    Overview,
+    Topology,
+    Metrics,
+    Events,
+    Terminal,
+    Shell,
+    Catalog,
+    Chat,
+    Certificates,
+    Helm,
+    Issues,
+    Audit,
+    Changes,
+    Incidents,
+    Upgrade,
+}
+use Page::*;
+impl Page {
+    pub fn title(self) -> &'static str {
+        match self {
+            Closed => "",
+            Actions => "More actions",
+            Edit => "Edit YAML",
+            Create => "Create New Resource",
+            Scale => "Scale",
+            Restart => "Restart rollout",
+            Delete => "Delete",
+            Forward => "Port Forward",
+            Network => "Port forwards",
+            Overview => "Cluster overview",
+            Topology => "Topology",
+            Metrics => "Pod metrics",
+            Events => "Events",
+            Terminal => "Local terminal",
+            Shell => "Pod shell",
+            Catalog => "API resources",
+            Chat => "Ask AI",
+            Certificates => "Certificates",
+            Helm => "Helm Releases",
+            Issues => "Issues",
+            Audit => "Audit",
+            Changes => "Changes",
+            Incidents => "Incident Timeline",
+            Upgrade => "Upgrade readiness",
+        }
+    }
+    pub fn editor(self) -> bool {
+        matches!(self, Edit | Create)
+    }
+    pub fn writes(self) -> bool {
+        matches!(self, Edit | Create | Scale | Restart | Delete)
+    }
+    fn op(self) -> &'static str {
+        match self {
+            Edit => "edit",
+            Create => "create",
+            Scale => "scale",
+            Restart => "restart",
+            Delete => "delete",
+            _ => "",
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stage {
+    Read,
+    Validate,
+    Commit,
+    Port,
+    Conversation,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Confirm {
+    Discard,
+    Reload,
+    Apply,
+    StopAll,
+    DeleteChat,
+}
+#[derive(Default)]
+pub struct Panel {
+    pub console: Option<console::Terminal>,
+    pub page: Page,
+    pub cluster: String,
+    pub target: Value,
+    pub data: Value,
+    pub doc: TextEdit,
+    pub original: String,
+    pub loaded: bool,
+    pub first: TextEdit,
+    pub second: TextEdit,
+    pub filter: TextEdit,
+    pub error: String,
+    pub pending: Option<(u64, Stage)>,
+    pub confirm: Option<Confirm>,
+    pub review: Vec<String>,
+    validated: Option<Value>,
+    pub namespace: String,
+    pub focus: String,
+    pub section: String,
+    pub history: bool,
+    pub agent: String,
+    pub pages: Vec<String>,
+    pub zoom: f32,
+    pub metric: String,
+    pub range: String,
+    port_queue: VecDeque<String>,
+}
+impl Panel {
+    pub fn dirty(&self) -> bool {
+        self.page.editor() && self.doc.text != self.original
+    }
+    pub fn kind(&self) -> &str {
+        val(&self.target, "kind")
+    }
+    pub fn name(&self) -> &str {
+        val(&self.target, "name")
+    }
+    pub fn ns(&self) -> &str {
+        val(&self.target, "namespace")
+    }
+    pub fn key(&self) -> String {
+        format!("{}/{}", self.ns(), self.name())
+    }
+    pub fn live_forwards(&self) -> VecDeque<String> {
+        list(&self.data, "portForwards")
+            .iter()
+            .filter(|v| v["active"] == true && v["cluster"] == self.cluster)
+            .filter_map(|v| v["id"].as_str().map(str::to_owned))
+            .collect()
+    }
+    fn payload(&self) -> Result<Value, String> {
+        let mut v = json!({"op":self.page.op(),"cluster":self.cluster,"target":self.target});
+        if self.page.editor() {
+            if !self.loaded || self.doc.text.trim().is_empty() {
+                return Err("Enter a YAML document.".into());
+            }
+            v["manifest"] = json!(self.doc.text);
+        }
+        if self.page == Scale {
+            let n = self
+                .first
+                .text
+                .trim()
+                .parse::<i32>()
+                .ok()
+                .filter(|v| *v >= 0)
+                .ok_or("Enter a nonnegative replica count.")?;
+            v["replicas"] = json!(n);
+        }
+        Ok(v)
+    }
+}
+
+impl Workspace {
+    pub fn open_panel(&mut self, page: Page) {
+        let t = self.desk.current();
+        if t.cluster.is_empty() && page != Terminal {
+            self.pick(Picker::Cluster);
+            return;
+        }
+        if self.panel.pending.is_some() || self.panel.dirty() {
+            return;
+        }
+        let mut panel = Panel {
+            page,
+            cluster: t.cluster.clone(),
+            zoom: 1.,
+            metric: "cpu".into(),
+            range: "1h".into(),
+            ..Default::default()
+        };
+        if matches!(
+            page,
+            Actions | Edit | Scale | Restart | Delete | Forward | Metrics | Shell
+        ) {
+            let d = self.inspected();
+            let Some(item) = d.item() else {
+                self.notice = Some("Select a resource first.".into());
+                return;
+            };
+            let k = d.current().kind;
+            let api = if k.2.is_empty() {
+                "v1".to_string()
+            } else {
+                format!("{}/v1", k.2)
+            };
+            panel.target = json!({"apiVersion":api,"kind":k.3,"name":item.name,"namespace":item.ns,"uid":item.uid,"resourceVersion":item.rv});
+            if let Some(Ok(detail)) = &d.detail {
+                let spec = &detail["spec"];
+                if page == Scale {
+                    panel.first = TextEdit::new(spec["replicas"].as_u64().unwrap_or(1).to_string());
+                }
+                if page == Forward {
+                    let port = spec["ports"][0]["port"]
+                        .as_u64()
+                        .or_else(|| spec["containers"][0]["ports"][0]["containerPort"].as_u64());
+                    if let Some(n) = port {
+                        panel.first = TextEdit::new(n.to_string())
+                    }
+                }
+                if page == Edit && self.demo {
+                    panel.doc = TextEdit::new(fixture::demo_yaml(detail));
+                    panel.original = panel.doc.text.clone();
+                    panel.loaded = true;
+                }
+            }
+        }
+        if page == Create {
+            let id = self.grid.active().unwrap_or(0);
+            let ns = &self.list(id).current().ns;
+            let ns = if ns.is_empty() {
+                "default"
+            } else {
+                ns.as_str()
+            };
+            panel.original = format!(
+                "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: new-resource\n  namespace: {ns}\ndata: {{}}\n"
+            );
+            panel.doc = TextEdit::new(&panel.original);
+            panel.loaded = true;
+        }
+        self.menu = None;
+        self.notice = None;
+        self.panel = panel;
+        if page == Terminal {
+            self.panel.cluster.clear();
+            self.begin_terminal(String::new())
+        }
+        if page == Shell {
+            let names = self.inspected().containers();
+            if names.len() == 1 {
+                self.begin_terminal(names[0].clone())
+            }
+        }
+        if matches!(
+            page,
+            Edit | Network
+                | Topology
+                | Overview
+                | Metrics
+                | Events
+                | Catalog
+                | Chat
+                | Certificates
+                | Helm
+                | Issues
+                | Audit
+                | Changes
+                | Incidents
+                | Upgrade
+        ) {
+            self.panel_load()
+        }
+    }
+    pub fn resource_history(&mut self) {
+        self.open_panel(Actions);
+        if self.panel.page == Actions {
+            self.panel.page = Changes;
+            self.panel_load()
+        }
+    }
+    pub fn resource_chat(&mut self) {
+        self.open_panel(Actions);
+        if self.panel.page == Actions {
+            self.panel.page = Chat;
+            self.panel_load()
+        }
+    }
+    pub fn chat_request(&mut self, op: &str) {
+        let f = &self.panel;
+        if f.page != Chat || f.pending.is_some() {
+            return;
+        }
+        if op == "send" && (f.first.text.trim().is_empty() || f.agent.is_empty()) {
+            self.panel.error = "Select an agent and enter your question.".into();
+            return;
+        }
+        let mut body = json!({"op":op,"cluster":f.cluster,"id":f.focus});
+        if op == "send" {
+            body["agent"] = json!(f.agent);
+            body["text"] = json!(f.first.text);
+            body["target"] = f.target.clone();
+        }
+        self.dispatch(
+            if op == "read" {
+                Stage::Read
+            } else {
+                Stage::Conversation
+            },
+            "workspace/chat".into(),
+            Some(body),
+        )
+    }
+    pub fn poll_chat(&mut self) {
+        if self.panel.page == Chat
+            && self.panel.error.is_empty()
+            && self.panel.data["chat"]["running"] == true
+        {
+            self.chat_request("read")
+        }
+    }
+    pub fn resource_topology(&mut self) {
+        self.open_panel(Actions);
+        if self.panel.page != Actions {
+            return;
+        }
+        self.panel.page = Topology;
+        self.panel.namespace = self.panel.ns().into();
+        self.panel.focus = format!(
+            "{}/{}/{}",
+            self.panel.kind(),
+            self.panel.ns(),
+            self.panel.name()
+        );
+        self.panel_load()
+    }
+    fn dispatch(&mut self, stage: Stage, path: String, body: Option<Value>) {
+        if self.panel.pending.is_some() {
+            return;
+        }
+        if self.panel.cluster != self.desk.current().cluster || self.panel.cluster.is_empty() {
+            self.panel.error = "The active cluster changed. Reopen this action.".into();
+            return;
+        }
+        self.panel.error.clear();
+        if self.demo {
+            if stage == Stage::Read {
+                self.panel.data = demo(self);
+                if self.panel.page == Edit && !self.panel.loaded {
+                    self.panel.error = "No manifest available in this demo.".into();
+                }
+            } else {
+                self.panel.error = "Offline demo. Open the live app to run this action.".into();
+            }
+            return;
+        }
+        if !self.desk.ready || self.desk.tx.is_none() {
+            self.panel.error = "Disconnected. Reconnect before retrying.".into();
+            return;
+        }
+        self.operation_id += 1;
+        self.panel.pending = Some((self.operation_id, stage));
+        self.desk
+            .send(Request::Operation(self.operation_id, path, body));
+    }
+    pub fn panel_load(&mut self) {
+        let f = &self.panel;
+        if f.pending.is_some() {
+            return;
+        }
+        let suffix = format!("?cluster={}", enc(&f.cluster));
+        let (path, body) = match f.page {
+            Edit => (
+                "workspace".into(),
+                Some(json!({"op":"read","cluster":f.cluster,"target":f.target})),
+            ),
+            Chat => return self.chat_request("read"),
+            Certificates => (format!("certs{suffix}&refresh=1"), None),
+            Helm if f.focus.is_empty() => {
+                (format!("helm/releases{suffix}&allNamespaces=true"), None)
+            }
+            Helm => (
+                format!(
+                    "helm/releases/{}/{}/{}{suffix}&limit=100",
+                    enc(&f.namespace),
+                    enc(&f.focus),
+                    enc(&f.section)
+                ),
+                None,
+            ),
+            Issues => (format!("cluster-health/issues{suffix}&refresh=1"), None),
+            Audit => (format!("cluster-health/audit{suffix}&refresh=1"), None),
+            Changes if !f.target.is_null() => (
+                format!(
+                    "changes/resource{suffix}&group={}&version=v1&kind={}&namespace={}&name={}",
+                    enc(val(&f.target, "apiVersion")
+                        .split_once('/')
+                        .map_or("", |p| p.0)),
+                    enc(f.kind()),
+                    enc(f.ns()),
+                    enc(f.name())
+                ),
+                None,
+            ),
+            Changes => (format!("changes/feed{suffix}&limit=500"), None),
+            Incidents => (
+                format!("incidents/timeline{suffix}&includeRoutine=true"),
+                None,
+            ),
+            Upgrade => (
+                format!("upgrade/report{suffix}&target={}", enc(&f.namespace)),
+                None,
+            ),
+            Catalog if f.target.is_null() => (format!("cluster/api-resources{suffix}"), None),
+            Catalog => (
+                format!(
+                    "workspace/objects{suffix}&group={}&version={}&resource={}&namespace={}&continue={}",
+                    enc(val(&f.target, "group")),
+                    enc(val(&f.target, "version")),
+                    enc(val(&f.target, "name")),
+                    enc(&f.namespace),
+                    enc(f.pages.last().map(String::as_str).unwrap_or_default())
+                ),
+                None,
+            ),
+            Overview => (format!("cluster/dashboard{suffix}"), None),
+            Network => (format!("cluster/portforwards{suffix}"), None),
+            Events => (format!("cluster/events{suffix}"), None),
+            Topology if !f.target.is_null() => {
+                let group = val(&f.target, "apiVersion")
+                    .split_once('/')
+                    .map_or("_", |p| p.0);
+                (
+                    format!(
+                        "cluster/topology/neighbors/{}/v1/{}/{}/{}{suffix}&depth=2&includeIdle=true",
+                        enc(group),
+                        enc(f.kind()),
+                        enc(f.ns()),
+                        enc(f.name())
+                    ),
+                    None,
+                )
+            }
+            Topology if !f.namespace.is_empty() => (
+                format!(
+                    "cluster/topology/namespace/{}{suffix}&includeIdle=true",
+                    enc(&f.namespace)
+                ),
+                None,
+            ),
+            Topology => (format!("cluster/topology/overview{suffix}"), None),
+            Metrics => (
+                format!("metrics/pods/{}/{}{suffix}", enc(f.ns()), enc(f.name())),
+                Some(json!({"metricType":f.metric,"timeRange":f.range})),
+            ),
+            _ => return,
+        };
+        self.dispatch(Stage::Read, path, body)
+    }
+    pub fn panel_close(&mut self) {
+        if self.panel.pending.is_some_and(|(_, stage)| {
+            matches!(stage, Stage::Commit | Stage::Port | Stage::Conversation)
+        }) {
+            return;
+        }
+        if self.panel.confirm.take().is_some() {
+            self.panel.validated = None;
+            return;
+        }
+        if self.panel.dirty() {
+            self.panel.confirm = Some(Confirm::Discard)
+        } else {
+            self.panel = Panel::default()
+        }
+    }
+    pub fn panel_refresh(&mut self) {
+        if self.panel.pending.is_some() {
+            return;
+        }
+        if self.panel.dirty() {
+            self.panel.confirm = Some(Confirm::Reload)
+        } else {
+            self.panel_load()
+        }
+    }
+    pub fn validate_action(&mut self) {
+        if self.panel.pending.is_some() || !self.panel.page.writes() || self.panel.confirm.is_some()
+        {
+            return;
+        }
+        if self.panel.page == Edit && !self.panel.dirty() {
+            self.panel.error = "There are no changes to save.".into();
+            return;
+        }
+        let mut v = match self.panel.payload() {
+            Ok(v) => v,
+            Err(e) => {
+                self.panel.error = e;
+                return;
+            }
+        };
+        self.panel.validated = Some(v.clone());
+        v["dryRun"] = json!(true);
+        self.dispatch(Stage::Validate, "workspace".into(), Some(v))
+    }
+    pub fn confirm_action(&mut self) {
+        if self.panel.pending.is_some() {
+            return;
+        }
+        match self.panel.confirm.take() {
+            Some(Confirm::Discard) => self.panel = Panel::default(),
+            Some(Confirm::Reload) => self.panel_load(),
+            Some(Confirm::DeleteChat) => self.chat_request("delete"),
+            Some(Confirm::StopAll) => {
+                self.panel.port_queue = self.panel.live_forwards();
+                self.next_stop()
+            }
+            Some(Confirm::Apply) => {
+                let Some(v) = self.panel.validated.take() else {
+                    return;
+                };
+                if self.panel.payload().ok().as_ref() != Some(&v) {
+                    self.panel.error = "Input changed. Validate again.".into();
+                    return;
+                }
+                if self.panel.page != Create {
+                    let t = &self.panel.target;
+                    if !self.inspected().item().is_some_and(|item| {
+                        item.uid == t["uid"]
+                            && item.key == self.panel.key()
+                            && self.inspected().current().kind.3 == self.panel.kind()
+                    }) {
+                        self.panel.error = "Selection changed. Reopen the resource.".into();
+                        return;
+                    }
+                }
+                self.dispatch(Stage::Commit, "workspace".into(), Some(v))
+            }
+            None => {}
+        }
+    }
+    pub fn forward(&mut self) {
+        let f = &self.panel;
+        if f.page != Forward {
+            return;
+        }
+        let remote = f.first.text.trim().parse::<u16>().ok().filter(|&x| x > 0);
+        let local = if f.second.text.trim().is_empty() {
+            Some(0)
+        } else {
+            f.second.text.trim().parse::<u16>().ok()
+        };
+        let (Some(remote), Some(local)) = (remote, local) else {
+            self.panel.error =
+                "Use ports 1–65535. Leave the local port blank for automatic assignment.".into();
+            return;
+        };
+        if !self
+            .inspected()
+            .item()
+            .is_some_and(|i| i.uid == f.target["uid"] && i.key == f.key())
+        {
+            self.panel.error = "The selected resource changed.".into();
+            return;
+        }
+        let (group, body) = match f.kind() {
+            "Service" => ("services", json!({"port":remote,"localPort":local})),
+            "Pod" => ("pods", json!({"remotePort":remote,"localPort":local})),
+            _ => return,
+        };
+        let path = format!(
+            "cluster/{}/{}/{}/portforward?cluster={}&uid={}",
+            group,
+            enc(f.ns()),
+            enc(f.name()),
+            enc(&f.cluster),
+            enc(val(&f.target, "uid"))
+        );
+        self.dispatch(Stage::Port, path, Some(body))
+    }
+    pub fn manage_port(&mut self, id: &str, start: bool, remove: bool) {
+        if self.panel.page != Network
+            || id.is_empty()
+            || !list(&self.panel.data, "portForwards")
+                .iter()
+                .any(|v| v["id"] == id && v["cluster"] == self.panel.cluster)
+        {
+            return;
+        }
+        let path = format!(
+            "cluster/portforward/{}?cluster={}",
+            if start { "start" } else { "stop" },
+            enc(&self.panel.cluster)
+        );
+        self.dispatch(Stage::Port, path, Some(json!({"id":id,"remove":remove})))
+    }
+    fn next_stop(&mut self) {
+        if let Some(id) = self.panel.port_queue.pop_front() {
+            self.manage_port(&id, false, false)
+        } else {
+            self.open_panel(Network)
+        }
+    }
+    pub fn panel_response(&mut self, id: u64, res: Response) {
+        let Some((token, stage)) = self.panel.pending else {
+            return;
+        };
+        if token != id {
+            return;
+        }
+        self.panel.pending = None;
+        if self.desk.current().cluster != self.panel.cluster {
+            self.panel = Panel::default();
+            return;
+        }
+        let v = match res {
+            Err(msg) => {
+                self.panel.error = msg;
+                self.panel.port_queue.clear();
+                return;
+            }
+            Ok(v) => v,
+        };
+        match stage {
+            Stage::Read if self.panel.page == Edit => {
+                if v["uid"] != self.panel.target["uid"] || !v["yaml"].is_string() {
+                    self.panel.error = "The resource was replaced. Reopen it from the list.".into();
+                    return;
+                }
+                self.panel.target["resourceVersion"] = v["version"].clone();
+                self.panel.original = val(&v, "yaml").to_owned();
+                self.panel.doc = TextEdit::new(&self.panel.original);
+                self.panel.loaded = true
+            }
+            Stage::Read | Stage::Conversation if self.panel.page == Chat => {
+                if stage == Stage::Conversation {
+                    self.panel.first = TextEdit::default();
+                    self.panel.focus = val(&v["chat"], "id").into();
+                }
+                if let Some(agent) = v["chat"]["agentId"].as_str() {
+                    self.panel.agent = agent.into();
+                }
+                self.panel.data = v
+            }
+            Stage::Conversation => (),
+            Stage::Read
+                if self.panel.page == Metrics
+                    && !matches!(self.panel.metric.as_str(), "cpu" | "memory")
+                    && val(&v, "unit").is_empty() =>
+            {
+                self.panel.data = Value::Null;
+                self.panel.error =
+                    "This provider has no network or disk samples. Select CPU or memory.".into()
+            }
+            Stage::Read => self.panel.data = v,
+            Stage::Validate => {
+                self.panel.review = list(&v, "items")
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect();
+                self.panel.confirm = Some(Confirm::Apply)
+            }
+            Stage::Commit => {
+                let name = self.panel.page.title();
+                let page = self.panel.page;
+                self.panel = Panel::default();
+                if page != Create && page != Delete && self.inspected().item().is_some() {
+                    self.inspected_mut().reload()
+                }
+                self.notice = Some(format!("{name} succeeded."));
+            }
+            Stage::Port => self.next_stop(),
+        }
+    }
+    pub fn panel_key(&mut self, e: &rune::KeyEvent) -> bool {
+        if let Some(t) = self.panel.console.as_mut() {
+            if e.is_command('w') {
+                self.panel_close();
+                return true;
+            }
+            if t.key(e) {
+                return true;
+            }
+        }
+        if e.key == Key::Escape {
+            self.panel_close();
+            return true;
+        }
+        if self.panel.confirm.is_some() {
+            return true;
+        }
+        if e.is_command('s') && self.panel.page.editor() {
+            self.validate_action();
+            return true;
+        }
+        if e.is_command('r') {
+            self.panel_refresh();
+            return true;
+        }
+        false
+    }
+}
+fn demo(s: &Workspace) -> Value {
+    match s.panel.page {
+        Overview => {
+            json!({"resourceCounts":{"core:pods":13,"apps:deployments":7,"apps:statefulsets":2,"apps:daemonsets":1,"core:services":4},"clusterInfo":{"nodeCount":4},"podStatus":{"running":13},"nodeStatus":{"ready":4}})
+        }
+        Catalog if s.panel.target.is_null() => {
+            json!([{"name":"pods","kind":"Pod","namespaced":true,"version":"v1","verbs":["list"]},{"name":"nodes","kind":"Node","version":"v1","namespaced":false,"verbs":["list"]}])
+        }
+        Catalog if s.panel.kind() == "Pod" => {
+            let mut items: Vec<_> = s
+                .desk
+                .inventory
+                .rows
+                .values()
+                .filter(|v| s.panel.namespace.is_empty() || v.ns == s.panel.namespace)
+                .map(|v| json!({"name":v.name,"namespace":v.ns,"uid":v.uid,"resourceVersion":v.rv}))
+                .collect();
+            items.sort_by_key(|v| val(v, "name").to_owned());
+            json!({"items":items})
+        }
+        Catalog => json!({"items":[{"name":"demo-node","uid":"demo","resourceVersion":"42"}]}),
+        Metrics => {
+            let samples: Vec<_> = (0..60)
+                .map(|n| ((n * 17) % 19 + 12) as f64 / 100.)
+                .collect();
+            let labels: Vec<_> = (1..=60).map(|n| format!("Demo sample {n}")).collect();
+            json!({"values":samples,"labels":labels,"unit":"demo units"})
+        }
+        Events => {
+            json!({"events":[{"namespace":"shop","name":"checkout-api-756bc8fc45-qw6vz","type":"Warning","reason":"BackOff","message":"Back-off restarting failed container api","count":7}]})
+        }
+        Network => json!({"portForwards":[]}),
+        Issues => {
+            json!({"issues":[{"severity":"warning","title":"Container restarted","resource":{"kind":"Pod","namespace":"shop","name":"checkout-api"},"message":"Back-off restarting failed container api","hint":"Check the previous container log."}]})
+        }
+        Certificates => {
+            json!({"data":{"certificates":[{"status":"warning","daysLeft":18,"commonName":"checkout.example.org","owner":{"name":"checkout-tls","namespace":"shop","kind":"Secret"},"issuer":"Demo CA","source":"secret"}]}})
+        }
+        Helm if s.panel.focus.is_empty() => {
+            json!([{"name":"checkout","namespace":"shop","chart":"shop-chart","chartVersion":"1.0.0","revision":2,"status":"deployed"}])
+        }
+        Helm => {
+            json!({"entries":[{"revision":2,"status":"deployed","chart":"shop-chart"},{"revision":1,"status":"superseded","chart":"shop-chart"}],"manifest":"# Offline demo","replicas":2})
+        }
+        Topology if s.panel.namespace.is_empty() => {
+            json!({"namespaces":[{"namespace":"shop","health":"warning","pods":{"healthy":8,"warning":1}},{"namespace":"platform","health":"healthy","pods":{"healthy":3}},{"namespace":"monitoring","health":"healthy","pods":{"healthy":1}}]})
+        }
+        Topology => {
+            let ns = &s.panel.namespace;
+            let mut nodes:Vec<_>=s.desk.inventory.rows.values().filter(|i|i.ns==*ns).map(|item|json!({"id":format!("{}/{ns}/{}",s.desk.current().kind.3,item.name),"kind":s.desk.current().kind.3,"name":item.name,"namespace":ns,"status":item.status,"uid":item.uid})).collect();
+            let mut edges = Vec::new();
+            if s.desk.current().kind == POD && ns == "shop" {
+                for app in ["checkout", "frontend", "payment"] {
+                    let service = format!("Service/{ns}/{app}");
+                    let workload = format!("Deployment/{ns}/{app}");
+                    for node in &mut nodes {
+                        if node["kind"] == "Pod" && val(node, "name").starts_with(app) {
+                            edges.push(
+                                json!({"source":service,"target":node["id"],"relation":"selects"}),
+                            );
+                            edges.push(
+                                json!({"source":workload,"target":node["id"],"relation":"owns"}),
+                            );
+                            node["status"] = json!(if node["status"] == "Running" {
+                                "healthy"
+                            } else {
+                                "warning"
+                            });
+                        }
+                    }
+                    nodes.push(json!({"id":service,"kind":"Service","name":app,"namespace":ns,"status":"healthy"}));
+                    nodes.push(json!({"id":workload,"group":"apps","kind":"Deployment","name":app,"namespace":ns,"status":"healthy"}));
+                }
+            }
+            json!({"nodes":nodes,"edges":edges})
+        }
+        _ => Value::Null,
+    }
+}

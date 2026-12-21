@@ -1,0 +1,128 @@
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"github.com/kanivet/backend/internal/mcp/investigate"
+)
+
+// Reuse Kanivet's Ask runner and on-disk conversation format. This client
+// attaches identifiers only. It never requests live YAML or code mode.
+func chatRoutes(v *gin.RouterGroup) {
+	manager := sync.OnceValues(func() (*investigate.ChatManager, error) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, err
+		}
+		return investigate.NewChatManager(filepath.Join(home, ".kanivet-workspace-actions", "ai"), func() (string, string, bool) { return "", "", false }, nil)
+	})
+	v.POST("/workspace/chat", func(c *gin.Context) {
+		var req struct {
+			Cluster, Op, ID, Agent, Text string
+			Target                       reference
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
+		if c.ShouldBindJSON(&req) != nil || req.Cluster == "" {
+			c.JSON(400, gin.H{"error": "Select a cluster."})
+			return
+		}
+		m, err := manager()
+		if err != nil {
+			c.JSON(500, gin.H{"error": err.Error()})
+			return
+		}
+		get := func() (*investigate.Chat, error) {
+			id, err := uuid.Parse(req.ID)
+			if err != nil || id.String() != req.ID {
+				return nil, fmt.Errorf("invalid conversation ID")
+			}
+			chat, _, err := m.Get(req.ID, -1)
+			if err != nil {
+				return nil, err
+			}
+			if chat.Cluster != req.Cluster || !chat.NoMCP || chat.Mode != investigate.ModeAsk {
+				return nil, fmt.Errorf("choose a conversation from the current context")
+			}
+			return chat, nil
+		}
+		var chat *investigate.Chat
+		if req.ID != "" {
+			chat, err = get()
+			if err != nil {
+				c.JSON(400, gin.H{"error": err.Error()})
+				return
+			}
+		}
+		agents := investigate.DetectAgents()
+		if os.Getenv("KANIVET_INTEGRATION") == "1" {
+			for _, agent := range agents {
+				if agent.Path != filepath.Join(os.Getenv("HOME"), "fake-agents", agent.ID) || agent.Version != "kanivet-fixture-agent" {
+					c.JSON(403, gin.H{"error": "Integration tests require isolated CLI fixtures."})
+					return
+				}
+			}
+		}
+		switch req.Op {
+		case "read":
+		case "send":
+			text := strings.TrimSpace(req.Text)
+			if text == "" || len(text) > 32768 {
+				c.JSON(400, gin.H{"error": "Enter a question up to 32 KiB."})
+				return
+			}
+			var chips []investigate.ContextChip
+			if t := req.Target; t.Kind != "" && t.Name != "" {
+				chips = []investigate.ContextChip{{Type: "resource", Cluster: req.Cluster, Label: t.Kind + " " + t.Namespace + "/" + t.Name, Kind: t.Kind, APIVersion: t.APIVersion, Namespace: t.Namespace, Name: t.Name}}
+			}
+			if chat == nil {
+				if req.Agent != "codex" && req.Agent != "claude" {
+					c.JSON(400, gin.H{"error": "Choose a CLI."})
+					return
+				}
+				chat, err = m.Create(investigate.NewChatInput{Mode: investigate.ModeAsk, Cluster: req.Cluster, NoMCP: true, Agent: req.Agent, Text: text, Context: chips, Source: "native"})
+			} else {
+				err = m.Send(req.ID, text, chips)
+				if err == nil {
+					chat, err = get()
+				}
+			}
+		case "cancel":
+			if chat == nil {
+				c.JSON(400, gin.H{"error": "No conversation selected."})
+				return
+			}
+			err = m.Cancel(req.ID)
+			if err == nil {
+				chat, err = get()
+			}
+		case "delete":
+			if chat == nil || chat.Running {
+				c.JSON(400, gin.H{"error": "Stop the conversation before deleting it."})
+				return
+			}
+			err = m.Delete(req.ID)
+			chat = nil
+		default:
+			c.JSON(400, gin.H{"error": "Unknown chat action."})
+			return
+		}
+		if err != nil {
+			c.JSON(400, gin.H{"error": err.Error()})
+			return
+		}
+		chats := []investigate.ChatSummary{}
+		for _, s := range m.List() {
+			if s.Cluster == req.Cluster && s.Mode == investigate.ModeAsk {
+				chats = append(chats, s)
+			}
+		}
+		c.JSON(200, gin.H{"agents": agents, "chats": chats, "chat": chat})
+	})
+}

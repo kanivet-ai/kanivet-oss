@@ -1,0 +1,25 @@
+[package]
+name = "kanivet-rune"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+default-run = "kanivet-workspace"
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "295c17c77be13f6477935de0b390af7b1debc760", features = ["tooling"] }
+rune_kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "295c17c77be13f6477935de0b390af7b1debc760", default-features = false, features = ["ansi-log", "code-editor", "syntax"] }
+serde_json = "1"
+getrandom = "0.3"
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+ureq = { version = "3", default-features = false }
+percent-encoding = "2"
+time = { version = "0.3", features = ["parsing"] }
+regex = "1.12"
+fancy-regex = { version = "0.21.0", default-features = false, features = ["std", "unicode"] }
+vt100 = "0.16"
+base64 = "0.23"
+
+[[bin]]
+name = "kanivet-workspace"
+path = "src/native/workspace.rs"

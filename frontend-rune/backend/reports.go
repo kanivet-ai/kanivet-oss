@@ -1,0 +1,52 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+
+	"github.com/gin-gonic/gin"
+	"github.com/kanivet/backend/internal/api"
+	"github.com/kanivet/backend/internal/certs"
+	"github.com/kanivet/backend/internal/changes"
+	"github.com/kanivet/backend/internal/health"
+	"github.com/kanivet/backend/internal/helm"
+	"github.com/kanivet/backend/internal/incidents"
+	"github.com/kanivet/backend/internal/k8s"
+	"github.com/kanivet/backend/internal/k8s/podcache"
+	"github.com/kanivet/backend/internal/k8s/watcher"
+	"github.com/kanivet/backend/internal/upgrade"
+)
+
+func reports(r *gin.Engine, client *k8s.Client, h *api.Handler, watches *watcher.Service) func() {
+	v := r.Group("/api/v1")
+	pods := podcache.New(watches, podcache.DefaultIdleTimeout)
+	hs := helm.NewService(client)
+	helmAPI := helm.NewHandler(hs)
+	v.GET("/helm/releases", helmAPI.ListReleases)
+	v.GET("/helm/releases/:namespace/:name/history", helmAPI.GetReleaseHistory)
+	v.GET("/helm/releases/:namespace/:name/values", helmAPI.GetReleaseValues)
+	v.GET("/helm/releases/:namespace/:name/manifest", helmAPI.GetReleaseManifest)
+	v.GET("/upgrade/report", upgrade.NewHandler(upgrade.NewService(client, hs)).GetReport)
+	certificates := certs.NewService(client)
+	certs.RegisterHealthSource(certificates)
+	v.GET("/certs", certs.NewHandler(certificates).List)
+	cs := changes.NewService(client, hs)
+	changes.NewHandler(cs).Register(v)
+	timeline := incidents.NewService(h.GetDB(), h.GetEventListener())
+	timeline.SetChangeSource(cs.IncidentSource())
+	v.GET("/incidents/timeline", api.NewIncidentTimelineHandler(timeline).GetTimeline)
+	var events health.EventSource
+	if e := h.GetEventListener(); e != nil {
+		events = e.RecentEvents
+	}
+	home, err := os.UserHomeDir()
+	if err == nil {
+		service := health.NewService(health.NewLoader(client, pods, events), health.NewIgnoreStore(filepath.Join(home, ".kanivet-workspace-actions", "health", "audit-ignores.json")))
+		health.NewHandler(service).Register(v.Group("/cluster-health", func(c *gin.Context) {
+			if c.Request.Method != "GET" {
+				c.AbortWithStatus(405)
+			}
+		}))
+	}
+	return func() { pods.Close() }
+}
