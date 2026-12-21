@@ -17,6 +17,7 @@ if [ -d target/reference ]; then
 fi
 mv "$stage" target/reference
 cp parity/{fixture.json,reference.tsx} target/reference/
+node parity/sidebar.cjs
 cd target/reference
 if ! test -x node_modules/.bin/vite; then
   npm ci --prefer-offline --registry=https://registry.npmjs.org --ignore-scripts --no-audit --no-fund

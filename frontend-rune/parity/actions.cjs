@@ -31,10 +31,13 @@ function inspect() {
             .join('')
             .trim(),
           textWidth: (() => {
-            if (n.childNodes.length !== 1 || n.firstChild.nodeType !== 3) return null;
+            if (n.childNodes.length !== 1 || n.firstChild.nodeType !== 3)
+              return null;
             const range = document.createRange();
             range.selectNodeContents(n);
-            return range.getClientRects().length===1 ? range.getBoundingClientRect().width : null;
+            return range.getClientRects().length === 1
+              ? range.getBoundingClientRect().width
+              : null;
           })(),
           rect: [x, y, width, height],
           font: [s.fontFamily, s.fontSize, s.fontWeight, s.lineHeight],
@@ -54,7 +57,6 @@ app
     const windows = new Map();
     app.on('window-all-closed', () => {});
     function windowFor(width, height) {
-
       const w = new BrowserWindow({
         show: false,
         width,
@@ -85,15 +87,24 @@ app
       return wc;
     }
     const operations = process.argv.includes('--operations');
-    const steps = operations ? {
-      editor:{scene:'detail',steps:[['edit','[aria-label="Edit YAML"]']]},
-      actions:{scene:'detail',steps:[['more','[title="More actions"]']]},
-      chat:{scene:'detail',steps:[['ask','.ai-investigate-action']]},
-      topology:{scene:'detail',steps:[['topology','[aria-label="Show topology"]']]},
-    } : require('./action-set.json');
-    for (const [name,test] of Object.entries(steps)) {
-      if(!operations && !process.argv.includes('--all') && !process.argv.includes(name))continue;
-      const scene=test.scene,theme='dark',width=1440,height=900;
+    const steps = require(operations ? './paired.json' : './action-set.json');
+    for (const [name, test] of Object.entries(steps)) {
+      if (
+        !operations &&
+        !process.argv.includes('--all') &&
+        !process.argv.includes(name)
+      )
+        continue;
+      if (
+        operations &&
+        process.argv.includes('--only') &&
+        !process.argv.includes(name)
+      )
+        continue;
+      const scene = test.scene,
+        theme = 'dark',
+        width = 1440,
+        height = 900;
       const wc = windowFor(width, height);
       nativeTheme.themeSource = theme;
       await wc.loadFile(
@@ -103,29 +114,55 @@ app
       await sleep(1150);
       await wc.executeJavaScript('document.fonts.ready.then(()=>true)');
       // Trigger normal renderer callbacks. Keep the system clipboard untouched.
-      await wc.executeJavaScript(`Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text;}}});true`);
-      for(const [,selector,value] of test.steps) {
-        const pos=await wc.executeJavaScript(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return null;const r=e.getBoundingClientRect();return {x:Math.floor(r.x+r.width/2),y:Math.floor(r.y+r.height/2)}})()`);
-        if(!pos) throw Error('Missing '+name+' '+selector);
-        for (const type of ['mouseDown','mouseUp'])wc.sendInputEvent({type,...pos,button:'left',clickCount:1});
+      await wc.executeJavaScript(
+        `Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text;}}});true`,
+      );
+      if (test.scene === 'pods' && operations)
+        await wc.executeJavaScript(
+          "document.querySelectorAll('.tree-node-label').forEach(e=>e.dataset.parity=e.textContent);true",
+        );
+      for (const [, selector, value] of test.steps) {
+        const pos = await wc.executeJavaScript(
+          `(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return null;const r=e.getBoundingClientRect();return {x:Math.floor(r.x+r.width/2),y:Math.floor(r.y+r.height/2)}})()`,
+        );
+        if (!pos) throw Error('Missing ' + name + ' ' + selector);
+        for (const type of ['mouseDown', 'mouseUp'])
+          wc.sendInputEvent({ type, ...pos, button: 'left', clickCount: 1 });
         await sleep(175);
-        if(value && test.scene==='pods') {
-          await wc.executeJavaScript(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}));return true})()`);
+        if (value && test.scene === 'pods') {
+          await wc.executeJavaScript(
+            `(()=>{const e=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}));return true})()`,
+          );
           await sleep(580);
-        } else if(value) {await wc.insertText(value);await sleep(520)}
+        } else if (value) {
+          await wc.insertText(value);
+          await sleep(520);
+        }
       }
       await wc.executeJavaScript('document.activeElement?.blur();true');
       await sleep(390);
       const tree = await wc.executeJavaScript('(' + inspect.toString() + ')()');
+      if (
+        name === 'topology' &&
+        (tree.text.includes('Could not load the topology') ||
+          tree.elements.filter((e) => e.key === 'topo-node-name').length !== 3)
+      )
+        throw Error('Missing focus graph');
       const image = await wc.capturePage();
       const file = path.join(output, name);
-      tree.inputs=await wc.executeJavaScript('Array.from(document.querySelectorAll("input"),e=>e.value).filter(s=>s&&s!=="on")');
-      tree.logLines=await wc.executeJavaScript('Array.from(document.querySelectorAll(".lv-text"),l=>l.textContent)');
-      if(scene==='logs' && name!=='search' && name!=='controls') {
-        tree.copied=await wc.executeJavaScript(`(async()=>{document.querySelector('[title="Copy visible logs"]').click();await Promise.resolve();return window.copied})()`);
+      tree.inputs = await wc.executeJavaScript(
+        'Array.from(document.querySelectorAll("input"),e=>e.value).filter(s=>s&&s!=="on")',
+      );
+      tree.logLines = await wc.executeJavaScript(
+        'Array.from(document.querySelectorAll(".lv-text"),l=>l.textContent)',
+      );
+      if (scene === 'logs' && name !== 'search' && name !== 'controls') {
+        tree.copied = await wc.executeJavaScript(
+          `(async()=>{document.querySelector('[title="Copy visible logs"]').click();await Promise.resolve();return window.copied})()`,
+        );
       }
       if (tree.copied !== undefined) {
-        tree.download=await wc.executeJavaScript(`(async()=>{
+        tree.download = await wc.executeJavaScript(`(async()=>{
           let data,filename;
           URL.createObjectURL = (blob)=>{data=blob;return 'blob:test'};
           HTMLAnchorElement.prototype.click=function(){filename=this.download};
@@ -133,7 +170,14 @@ app
           return {filename, text:await data.text()};
         })()`);
       }
-      console.log(name,tree.text.match(/.{0,7} items?|.{0,9} lines|.{0,7} hits|.{0,20}matching/g),tree.logLines.length,tree.copied?.split('\n')?.length);
+      console.log(
+        name,
+        tree.text.match(
+          /.{0,7} items?|.{0,9} lines|.{0,7} hits|.{0,20}matching/g,
+        ),
+        tree.logLines.length,
+        tree.copied?.split('\n')?.length,
+      );
       fs.writeFileSync(file + '.json', JSON.stringify(tree));
       const png = image.toPNG();
       require('./png-profile.cjs')(png, name);

@@ -19,6 +19,10 @@ python3 parity/typography.py
 cargo test --locked --release --bin kanivet-workspace compare_electron_exports -- --ignored
 python3 parity/actions.py
 python3 parity/keyboard.py
+"$exe" --force-color-profile=srgb --num-raster-threads=1 parity/actions.cjs --operations
+KANIVET_NATIVE_BIN=target/release/kanivet-workspace python3 parity/operations.py
+"$exe" --force-color-profile=srgb parity/pixels.cjs
+"$exe" parity/test-pixels.cjs
 if test "${1:-}" = --strict;then
-  node -e 'if(require("./target/parity/report.json").results.some(r=>!r.pass))process.exit(1)'
+  node -e 'if(require("./target/pixel-review/results.json").summary.changed || require("./target/parity/report.json").results.some(r=>!r.pass))process.exit(1)'
 fi

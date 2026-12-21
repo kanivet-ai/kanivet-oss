@@ -62,7 +62,7 @@ fn cluster(tab: &Tab, desk: Option<&Desk>, g: &Grid) -> Value {
         .iter()
         .map(|p| json!({"id":p.id,"key":p.key,"uid":p.uid}))
         .collect();
-    json!({"cluster":tab.cluster,"tree":tree(&g.root),"leaves":leaves,"focus":g.focus,"inspector":g.inspector,
+    json!({"cluster":tab.cluster,"expanded":g.sidebar.expanded,"tree":tree(&g.root),"leaves":leaves,"focus":g.focus,"inspector":g.inspector,
         "centered":g.centered,"front":g.log_front,"collapsed":g.inspector_collapsed,"pins":pins,"streams":streams})
 }
 pub(super) fn snapshot(s: &Workspace) -> Value {
@@ -119,6 +119,13 @@ fn unpack(s: &mut Workspace, v: &Value) -> Option<(Tab, Grid)> {
     let mut panes = BTreeMap::new();
     let mut ids = BTreeMap::new();
     let mut g = Grid::default();
+    if let Some(groups) = v["expanded"].as_array() {
+        g.sidebar.expanded = counts::CATEGORIES
+            .into_iter()
+            .map(|(cat, _)| cat)
+            .filter(|cat| groups.iter().any(|name| name == *cat))
+            .collect();
+    }
     g.leaves.clear();
     g.inspector_collapsed = v["collapsed"] == true;
     g.root = new_tree(s, &v["tree"], &mut panes, 0)?;

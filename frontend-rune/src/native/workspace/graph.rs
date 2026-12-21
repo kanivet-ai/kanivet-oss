@@ -112,6 +112,25 @@ pub(super) fn graph(f: &Panel, p: P, w: f32, h: f32) -> El {
     if !f.target.is_null() {
         let name = f.namespace.clone();
         bar = bar.child(
+            button(
+                "expand-neighbors",
+                if f.expand_neighbors {
+                    "Collapse"
+                } else {
+                    "Expand all"
+                },
+                p,
+            )
+            .on_press(|s: &mut Workspace| {
+                if s.panel.pending.is_none() {
+                    s.panel.expand_neighbors = !s.panel.expand_neighbors;
+                    s.panel.focus =
+                        format!("{}/{}/{}", s.panel.kind(), s.panel.ns(), s.panel.name());
+                    s.panel_load()
+                }
+            }),
+        );
+        bar = bar.child(
             button("full-graph", &name, p).on_press(move |s: &mut Workspace| namespace(s, &name)),
         )
     }

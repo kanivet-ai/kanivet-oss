@@ -16,9 +16,19 @@ use tungstenite::{Error, Message, client::IntoClientRequest};
 #[path = "workspace/transport.rs"]
 pub mod transport;
 pub type Response = Result<Value, String>;
+#[derive(Clone, Copy, PartialEq)]
+pub enum Method {
+    Get,
+    Post,
+    Put,
+    Delete,
+}
 pub enum Request {
     Console(u64, Option<String>, Receiver<transport::Input>),
     Operation(u64, String, Option<Value>),
+    Manage(u64, Method, String, Value),
+    Discover(u64, Option<Value>),
+    Counts(Option<(u64, String)>),
     Clusters,
     Watch(u64, String, String, String, String, String),
     Details(u64, String, String, String, String, String, String, String),
@@ -31,6 +41,8 @@ pub enum Request {
 pub enum Update {
     Console(u64, transport::Output),
     Operation(u64, Response),
+    Counts(u64, Response),
+    Discovery(u64, Response),
     Reset(String),
     Ready(Vec<String>),
     Namespace(u64, Response),
@@ -47,7 +59,12 @@ pub fn owner(id: u64) -> u32 {
 impl Update {
     pub fn owner(&self) -> Option<u32> {
         match self {
-            Self::Ready(_) | Self::Reset(_) | Self::Operation(..) | Self::Console(..) => None,
+            Self::Discovery(..)
+            | Self::Counts(..)
+            | Self::Ready(_)
+            | Self::Reset(_)
+            | Self::Operation(..)
+            | Self::Console(..) => None,
             Self::Stream(id, _)
             | Self::Namespace(id, _)
             | Self::Details(id, _)
@@ -175,27 +192,39 @@ impl Api {
         serde_json::from_slice(&body).map_err(|_| "Invalid response from Kanivet".into())
     }
     fn operation(&self, path: &str, payload: Option<Value>) -> Response {
+        let method = if payload.is_some() {
+            Method::Post
+        } else {
+            Method::Get
+        };
+        self.manage(method, path, payload.unwrap_or_default())
+    }
+    fn manage(&self, method: Method, path: &str, body: Value) -> Response {
         let url = format!("http://127.0.0.1:{}/api/v1/{path}", self.port);
-        let mut res = match payload {
-            Some(body) => self
-                .http
-                .post(url)
-                .header("X-Session-Secret", &self.secret)
-                .header("Content-Type", "application/json")
-                .config()
-                .http_status_as_error(false)
-                .timeout_global(Some(Duration::from_secs(32)))
-                .build()
-                .send(serde_json::to_vec(&body).map_err(|_| "Could not encode the request")?),
-            None => self
-                .http
-                .get(url)
-                .header("X-Session-Secret", &self.secret)
-                .config()
-                .http_status_as_error(false)
-                .timeout_global(Some(Duration::from_secs(32)))
-                .build()
-                .call(),
+        let mut res = match method {
+            Method::Post | Method::Put => (if method == Method::Post {
+                self.http.post(url)
+            } else {
+                self.http.put(url)
+            })
+            .header("X-Session-Secret", &self.secret)
+            .header("Content-Type", "application/json")
+            .config()
+            .http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(32)))
+            .build()
+            .send(serde_json::to_vec(&body).map_err(|_| "Could not encode the request")?),
+            Method::Get | Method::Delete => (if method == Method::Get {
+                self.http.get(url)
+            } else {
+                self.http.delete(url)
+            })
+            .header("X-Session-Secret", &self.secret)
+            .config()
+            .http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(32)))
+            .build()
+            .call(),
         }
         .map_err(|_| "Request interrupted. Refresh to check the result before retrying.")?;
         let status = res.status();
@@ -231,7 +260,7 @@ impl Api {
     fn listen(
         &self,
         payload: &Value,
-        id: u64,
+        id: Feed,
         events: &Updates,
         stopped: &AtomicBool,
     ) -> Result<(), ()> {
@@ -288,7 +317,7 @@ impl Api {
                     .iter()
                     .any(|e| matches!(e["errorCode"].as_str(), Some("desynced" | "watch_stopped")))
             });
-            if events.send(Update::Stream(id, Ok(msg))).is_err() {
+            if events.send(id.event(Ok(msg))).is_err() {
                 return Ok(());
             }
             if resync {
@@ -306,7 +335,22 @@ impl Drop for Stream {
         self.0.store(true, Ordering::Relaxed);
     }
 }
-fn subscribe(api: &Api, id: u64, body: Value, events: &Updates) -> Stream {
+#[derive(Clone, Copy)]
+enum Feed {
+    View(u64),
+    Counts(u64),
+    Discovery(u64),
+}
+impl Feed {
+    fn event(self, data: Response) -> Update {
+        match self {
+            Self::View(id) => Update::Stream(id, data),
+            Self::Counts(epoch) => Update::Counts(epoch, data),
+            Self::Discovery(key) => Update::Discovery(key, data),
+        }
+    }
+}
+fn subscribe(api: &Api, id: Feed, body: Value, events: &Updates) -> Stream {
     let token = Stream(Arc::new(AtomicBool::new(false)));
     let (stop, api, tx) = (token.0.clone(), api.clone(), events.clone());
     thread::spawn(move || {
@@ -316,9 +360,16 @@ fn subscribe(api: &Api, id: u64, body: Value, events: &Updates) -> Stream {
             if api.listen(&body, id, &tx, &stop).is_ok() {
                 return;
             }
+            if matches!(id, Feed::Discovery(_)) {
+                if !stop.load(Ordering::Relaxed) {
+                    let _ = tx
+                        .send(id.event(Err("Discovery disconnected. Run discovery again.".into())));
+                }
+                return;
+            }
             if stop.load(Ordering::Relaxed)
                 || tx
-                    .send(Update::Stream(id, Err("Disconnected · retrying".into())))
+                    .send(id.event(Err("Disconnected · retrying".into())))
                     .is_err()
             {
                 return;
@@ -351,6 +402,8 @@ fn supervise(input: Receiver<Request>, events: Updates) {
             if events.send(Update::Ready(clusters)).is_err() {
                 return;
             }
+            let mut _counts = None;
+            let mut discovery = std::collections::HashMap::new();
             let mut watches = std::collections::HashMap::new();
             let mut logs = std::collections::HashMap::new();
             loop {
@@ -378,6 +431,33 @@ fn supervise(input: Receiver<Request>, events: Updates) {
                         watches.remove(&scope);
                         logs.remove(&scope);
                     }
+                    Manage(id, method, path, body) => {
+                        let (tx, client) = (events.clone(), api.clone());
+                        thread::spawn(move || {
+                            let _ =
+                                tx.send(Update::Operation(id, client.manage(method, &path, body)));
+                        });
+                    }
+                    Discover(id, selected) => {
+                        discovery.remove(&id);
+                        if let Some(payload) = selected {
+                            discovery.insert(
+                                id,
+                                subscribe(
+                                    &api,
+                                    Feed::Discovery(id),
+                                    json!({"type":"cloud.discover","payload":payload}),
+                                    &events,
+                                ),
+                            );
+                        }
+                    }
+                    Counts(selected) => {
+                        _counts = selected.map(|(epoch, cluster)| {
+                            let body = json!({"type":"subscribe","payload":{"action":"subscribe","topic":format!("counts:{cluster}")}});
+                            subscribe(&api, Feed::Counts(epoch), body, &events)
+                        });
+                    }
                     Clusters => break,
                     StopLogs(scope) => {
                         logs.remove(&scope);
@@ -385,7 +465,7 @@ fn supervise(input: Receiver<Request>, events: Updates) {
                     Watch(id, cluster, group, version, kind, namespace) => {
                         logs.remove(&owner(id));
                         let body = json!({"type":"subscribe","payload":{"channel":"items","cluster":cluster,"group":group,"version":version,"kind":kind,"namespace":namespace,"sortBy":"name","sortOrder":"asc"}});
-                        watches.insert(owner(id), subscribe(&api, id, body, &events));
+                        watches.insert(owner(id), subscribe(&api, Feed::View(id), body, &events));
                         let (tx, api) = (events.clone(), api.clone());
                         thread::spawn(move || {
                             let res =
@@ -394,7 +474,7 @@ fn supervise(input: Receiver<Request>, events: Updates) {
                         });
                     }
                     Logs(id, body) => {
-                        logs.insert(owner(id), subscribe(&api, id, body, &events));
+                        logs.insert(owner(id), subscribe(&api, Feed::View(id), body, &events));
                     }
                     Details(id, cluster, group, version, kind, ns, name, uid) => {
                         let g = if group.is_empty() { "_" } else { &group };
@@ -450,7 +530,10 @@ fn supervise(input: Receiver<Request>, events: Updates) {
                         transport::Output::Closed("Backend disconnected".into()),
                     ));
                 }
-                Ok(Operation(id, _, _)) => {
+                Ok(Discover(id, Some(_))) => {
+                    let _ = events.send(Update::Discovery(id, Err("Backend disconnected".into())));
+                }
+                Ok(Manage(id, _, _, _)) | Ok(Operation(id, _, _)) => {
                     let _ = events.send(Update::Operation(
                         id,
                         Err("Backend disconnected. Refresh before retrying.".into()),

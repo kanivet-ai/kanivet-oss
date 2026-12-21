@@ -4,7 +4,11 @@ mod actions;
 #[path = "workspace/console.rs"]
 mod console;
 use actions::Page;
+#[path = "workspace/counts.rs"]
+mod counts;
 mod engine;
+#[path = "workspace/manager.rs"]
+mod manager;
 #[path = "workspace/panes.rs"]
 mod panes;
 use panes::{Bounds, DropTarget, Grid, Id, Zone};
@@ -81,10 +85,6 @@ struct Workspace {
     command_index: usize,
     wrap: bool,
     highlight: usize,
-    folded: bool,
-    networks: bool,
-    configs: bool,
-    storage: bool,
     collapsed: bool,
     meta_hidden: bool,
     show_labels: bool,
@@ -95,6 +95,7 @@ struct Workspace {
     timestamps: bool,
 
     picker_page: usize,
+    manager: manager::Manager,
 }
 impl Workspace {
     fn startup() -> Self {
@@ -103,7 +104,12 @@ impl Workspace {
         if std::env::var("KANIVET_WORKSPACE_DEMO").as_deref() == Ok("1") {
             fixture::open(&mut s, "logs", true)
         } else if !std::env::args().any(|arg| arg == "--scene") {
-            layout::restore(&mut s)
+            layout::restore(&mut s);
+            if std::env::args().any(|a| a == "--picker") {
+                if let Some(session) = s.previous_session.as_mut() {
+                    session["reopen"] = false.into();
+                }
+            }
         }
         s
     }
@@ -114,7 +120,7 @@ impl Workspace {
         self.notice = None;
     }
     fn options(&self) -> Vec<String> {
-        let mut choices = if self.desk.picker == Some(Picker::Namespace) {
+        let mut choices: Vec<String> = if self.desk.picker == Some(Picker::Namespace) {
             let q = self.desk.filter.text.to_lowercase();
             self.list(self.grid.active().unwrap_or(0))
                 .namespaces
@@ -123,7 +129,16 @@ impl Workspace {
                 .cloned()
                 .collect()
         } else {
-            self.desk.choices()
+            let q = self.desk.filter.text.trim().to_ascii_lowercase();
+            self.desk
+                .clusters
+                .iter()
+                .filter(|name| {
+                    name.to_ascii_lowercase().contains(&q)
+                        || self.manager.caption(name).to_ascii_lowercase().contains(&q)
+                })
+                .cloned()
+                .collect()
         };
         if self.desk.picker == Some(Picker::Namespace) {
             choices.insert(0, "All namespaces".into());
@@ -242,6 +257,8 @@ impl Workspace {
     }
     fn refresh_list(&mut self, id: Id) {
         self.list_mut(id).refresh();
+        self.grid.sidebar.refresh();
+        self.sync_counts();
         if self.demo {
             fixture::populate_list(self.list_mut(id))
         }
@@ -341,6 +358,13 @@ impl Workspace {
             return true;
         }
         if self.desk.picker.is_some() {
+            if self.picker_page != 0 && self.desk.picker == Some(Picker::Cluster) {
+                if e.key == Key::Escape {
+                    self.close_picker();
+                    return true;
+                }
+                return false;
+            }
             let options = self.options();
             match e.key {
                 Key::Escape => self.desk.picker = None,
@@ -508,7 +532,8 @@ fn main() {
                     tx.instant();
                     w.receive(batch);
                     if checkpoint {
-                        w.poll_chat()
+                        w.poll_chat();
+                        w.poll_manager()
                     }
                     let _ = ack.send(if checkpoint {
                         layout::checkpoint(w)

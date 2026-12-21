@@ -713,7 +713,8 @@ fn cluster_context_menu_labels_and_bulk_close_preserve_tab_identity() {
 #[test]
 fn extra_fields_sort_numerically_and_survive_restore() {
     let mut rt = setup("pods");
-    click(&mut rt, "replicasets");
+    rt.update(|s, _| s.category(KINDS[5]));
+    settle(&mut rt);
     click(&mut rt, "sort-3");
     let t = rt.state.desk.current();
     assert_eq!(t.sort, inventory::Sort::Field(0));
@@ -814,4 +815,169 @@ fn offline_sessions_never_start_a_terminal_or_forward() {
     s.forward();
     assert!(s.panel.error.contains("Offline demo"));
     assert_eq!(s.operation_id, 0);
+}
+
+#[test]
+fn cloud_discovery_source_selection_review_and_demo_isolation() {
+    let mut rt = setup("picker");
+    click(&mut rt, "picker-tab-2");
+    click(&mut rt, "source-config");
+    assert!(rt.find("source-aws-demo-west").is_none());
+    click(&mut rt, "select-config");
+    assert_eq!(rt.state.manager.selected[0].len(), 2);
+    click(&mut rt, "select-config");
+    assert!(rt.state.manager.selected[0].is_empty());
+    click(&mut rt, "source-config");
+    for (provider, source) in [
+        ("aws", "demo-west"),
+        ("gcp", "demo-project"),
+        ("azure", "demo-subscription"),
+    ] {
+        click(&mut rt, provider);
+        let source_key = format!("source-{provider}-{source}");
+        let index = rt.state.manager.provider;
+        if provider != "aws" {
+            assert!(rt.state.manager.selected[index].contains(source));
+            click(&mut rt, &source_key);
+            assert!(rt.state.manager.selected[index].is_empty());
+        }
+        click(&mut rt, &source_key);
+        click(&mut rt, "discover");
+        assert_eq!(rt.state.manager.results.len(), 1);
+        assert_eq!(rt.state.manager.results[0]["provider"], provider);
+        click(&mut rt, "import-0");
+        assert!(rt.state.manager.importing.is_some());
+        click(&mut rt, "confirm-import");
+        assert!(rt.state.manager.error.contains("Offline"));
+        assert_eq!(rt.state.operation_id, 0);
+        click(&mut rt, "dismiss-picker-error");
+    }
+    click(&mut rt, "picker-tab-1");
+    assert!(rt.state.key(&KeyEvent::from(Key::Enter)) == false);
+    assert!(rt.state.desk.current().cluster.is_empty());
+    click(&mut rt, "picker-tab-0");
+    assert!(rt.find("picker-search").is_some());
+}
+
+#[test]
+fn cloud_streams_filter_stale_events_and_submit_the_reviewed_target() {
+    use engine::{Method, Request, Update};
+    use serde_json::json;
+    for (index, provider, field) in [
+        (0, "aws", "profile"),
+        (1, "gcp", "projectId"),
+        (2, "azure", "subscription"),
+    ] {
+        let mut s = Workspace::default();
+        let (tx, rx) = mpsc::channel();
+        s.desk.tx = Some(tx);
+        s.desk.ready = true;
+        s.picker_page = 2;
+        s.desk.open(Picker::Cluster);
+        s.manager.provider = index;
+        s.manager.selected[index].insert("scope".into());
+        s.discover();
+        let Request::Discover(id, Some(body)) = rx.recv().unwrap() else {
+            panic!()
+        };
+        assert_eq!(body["provider"], provider);
+        assert_eq!(body[field], "scope");
+        let event = |key: &str, t: &str, r: serde_json::Value| {
+            Update::Discovery(
+                id,
+                Ok(json!({"type":"cloud.discover","payload":{"key":key,"type":t,"cluster":r}})),
+            )
+        };
+        let key = body["key"].as_str().unwrap();
+        s.discovery_event(id - 1, Err("stale".into()));
+        let r = json!({"name":"alpha","id":"one","accountId":"account-1","region":"west","resourceGroup":"demo","availableRoles":["Viewer","Admin"]});
+        s.receive(vec![
+            event("wrong", "cluster", r.clone()),
+            event(key, "cluster", r.clone()),
+            event(key, "cluster", r),
+            event(
+                key,
+                "status_update",
+                json!({"id":"one","accessChecked":true,"hasAccess":true}),
+            ),
+            event(key, "complete", json!(null)),
+        ]);
+        assert_eq!(s.manager.results.len(), 1);
+        assert!(matches!(rx.try_recv(),Ok(Request::Discover(n,None)) if n==id));
+        assert_eq!(s.manager.results[0]["name"], "alpha");
+        assert_eq!(s.manager.results[0]["hasAccess"], true);
+        s.review_import(Some(0));
+        s.manager.results[0]["name"] = json!("changed");
+        s.confirm_import();
+        let Request::Manage(token, Method::Post, path, request) = rx
+            .try_iter()
+            .find(|r| matches!(r, Request::Manage(_, Method::Post, _, _)))
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(path, "cloud/import");
+        assert_eq!(request["name"], "alpha");
+        assert_eq!(request["clusterId"], "one");
+        assert_eq!(request["provider"], provider);
+        assert_eq!(request["resourceGroup"], "demo");
+        assert_eq!(request["ssoRoleName"], "Viewer");
+        s.receive(vec![Update::Operation(token, Ok(json!({"success":true})))]);
+        assert_eq!(s.picker_page, 1);
+        assert!(
+            rx.try_iter()
+                .any(|r| matches!(r,Request::Manage(_,Method::Get,path,_) if path=="clusters"))
+        );
+        s.receive(vec![event(key, "cluster", json!({"id":"late"}))]);
+        assert_eq!(s.manager.results.len(), 1);
+    }
+}
+#[test]
+fn counts_keep_zero_retry_pending_and_reject_stale_contexts() {
+    use engine::{Request, Update};
+    use serde_json::json;
+    let mut s = Workspace::default();
+    let (tx, rx) = mpsc::channel();
+    s.desk.tx = Some(tx);
+    s.receive(vec![Update::Ready(vec!["team/a".into(), "team/b".into()])]);
+    s.pick(Picker::Cluster);
+    s.choose("team/a");
+    let mut epoch = 0;
+    let mut id = 0;
+    for r in rx.try_iter() {
+        match r {
+            Request::Counts(Some((n, _))) => epoch = n,
+            Request::Operation(n, path, _) => {
+                assert_eq!(path, "resources/list?cluster=team%2Fa&category=workloads");
+                id = n
+            }
+            _ => {}
+        }
+    }
+    assert!(epoch > 0 && id > 0);
+    let stream = |n| {
+        Update::Counts(
+            epoch,
+            Ok(
+                json!({"topic":"counts:team/a","events":[{"channel":"counts","group":"apps","resource":"deployments","count":n}]}),
+            ),
+        )
+    };
+    s.receive(vec![stream(0),Update::Operation(id,Ok(json!({"resources":[{"name":"deployments","group":"apps","count":9},{"name":"jobs","group":"batch","count":2}]})))]);
+    assert_eq!(s.count("apps", "deployments"), Some(0));
+    assert_eq!(s.count("batch", "jobs"), Some(2));
+    s.toggle_category("workloads");
+    s.toggle_category("workloads");
+    let Request::Operation(id, _, _) = rx.try_recv().unwrap() else {
+        panic!()
+    };
+    s.receive(vec![Update::Operation(id,Ok(json!({"resources":[{"name":"deployments","group":"apps","countPending":true},{"name":"jobs","group":"batch"}]})))]);
+    assert_eq!(s.count("apps", "deployments"), Some(0));
+    assert_eq!(s.count("batch", "jobs"), None);
+    s.pick(Picker::Cluster);
+    s.choose("team/b");
+    s.receive(vec![stream(17)]);
+    assert_eq!(s.count("apps", "deployments"), None);
+    s.switch(0);
+    assert_eq!(s.count("apps", "deployments"), Some(0));
 }

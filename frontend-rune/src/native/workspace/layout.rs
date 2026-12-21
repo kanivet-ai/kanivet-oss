@@ -4,11 +4,13 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 fn file() -> Option<PathBuf> {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
-    Some(
-        PathBuf::from(home)
-            .join(".kanivet-workspace-actions")
-            .join("layout-v1.json"),
-    )
+    Some(PathBuf::from(home).join(".kanivet-workspace-actions").join(
+        if std::env::args().any(|a| a == "--picker") {
+            "picker-layout-v1.json"
+        } else {
+            "layout-v1.json"
+        },
+    ))
 }
 fn apply(s: &mut Workspace, v: &Value) {
     let dimension = |n: &Value| {
@@ -27,6 +29,7 @@ fn apply(s: &mut Workspace, v: &Value) {
                 .then(|| (name.clone(), text.to_owned()))
         })
         .collect();
+    s.manager.restore_results(&v["discovery"]);
     s.sidebar = dimension(&v["sidebar"]);
     s.inspector = dimension(&v["inspector"]);
     s.dock = dimension(&v["dock"]);
@@ -43,7 +46,7 @@ fn apply(s: &mut Workspace, v: &Value) {
     }
 }
 fn snapshot(s: &Workspace) -> Value {
-    json!({"labels":s.labels,"controls":s.controls_open,"session":super::session::snapshot(s),"sidebar":s.sidebar,"inspector":s.inspector,"dock":s.dock,"wrap":s.wrap,"timestamps":s.timestamps,"dark":s.dark,"columns":s.resize})
+    json!({"discovery":s.manager.cache,"labels":s.labels,"controls":s.controls_open,"session":super::session::snapshot(s),"sidebar":s.sidebar,"inspector":s.inspector,"dock":s.dock,"wrap":s.wrap,"timestamps":s.timestamps,"dark":s.dark,"columns":s.resize})
 }
 pub fn restore(s: &mut Workspace) {
     if let Some(path) = file()
@@ -125,4 +128,25 @@ fn preferences_do_not_reconnect_or_save_log_queries() {
         &json!({"sidebar":-4,"inspector":"NaN","columns":[1e90]}),
     );
     assert!(fresh.sidebar.is_none() && fresh.inspector.is_none() && fresh.resize[0] == 0.);
+}
+
+#[test]
+fn discovery_reopens_without_credentials_actions_or_authentication() {
+    let mut s = Workspace::default();
+    s.manager.results = vec![
+        json!({"provider":"aws","id":"cid","name":"sample","profile":"dev","availableRoles":["role-1"],"hasAccess":true,"accessChecked":true,"secret":"omit","endpoint":"omit","accessError":"omit","tags":{"id":"omit"}}),
+    ];
+    s.manager.auth = json!({"aws":{"token":"omit"}});
+    s.manager.job = Some((true, json!({"code":"omit"})));
+    s.manager.cache_results(123);
+    let data = snapshot(&s);
+    assert!(!data.to_string().contains("omit"));
+    let mut other = Workspace::default();
+    apply(&mut other, &data);
+    assert_eq!(other.manager.results[0]["id"], "cid");
+    assert_eq!(other.manager.results[0]["availableRoles"][0], "role-1");
+    assert_eq!(other.manager.discovered_at, Some(123));
+    assert!(
+        !other.manager.busy() && !other.manager.discovering() && other.manager.importing.is_none()
+    );
 }

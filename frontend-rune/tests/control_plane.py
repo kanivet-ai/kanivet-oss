@@ -296,6 +296,9 @@ current-context: kanivet-test
             agents=home/'fake-agents'
             agents.mkdir()
             env['PATH']=str(agents)+os.pathsep+env['PATH']
+            peer=agents/'hc'
+            peer.write_bytes((root/'tests'/'space_peer.py').read_bytes())
+            peer.chmod(0o700)
             for name in ('codex','claude'):
                 agent=agents/name
                 agent.write_text("""#!/bin/sh

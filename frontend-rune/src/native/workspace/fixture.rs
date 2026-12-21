@@ -3,7 +3,7 @@ use super::*;
 use engine::Update;
 use serde_json::{Value, json};
 use std::sync::LazyLock;
-static DATA: LazyLock<Value> =
+pub static DATA: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("../../../parity/fixture.json")).unwrap());
 static NOW: LazyLock<i64> = LazyLock::new(|| inventory::timestamp(DATA["now"].as_str().unwrap()));
 pub fn clock(s: &Workspace) -> i64 {
@@ -47,6 +47,13 @@ pub fn open(s: &mut Workspace, view: &str, dark: bool) {
 pub fn populate(s: &mut Workspace) {
     populate_list(&mut s.desk)
 }
+pub fn count(name: &str) -> Option<u64> {
+    if name == "pods" {
+        Some(DATA["pods"].as_array()?.len() as u64)
+    } else {
+        DATA["counts"][name].as_u64()
+    }
+}
 pub fn populate_list(d: &mut Desk) {
     d.namespaces = serde_json::from_value(DATA["namespaces"].clone()).unwrap();
     let t = d.current();
@@ -61,12 +68,7 @@ pub fn populate_list(d: &mut Desk) {
         let name = if t.kind == POD {
             name.to_owned()
         } else {
-            if i >= match t.kind.1 {
-                "deployments" => 7,
-                "statefulsets" => 2,
-                "daemonsets" => 1,
-                _ => 4,
-            } {
+            if i >= count(t.kind.1).unwrap_or_default() as usize {
                 continue;
             }
             format!("{}-{i}", name.split('-').next().unwrap())

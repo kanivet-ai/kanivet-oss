@@ -144,6 +144,8 @@ impl Workspace {
                 enc(&container),
                 enc(inventory::val(&f.target, "uid"))
             ))
+        } else if self.panel.page == Page::Spaces && !container.is_empty() {
+            Some(format!("/space?terminal={}", enc(&container)))
         } else if self.panel.page == Page::Terminal {
             None
         } else {

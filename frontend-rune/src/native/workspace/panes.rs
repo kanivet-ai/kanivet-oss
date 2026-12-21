@@ -165,6 +165,7 @@ pub struct LogTab {
     pub options: LogOptions,
 }
 pub struct Grid {
+    pub sidebar: counts::Sidebar,
     pub root: Node,
     pub leaves: BTreeMap<Id, Leaf>,
     pub focus: Id,
@@ -185,6 +186,7 @@ pub struct Grid {
 impl Default for Grid {
     fn default() -> Self {
         Self {
+            sidebar: Default::default(),
             root: Node::Leaf(0),
             leaves: BTreeMap::from([(
                 0,
@@ -391,6 +393,10 @@ impl Workspace {
         for stream in &self.grid.streams {
             stream.options.cache.take();
         }
+        self.grid.sidebar.suspend();
+        if !self.demo {
+            self.desk.send(engine::Request::Counts(None));
+        }
         self.grid.inspector_collapsed = self.collapsed;
         self.saved.insert(name, std::mem::take(&mut self.grid));
         self.menu = None;
@@ -413,6 +419,7 @@ impl Workspace {
             fixture::populate(&mut *self)
         }
         self.collapsed = self.grid.inspector_collapsed;
+        self.sync_counts();
     }
     pub fn receive(&mut self, batch: Vec<engine::Update>) {
         let mut groups = BTreeMap::<Id, Vec<engine::Update>>::new();
@@ -423,9 +430,29 @@ impl Workspace {
                 }
                 continue;
             }
-            if let engine::Update::Operation(id, res) = msg {
-                self.panel_response(id, res);
+            if let engine::Update::Discovery(id, res) = msg {
+                self.discovery_event(id, res);
                 continue;
+            }
+            if let engine::Update::Operation(id, res) = msg {
+                if let Some(action) = self.manager.pending.remove(&id) {
+                    self.managed(action, res);
+                    continue;
+                }
+                if !self.grid.sidebar.result(id, &res) {
+                    self.panel_response(id, res);
+                }
+                continue;
+            }
+            if let engine::Update::Counts(epoch, res) = msg {
+                self.grid
+                    .sidebar
+                    .event(epoch, &self.desk.current().cluster, res);
+                continue;
+            }
+            if matches!(msg, engine::Update::Reset(_) | engine::Update::Ready(_)) {
+                self.grid.sidebar.suspend();
+                self.manager.reset();
             }
             if matches!(msg, engine::Update::Reset(_)) && self.panel.pending.take().is_some() {
                 self.panel.error = "Disconnected. Refresh to check the result.".into();
@@ -470,6 +497,8 @@ impl Workspace {
         {
             session::restore(self)
         }
+        self.sync_counts();
+        self.sync_groups();
         self.desk.pulse();
         for d in self.grid.lists.values_mut() {
             d.pulse()

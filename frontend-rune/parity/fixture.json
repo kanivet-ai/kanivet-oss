@@ -2,6 +2,42 @@
   "now": "2026-12-19T13:31:30Z",
   "clusters":["demo-west","demo-east","demo-local"],
   "namespaces":["default","kube-system","monitoring","platform","shop"],
+  "cloud":{
+    "auth":{"aws":{"profiles":[],"ssoSessions":[],"sessions":[]},"gcp":{"cliName":"gcloud","signedIn":true,"state":"active","account":"demo@example.invalid"},"azure":{"cliName":"Azure CLI","signedIn":true,"state":"active","account":"demo@example.invalid"}},
+    "profiles":[{"name":"demo-west","source":"config","region":"us-west-2"},{"name":"demo-east","source":"config","region":"us-east-1"}],
+    "projects":[{"name":"Demo","id":"demo-project"}],
+    "subscriptions":[{"name":"Demo","id":"demo-subscription","state":"Enabled"}]
+  },
+  "topology": {
+    "nodes":[
+      {"id":"Pod/shop/cart-747d9755-rfrvk","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"cart-747d9755-rfrvk","uid":"cart-747d9755-rfrvk","health":"healthy","status":"Running"},
+      {"id":"Pod/shop/checkout-api-756bc8fc45-qw6vz","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"checkout-api-756bc8fc45-qw6vz","uid":"checkout-api-756bc8fc45-qw6vz","health":"warning","status":"Running"},
+      {"id":"Pod/shop/checkout-worker-58bb68dd6f-qsxkj","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"checkout-worker-58bb68dd6f-qsxkj","uid":"checkout-worker-58bb68dd6f-qsxkj","health":"healthy","status":"Running"},
+      {"id":"Pod/shop/frontend-67cd87d78c-mnp74","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"frontend-67cd87d78c-mnp74","uid":"frontend-67cd87d78c-mnp74","health":"healthy","status":"Running"},
+      {"id":"Pod/shop/orders-77499458bd-57smp","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"orders-77499458bd-57smp","uid":"orders-77499458bd-57smp","health":"healthy","status":"Running"},
+      {"id":"Pod/shop/payment-7d7fd9df6-7fdm8","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"payment-7d7fd9df6-7fdm8","uid":"payment-7d7fd9df6-7fdm8","health":"healthy","status":"Running"},
+      {"id":"Pod/shop/redis-0","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"redis-0","uid":"redis-0","health":"healthy","status":"Running"},
+      {"id":"Pod/shop/redis-1","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"redis-1","uid":"redis-1","health":"healthy","status":"Running"},
+      {"id":"Pod/shop/search-679bff9686-gqd8p","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"search-679bff9686-gqd8p","uid":"search-679bff9686-gqd8p","health":"healthy","status":"Running"},
+      {"id":"Service/shop/checkout","group":"","version":"v1","namespace":"shop","kind":"Service","name":"checkout","health":"healthy","status":"Active"},
+      {"id":"Deployment/shop/checkout","group":"apps","version":"v1","namespace":"shop","kind":"Deployment","name":"checkout","health":"healthy","status":"Active"},
+      {"id":"Service/shop/frontend","group":"","version":"v1","namespace":"shop","kind":"Service","name":"frontend","health":"healthy","status":"Active"},
+      {"id":"Deployment/shop/frontend","group":"apps","version":"v1","namespace":"shop","kind":"Deployment","name":"frontend","health":"healthy","status":"Active"},
+      {"id":"Service/shop/payment","group":"","version":"v1","namespace":"shop","kind":"Service","name":"payment","health":"healthy","status":"Active"},
+      {"id":"Deployment/shop/payment","group":"apps","version":"v1","namespace":"shop","kind":"Deployment","name":"payment","health":"healthy","status":"Active"}
+    ],
+    "edges":[
+      {"id":"Service/shop/checkout-Pod/shop/checkout-api-756bc8fc45-qw6vz","source":"Service/shop/checkout","target":"Pod/shop/checkout-api-756bc8fc45-qw6vz","relation":"selects"},
+      {"id":"Service/shop/checkout-Pod/shop/checkout-worker-58bb68dd6f-qsxkj","source":"Service/shop/checkout","target":"Pod/shop/checkout-worker-58bb68dd6f-qsxkj","relation":"selects"},
+      {"id":"Deployment/shop/checkout-Pod/shop/checkout-api-756bc8fc45-qw6vz","source":"Deployment/shop/checkout","target":"Pod/shop/checkout-api-756bc8fc45-qw6vz","relation":"owns"},
+      {"id":"Deployment/shop/checkout-Pod/shop/checkout-worker-58bb68dd6f-qsxkj","source":"Deployment/shop/checkout","target":"Pod/shop/checkout-worker-58bb68dd6f-qsxkj","relation":"owns"},
+      {"id":"Service/shop/frontend-Pod/shop/frontend-67cd87d78c-mnp74","source":"Service/shop/frontend","target":"Pod/shop/frontend-67cd87d78c-mnp74","relation":"selects"},
+      {"id":"Deployment/shop/frontend-Pod/shop/frontend-67cd87d78c-mnp74","source":"Deployment/shop/frontend","target":"Pod/shop/frontend-67cd87d78c-mnp74","relation":"owns"},
+      {"id":"Service/shop/payment-Pod/shop/payment-7d7fd9df6-7fdm8","source":"Service/shop/payment","target":"Pod/shop/payment-7d7fd9df6-7fdm8","relation":"selects"},
+      {"id":"Deployment/shop/payment-Pod/shop/payment-7d7fd9df6-7fdm8","source":"Deployment/shop/payment","target":"Pod/shop/payment-7d7fd9df6-7fdm8","relation":"owns"}
+    ]
+  },
+  "counts":{"deployments":7,"statefulsets":2,"daemonsets":1,"replicasets":4,"jobs":4,"cronjobs":4,"services":4,"ingresses":4,"configmaps":4,"persistentvolumeclaims":4,"secrets":0,"nodes":4,"namespaces":5},
   "pods":[
     ["auth-685b47d9-dlfch","platform",0,420],
     ["cart-747d9755-rfrvk","shop",0,900],

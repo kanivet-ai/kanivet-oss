@@ -33,6 +33,12 @@ pub enum Page {
     Changes,
     Incidents,
     Upgrade,
+    Access,
+    FinOps,
+    Rightsizing,
+    Settings,
+    Appearance,
+    Spaces,
 }
 use Page::*;
 impl Page {
@@ -62,6 +68,12 @@ impl Page {
             Changes => "Changes",
             Incidents => "Incident Timeline",
             Upgrade => "Upgrade readiness",
+            Access => "Access",
+            FinOps => "FinOps",
+            Rightsizing => "Rightsizing",
+            Settings => "Cluster settings",
+            Appearance => "Appearance",
+            Spaces => "Spaces",
         }
     }
     pub fn editor(self) -> bool {
@@ -122,6 +134,7 @@ pub struct Panel {
     pub agent: String,
     pub pages: Vec<String>,
     pub zoom: f32,
+    pub expand_neighbors: bool,
     pub metric: String,
     pub range: String,
     port_queue: VecDeque<String>,
@@ -174,8 +187,11 @@ impl Panel {
 
 impl Workspace {
     pub fn open_panel(&mut self, page: Page) {
+        self.open_target(page, Value::Null)
+    }
+    pub fn open_target(&mut self, page: Page, target: Value) {
         let t = self.desk.current();
-        if t.cluster.is_empty() && page != Terminal {
+        if t.cluster.is_empty() && !matches!(page, Terminal | Appearance | Spaces) {
             self.pick(Picker::Cluster);
             return;
         }
@@ -184,6 +200,7 @@ impl Workspace {
         }
         let mut panel = Panel {
             page,
+            target,
             cluster: t.cluster.clone(),
             zoom: 1.,
             metric: "cpu".into(),
@@ -240,6 +257,13 @@ impl Workspace {
             panel.doc = TextEdit::new(&panel.original);
             panel.loaded = true;
         }
+        if page == Access && !panel.target.is_null() {
+            panel.section = "subject".into();
+        }
+        if page == Rightsizing {
+            panel.metric = "balanced".into();
+            panel.range = "7d".into();
+        }
         self.menu = None;
         self.notice = None;
         self.panel = panel;
@@ -269,6 +293,11 @@ impl Workspace {
                 | Changes
                 | Incidents
                 | Upgrade
+                | Access
+                | FinOps
+                | Rightsizing
+                | Settings
+                | Spaces
         ) {
             self.panel_load()
         }
@@ -339,7 +368,9 @@ impl Workspace {
         if self.panel.pending.is_some() {
             return;
         }
-        if self.panel.cluster != self.desk.current().cluster || self.panel.cluster.is_empty() {
+        if self.panel.cluster != self.desk.current().cluster
+            || (self.panel.cluster.is_empty() && self.panel.page != Spaces)
+        {
             self.panel.error = "The active cluster changed. Reopen this action.".into();
             return;
         }
@@ -390,6 +421,60 @@ impl Workspace {
                 None,
             ),
             Issues => (format!("cluster-health/issues{suffix}&refresh=1"), None),
+            Settings => (format!("metrics/settings{suffix}"), None),
+            Spaces => ("workspace/spaces".into(), None),
+            Access => {
+                let name = match f.section.as_str() {
+                    "risks" => "risks".to_string(),
+                    "self" => "self".into(),
+                    "who-can" | "can-i" => {
+                        let verb = enc(&f.first.text);
+                        let resource = enc(&f.doc.text);
+                        if verb.is_empty() || resource.is_empty() {
+                            return;
+                        }
+                        return self.dispatch(
+                            Stage::Read,
+                            format!(
+                                "rbac/{}{suffix}&verb={verb}&resource={resource}&namespace={}",
+                                f.section,
+                                enc(&f.namespace)
+                            ),
+                            None,
+                        );
+                    }
+                    "subject" => {
+                        return self.dispatch(
+                            Stage::Read,
+                            format!(
+                                "rbac/subject{suffix}&name={}&kind={}&subjectNamespace={}",
+                                enc(f.name()),
+                                enc(f.kind()),
+                                enc(f.ns())
+                            ),
+                            None,
+                        );
+                    }
+                    _ => "summary".into(),
+                };
+                (format!("rbac/{name}{suffix}"), None)
+            }
+            FinOps => {
+                let name = match f.section.as_str() {
+                    "pods" => "pods",
+                    "workloads" => "workloads",
+                    _ => "dashboard",
+                };
+                (format!("finops/{name}{suffix}"), None)
+            }
+            Rightsizing => (
+                format!(
+                    "rightsizing/report{suffix}&profile={}&window={}",
+                    enc(&f.metric),
+                    enc(&f.range)
+                ),
+                None,
+            ),
             Audit => (format!("cluster-health/audit{suffix}&refresh=1"), None),
             Changes if !f.target.is_null() => (
                 format!(
@@ -428,16 +513,20 @@ impl Workspace {
             Network => (format!("cluster/portforwards{suffix}"), None),
             Events => (format!("cluster/events{suffix}"), None),
             Topology if !f.target.is_null() => {
-                let group = val(&f.target, "apiVersion")
+                let api = val(&f.target, "apiVersion");
+                let (group, version) = api
                     .split_once('/')
-                    .map_or("_", |p| p.0);
+                    .unwrap_or(("_", if api.is_empty() { "v1" } else { api }));
+                let depth = if f.expand_neighbors { 2 } else { 1 };
                 (
                     format!(
-                        "cluster/topology/neighbors/{}/v1/{}/{}/{}{suffix}&depth=2&includeIdle=true",
+                        "cluster/topology/neighbors/{}/{}/{}/{}/{}{suffix}&depth={depth}&context={}",
                         enc(group),
+                        enc(version),
                         enc(f.kind()),
-                        enc(f.ns()),
-                        enc(f.name())
+                        enc(if f.ns().is_empty() { "_" } else { f.ns() }),
+                        enc(f.name()),
+                        enc(f.ns())
                     ),
                     None,
                 )
@@ -457,6 +546,41 @@ impl Workspace {
             _ => return,
         };
         self.dispatch(Stage::Read, path, body)
+    }
+    pub fn create_space(&mut self) {
+        let name = self.panel.second.text.trim();
+        if self.panel.page == Spaces && !name.is_empty() && self.panel.pending.is_none() {
+            self.dispatch(
+                Stage::Commit,
+                "workspace/spaces".into(),
+                Some(json!({"name":name})),
+            )
+        }
+    }
+    pub fn save_metrics(&mut self) {
+        let f = &self.panel;
+        if f.page != Settings
+            || f.pending.is_some()
+            || !f.loaded
+            || f.cluster != self.desk.current().cluster
+        {
+            return;
+        }
+        if self.demo || !self.desk.ready {
+            self.panel.error = "Open the live workspace to update settings.".into();
+            return;
+        }
+        let body = json!({"mimirTenant":f.first.text.trim(),"mimirNamespace":f.second.text.trim(),"mimirService":f.doc.text.trim()});
+        let path = format!("metrics/settings?cluster={}", enc(&f.cluster));
+        self.operation_id += 1;
+        self.panel.pending = Some((self.operation_id, Stage::Read));
+        self.panel.error.clear();
+        self.desk.send(Request::Manage(
+            self.operation_id,
+            engine::Method::Put,
+            path,
+            body,
+        ))
     }
     pub fn panel_close(&mut self) {
         if self.panel.pending.is_some_and(|(_, stage)| {
@@ -623,6 +747,13 @@ impl Workspace {
             Ok(v) => v,
         };
         match stage {
+            Stage::Read if self.panel.page == Settings => {
+                self.panel.first = TextEdit::new(val(&v, "mimirTenant"));
+                self.panel.second = TextEdit::new(val(&v, "mimirNamespace"));
+                self.panel.doc = TextEdit::new(val(&v, "mimirService"));
+                self.panel.loaded = true;
+                self.panel.data = v
+            }
             Stage::Read if self.panel.page == Edit => {
                 if v["uid"] != self.panel.target["uid"] || !v["yaml"].is_string() {
                     self.panel.error = "The resource was replaced. Reopen it from the list.".into();
@@ -661,6 +792,10 @@ impl Workspace {
                     .collect();
                 self.panel.confirm = Some(Confirm::Apply)
             }
+            Stage::Commit if self.panel.page == Spaces => {
+                self.panel.second = TextEdit::default();
+                self.panel_load();
+            }
             Stage::Commit => {
                 let name = self.panel.page.title();
                 let page = self.panel.page;
@@ -668,6 +803,7 @@ impl Workspace {
                 if page != Create && page != Delete && self.inspected().item().is_some() {
                     self.inspected_mut().reload()
                 }
+                self.grid.sidebar.refresh();
                 self.notice = Some(format!("{name} succeeded."));
             }
             Stage::Port => self.next_stop(),
@@ -703,6 +839,17 @@ impl Workspace {
 }
 fn demo(s: &Workspace) -> Value {
     match s.panel.page {
+        Access => {
+            json!({"subjects":[{"subject":{"kind":"ServiceAccount","namespace":"shop","name":"checkout"},"bindings":2,"exists":true}]})
+        }
+        FinOps => {
+            json!({"data":{"summary":{"monthlyCost":360.0,"nodeCount":4},"namespaces":[{"namespace":"shop","podCount":8,"monthlyCost":150.0}],"nodes":[{"nodeName":"worker-01","monthlyCost":90.0}]}})
+        }
+        Rightsizing => {
+            json!({"data":{"workloads":[{"kind":"Deployment","name":"checkout","namespace":"shop","verdict":"review","confidence":"high","replicas":2}]}})
+        }
+        Spaces => json!({"terminals":[]}),
+        Settings => json!({}),
         Overview => {
             json!({"resourceCounts":{"core:pods":13,"apps:deployments":7,"apps:statefulsets":2,"apps:daemonsets":1,"core:services":4},"clusterInfo":{"nodeCount":4},"podStatus":{"running":13},"nodeStatus":{"ready":4}})
         }
@@ -750,32 +897,32 @@ fn demo(s: &Workspace) -> Value {
         }
         Topology => {
             let ns = &s.panel.namespace;
-            let mut nodes:Vec<_>=s.desk.inventory.rows.values().filter(|i|i.ns==*ns).map(|item|json!({"id":format!("{}/{ns}/{}",s.desk.current().kind.3,item.name),"kind":s.desk.current().kind.3,"name":item.name,"namespace":ns,"status":item.status,"uid":item.uid})).collect();
-            let mut edges = Vec::new();
             if s.desk.current().kind == POD && ns == "shop" {
-                for app in ["checkout", "frontend", "payment"] {
-                    let service = format!("Service/{ns}/{app}");
-                    let workload = format!("Deployment/{ns}/{app}");
-                    for node in &mut nodes {
-                        if node["kind"] == "Pod" && val(node, "name").starts_with(app) {
-                            edges.push(
-                                json!({"source":service,"target":node["id"],"relation":"selects"}),
-                            );
-                            edges.push(
-                                json!({"source":workload,"target":node["id"],"relation":"owns"}),
-                            );
-                            node["status"] = json!(if node["status"] == "Running" {
-                                "healthy"
-                            } else {
-                                "warning"
-                            });
+                let mut graph = fixture::DATA["topology"].clone();
+                if !s.panel.target.is_null() && !s.panel.expand_neighbors {
+                    let focus = format!("{}/{}/{}", s.panel.kind(), s.panel.ns(), s.panel.name());
+                    let mut visible = std::collections::BTreeSet::from([focus.clone()]);
+                    graph["edges"].as_array_mut().unwrap().retain(|edge| {
+                        let a = val(edge, "source");
+                        let b = val(edge, "target");
+                        if a != focus && b != focus {
+                            return false;
                         }
-                    }
-                    nodes.push(json!({"id":service,"kind":"Service","name":app,"namespace":ns,"status":"healthy"}));
-                    nodes.push(json!({"id":workload,"group":"apps","kind":"Deployment","name":app,"namespace":ns,"status":"healthy"}));
+                        visible.insert(a.to_owned());
+                        visible.insert(b.to_owned());
+                        true
+                    });
+                    graph["nodes"]
+                        .as_array_mut()
+                        .unwrap()
+                        .retain(|node| visible.contains(val(node, "id")));
+                    graph["focus"] = json!(focus);
                 }
+                graph
+            } else {
+                let nodes:Vec<_>=s.desk.inventory.rows.values().filter(|i|i.ns==*ns).map(|item|json!({"id":format!("{}/{ns}/{}",s.desk.current().kind.3,item.name),"kind":s.desk.current().kind.3,"name":item.name,"namespace":ns,"status":item.status,"uid":item.uid})).collect();
+                json!({"nodes":nodes,"edges":[]})
             }
-            json!({"nodes":nodes,"edges":edges})
         }
         _ => Value::Null,
     }

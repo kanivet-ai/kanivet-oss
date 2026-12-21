@@ -59,17 +59,129 @@ fn live() {
     };
     wait(&mut rt, "discovery", |s| s.ready);
     assert_eq!(rt.state.desk.clusters, ["kanivet-test"]);
+    let picker_done = |rt: &mut Runtime<Workspace>| {
+        let start = Instant::now();
+        while !rt.state.manager.pending.is_empty() {
+            assert!(
+                start.elapsed() < Duration::from_secs(8),
+                "picker {:?}",
+                rt.state.manager.pending
+            );
+            if let Ok(msg) = events.recv_timeout(Duration::from_millis(100)) {
+                rt.update(|s, _| s.receive(vec![msg]));
+            }
+        }
+        settle(rt);
+        assert!(
+            rt.state.manager.error.is_empty(),
+            "{}",
+            rt.state.manager.error
+        );
+    };
+    click(&mut rt, "picker-tab-1");
+    picker_done(&mut rt);
+    for title in ["Engineering", "Canary"] {
+        click(&mut rt, "new-group");
+        input(&mut rt, "group-name", title);
+        click(&mut rt, "save-group");
+        picker_done(&mut rt);
+    }
+    let id = rt
+        .state
+        .manager
+        .groups
+        .iter()
+        .find(|r| r["name"] == "Canary")
+        .unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    let pos = rt
+        .state
+        .manager
+        .groups
+        .iter()
+        .position(|g| g["id"] == id)
+        .unwrap()
+        - 1;
+    click(&mut rt, &format!("up-{id}"));
+    picker_done(&mut rt);
+    assert_eq!(rt.state.manager.groups[pos]["id"], id);
+    click(&mut rt, &format!("rename-{id}"));
+    rt.update(|s, _| s.manager.name = TextEdit::new("Staging"));
+    click(&mut rt, "save-group");
+    picker_done(&mut rt);
+    assert_eq!(rt.state.manager.groups[pos]["name"], "Staging");
+    click(&mut rt, "assign-kanivet-test");
+    click(&mut rt, &format!("move-to-{id}"));
+    picker_done(&mut rt);
+    assert_eq!(rt.state.manager.group("kanivet-test"), id);
+    click(&mut rt, "alias-kanivet-test");
+    input(&mut rt, "alias", "Kube lab");
+    click(&mut rt, "save-alias");
+    picker_done(&mut rt);
+    assert_eq!(rt.state.manager.caption("kanivet-test"), "Kube lab");
+    click(&mut rt, "unassign-kanivet-test");
+    picker_done(&mut rt);
+    assert_eq!(rt.state.manager.group("kanivet-test"), 0);
+    click(&mut rt, &format!("delete-{id}"));
+    click(&mut rt, "confirm-delete-group");
+    picker_done(&mut rt);
+    assert!(!rt.state.manager.groups.iter().any(|r| r["id"] == id));
+    click(&mut rt, "picker-tab-0");
+    input(&mut rt, "picker-search", "kube lab");
+    assert_eq!(rt.state.options(), ["kanivet-test"]);
+    println!(
+        "Passed group creation, ordering, rename, assign, alias, unassign, delete and Quick Find by alias"
+    );
     click(&mut rt, "choice-kanivet-test");
     wait(&mut rt, "initial list", |s| {
         s.inventory.live
             && s.inventory.rows.contains_key("shop/checkout-api")
             && s.namespaces.contains(&"shop".to_owned())
     });
+    let total = rt.state.desk.inventory.rows.len() as u64;
+    let started = Instant::now();
+    loop {
+        if ["deployments", "statefulsets", "daemonsets"]
+            .into_iter()
+            .all(|n| rt.state.count("apps", n) == Some(1))
+            && ["jobs", "cronjobs"]
+                .into_iter()
+                .all(|n| rt.state.count("batch", n) == Some(1))
+        {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(14),
+            "missing inactive workload counts"
+        );
+        let batch = events
+            .recv_timeout(Duration::from_millis(250))
+            .into_iter()
+            .collect();
+        rt.update(|s, _| s.receive(batch));
+    }
+    settle(&mut rt);
+    for kind in [
+        "pods",
+        "deployments",
+        "statefulsets",
+        "daemonsets",
+        "jobs",
+        "cronjobs",
+    ] {
+        assert!(
+            rt.find(&format!("sidebar-count-{kind}")).is_some(),
+            "missing {kind} badge"
+        );
+    }
+    println!("Passed all six live sidebar counts before opening any inactive row");
     click(&mut rt, "namespace");
     click(&mut rt, "choice-shop");
     wait(&mut rt, "namespaced list", |s| {
         s.inventory.live && s.inventory.rows.len() == 1
     });
+    assert_eq!(rt.state.count("", "pods"), Some(total));
     std::fs::write("watching", "ready").unwrap();
     wait(&mut rt, "watch added", |s| {
         s.inventory.rows.contains_key("shop/new-canary")
@@ -161,6 +273,29 @@ fn live() {
     console_wait(&mut rt, &format!("{rows} {cols}"));
     click(&mut rt, "panel-close");
     println!("Passed local PTY input, ANSI, session isolation and size");
+    assert!(std::path::Path::new("fake-agents/hc").is_file());
+    click(&mut rt, "spaces");
+    success(&mut rt);
+    input(&mut rt, "space-name", "Persistent fixture");
+    click(&mut rt, "new-space");
+    success(&mut rt);
+    assert_eq!(
+        rt.state.panel.data["terminals"][0]["space"],
+        "Persistent fixture"
+    );
+    for _ in 0..2 {
+        click(&mut rt, "attach-t1");
+        console_wait(&mut rt, "Space ready");
+        type_in(&mut rt, "fixture-input");
+        console_wait(&mut rt, "Echo fixture-input");
+        click(&mut rt, "panel-close");
+        click(&mut rt, "spaces");
+        success(&mut rt);
+    }
+    click(&mut rt, "panel-close");
+    println!(
+        "Passed Spaces create, framed attach, early data, resize, credit, input, detach and reattach with a local peer"
+    );
     click(&mut rt, "ask");
     success(&mut rt);
     assert_eq!(rt.state.panel.name(), "checkout-api");
@@ -239,8 +374,14 @@ fn live() {
             .iter()
             .any(|v| v["name"] == "checkout-api")
     );
+    click(&mut rt, "expand-neighbors");
+    success(&mut rt);
+    assert!(rt.state.panel.expand_neighbors);
+    click(&mut rt, "expand-neighbors");
+    success(&mut rt);
+    assert!(!rt.state.panel.expand_neighbors);
     click(&mut rt, "panel-close");
-    println!("Passed focused pod topology");
+    println!("Passed focused pod topology and expansion");
     click(&mut rt, "overview");
     success(&mut rt);
     assert!(rt.state.panel.data["resourceCounts"].is_object());
@@ -406,11 +547,25 @@ fn live() {
             click(&mut rt, "networking");
         }
         match kind.1 {
-            "configmaps" => click(&mut rt, "config"),
-            "persistentvolumeclaims" => click(&mut rt, "storage"),
+            "configmaps" => {
+                click(&mut rt, "networking");
+                click(&mut rt, "config");
+            }
+            "persistentvolumeclaims" => {
+                click(&mut rt, "config");
+                click(&mut rt, "storage");
+            }
+            "ingresses" => {
+                click(&mut rt, "storage");
+                click(&mut rt, "networking");
+            }
             _ => {}
         }
-        click(&mut rt, kind.1);
+        if kind.1 == "replicasets" {
+            rt.update(|s, _| s.category(kind));
+        } else {
+            click(&mut rt, kind.1);
+        }
         wait(&mut rt, kind.0, |s| {
             s.inventory.live && s.inventory.rows.contains_key("shop/fixture")
         });
@@ -438,6 +593,7 @@ fn live() {
                 .is_some_and(|d| d.as_ref().is_ok_and(|v| v["kind"] == s.current().kind.3))
         });
     }
+    click(&mut rt, "networking");
     let report = |rt: &mut Runtime<Workspace>, name: &str| {
         rt.update(|s, _| s.query = TextEdit::new(name));
         settle(rt);
@@ -446,6 +602,22 @@ fn live() {
         rt.update(|s, _| s.query = TextEdit::default());
         settle(rt)
     };
+    report(&mut rt, "Access");
+    assert!(rt.state.panel.data["subjects"].is_array());
+    click(&mut rt, "report-risks");
+    success(&mut rt);
+    assert!(rt.state.panel.data["risks"].is_array() || rt.state.panel.data["risks"].is_null());
+    click(&mut rt, "panel-close");
+    report(&mut rt, "Cluster settings");
+    input(&mut rt, "tenant", "local-test");
+    click(&mut rt, "save-settings");
+    success(&mut rt);
+    click(&mut rt, "reload-settings");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.first.text, "local-test");
+    click(&mut rt, "panel-close");
+    println!("Passed access summary, risks, metrics settings save and reload");
+
     report(&mut rt, "Certificates");
     let certs = inventory::list(&rt.state.panel.data["data"], "certificates");
     assert!(
@@ -557,6 +729,7 @@ fn live() {
     assert!(!rt.state.panel.focus.is_empty());
     click(&mut rt, "panel-close");
     println!("Passed namespace topology with a Service to Pod relationship");
+    click(&mut rt, "config");
     click(&mut rt, "configmaps");
     wait(&mut rt, "configmaps", |s| {
         s.inventory.live && s.inventory.rows.contains_key("shop/fixture")
@@ -684,6 +857,9 @@ fn live() {
         }
     };
     for (kind, remote, count) in [("pods", "8080", 1), ("services", "80", 2)] {
+        if kind == "services" {
+            click(&mut rt, "networking");
+        }
         click(&mut rt, kind);
         wait(&mut rt, "echo target", |s| {
             s.inventory.live && s.inventory.rows.contains_key("ports/echo")
@@ -734,4 +910,147 @@ fn live() {
     sender.send(engine::Request::Quit).unwrap();
     drop(events);
     worker.join().unwrap();
+}
+
+#[test]
+#[ignore = "uses the separate test-only provider service in parity/providers.sh"]
+fn providers() {
+    assert_eq!(std::env::var("KANIVET_PROVIDER_TEST").as_deref(), Ok("1"));
+    let (sender, events, worker) = engine::start();
+    let mut s = Workspace::default();
+    s.desk.tx = Some(sender.clone());
+    let mut rt = Runtime::new(s, view::render, (1440., 900.), Env::new(true, 1.));
+    rt.frame(0.);
+    let done = |rt: &mut Runtime<Workspace>| {
+        let start = Instant::now();
+        while !rt.state.desk.ready
+            || !rt.state.manager.pending.is_empty()
+            || rt.state.manager.discovering()
+        {
+            assert!(
+                start.elapsed() < Duration::from_secs(12),
+                "{} {:?} {}",
+                rt.state.desk.backend,
+                rt.state.manager.pending,
+                rt.state.manager.error
+            );
+            let batch = events
+                .recv_timeout(Duration::from_millis(250))
+                .into_iter()
+                .collect();
+            rt.update(|s, _| s.receive(batch));
+        }
+        settle(rt);
+        assert!(
+            rt.state.manager.error.is_empty(),
+            "{}",
+            rt.state.manager.error
+        );
+    };
+    done(&mut rt);
+    assert!(rt.state.desk.clusters.is_empty());
+    for (provider, scope) in [
+        ("aws", "test-eks"),
+        ("gcp", "test-gke"),
+        ("azure", "test-aks"),
+    ] {
+        click(&mut rt, "picker-tab-2");
+        done(&mut rt);
+        click(&mut rt, provider);
+        done(&mut rt);
+        let source_key = format!("source-{provider}-{scope}");
+        let index = rt.state.manager.provider;
+        if provider != "aws" {
+            assert!(rt.state.manager.selected[index].contains(scope));
+            click(&mut rt, &source_key);
+            assert!(rt.state.manager.selected[index].is_empty());
+        }
+        click(&mut rt, &source_key);
+        click(&mut rt, "discover");
+        done(&mut rt);
+        let results = &rt.state.manager.results;
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0]["accessChecked"], true);
+        assert_eq!(results[0]["hasAccess"], true);
+        click(&mut rt, "import-0");
+        click(&mut rt, "cancel-import");
+        assert_eq!(rt.state.picker_page, 2);
+        click(&mut rt, "import-0");
+        click(&mut rt, "confirm-import");
+        done(&mut rt);
+        assert_eq!(rt.state.picker_page, 1);
+        assert!(rt.find(&format!("open-sample-{provider}")).is_some());
+        click(&mut rt, "picker-tab-0");
+        assert!(rt.find(&format!("choice-sample-{provider}")).is_some());
+        println!(
+            "Passed {provider} scope, streamed discovery, access update, cancel, fixture import, groups and Quick Find"
+        );
+    }
+    click(&mut rt, "picker-tab-2");
+    done(&mut rt);
+    click(&mut rt, "aws");
+    click(&mut rt, "add-portal");
+    input(&mut rt, "portal-url", "https://example.invalid/start");
+    click(&mut rt, "login-portal");
+    done(&mut rt);
+    assert!(rt.find("open-login").is_some());
+    click(&mut rt, "cancel-login");
+    done(&mut rt);
+    assert!(rt.state.manager.job.is_none());
+    click(&mut rt, "login-portal");
+    done(&mut rt);
+    let poll = |rt: &mut Runtime<Workspace>| {
+        rt.update(|s, _| s.poll_manager());
+        done(rt);
+    };
+    poll(&mut rt);
+    click(&mut rt, "manage-sso-0");
+    input(&mut rt, "portal-label", "Fixture portal");
+    click(&mut rt, "save-portal-label");
+    done(&mut rt);
+    assert_eq!(
+        rt.state.manager.auth["aws"]["sessions"][0]["label"],
+        "Fixture portal"
+    );
+    click(&mut rt, "manage-sso-0");
+    click(&mut rt, "refresh-portal");
+    done(&mut rt);
+    click(&mut rt, "accounts-0");
+    done(&mut rt);
+    click(&mut rt, "account-0-123");
+    click(&mut rt, "discover");
+    done(&mut rt);
+    assert_eq!(rt.state.manager.results.len(), 2);
+    click(&mut rt, "role-0-operator");
+    click(&mut rt, "import-all");
+    click(&mut rt, "confirm-import");
+    done(&mut rt);
+    poll(&mut rt);
+    assert_eq!(rt.state.manager.batch, "batch-job");
+    poll(&mut rt);
+    assert_eq!(rt.state.picker_page, 1);
+    for id in ["north", "south"] {
+        assert!(rt.find(&format!("open-{id}")).is_some());
+    }
+    click(&mut rt, "picker-tab-2");
+    done(&mut rt);
+    click(&mut rt, "manage-sso-0");
+    click(&mut rt, "signout-portal");
+    click(&mut rt, "confirm-sso-action");
+    done(&mut rt);
+    assert_eq!(
+        rt.state.manager.auth["aws"]["sessions"][0]["isValid"],
+        false
+    );
+    click(&mut rt, "manage-sso-0");
+    click(&mut rt, "remove-portal");
+    click(&mut rt, "confirm-sso-action");
+    done(&mut rt);
+    assert!(rt.find("manage-sso-0").is_none());
+    println!(
+        "Passed SSO cancellation, authorization, portal label and refresh, role selection, batch progress, import, sign-out and removal"
+    );
+    sender.send(engine::Request::Quit).unwrap();
+    drop(events);
+    worker.join().unwrap()
 }

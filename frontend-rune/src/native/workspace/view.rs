@@ -3,6 +3,8 @@ use super::*;
 mod center;
 #[path = "panels.rs"]
 mod panels;
+#[path = "picker.rs"]
+mod picker;
 pub(super) use center::key_in;
 use icons as i;
 use inventory::{Health, Item, Sort, list, val};
@@ -124,11 +126,6 @@ fn area(key: impl Into<String>, title: &str, p: P) -> El {
         .hover(p.hover)
         .press(p.ctrl)
 }
-fn unavailable(b: El, title: &str) -> El {
-    let msg = format!("This preview does not support {title}.");
-    b.help(msg.clone())
-        .on_press(move |s: &mut Workspace| s.notice = Some(msg.clone()))
-}
 fn tool(key: &str, title: &str, svg: &'static Icon, p: P) -> El {
     area(key, title, p)
         .size(30., 28.)
@@ -186,15 +183,15 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
         .child(pic(&i::MARK, 20., p.fg))
         .child(el().w(8.))
         .child(label("Kanivet", 13., 600., p.fg).w(54.))
-        .child(unavailable(
+        .child(
             area("spaces", "Spaces", p)
                 .w(82.)
                 .px(6.)
                 .gap(5.)
                 .child(pic(&i::SPACES, 15., p.sub))
-                .child(label("Spaces", 12., 500., p.sub)),
-            "Spaces",
-        ))
+                .child(label("Spaces", 12., 500., p.sub))
+                .on_press(|s: &mut Workspace| s.open_panel(Page::Spaces)),
+        )
         .child(tool("back", "Back", &i::BACK, p).on_press(|s: &mut Workspace| s.navigate(false)))
         .child(
             tool("forward", "Forward", &i::NEXT, p).on_press(|s: &mut Workspace| s.navigate(true)),
@@ -208,7 +205,7 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
             continue;
         }
         let active = idx == d.active;
-        let name = t.cluster.rsplit('/').next().unwrap();
+        let name = s.manager.caption(&t.cluster).rsplit('/').next().unwrap();
         let tag = s.labels.get(&t.cluster);
         let badge = tag.map_or(0., |label| label.len() as f32 * 6.6 + 17.);
         let width =
@@ -323,10 +320,12 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
                 .on_press(|s: &mut Workspace| s.open_panel(Page::Chat)),
         )
         .child(el().w(2.))
-        .child(unavailable(
-            tool("accounts", "Cloud accounts", &i::PANE, p),
-            "Cloud accounts",
-        ))
+        .child(
+            tool("accounts", "Cloud accounts", &i::PANE, p).on_press(|s: &mut Workspace| {
+                s.pick(Picker::Cluster);
+                s.picker_tab(2)
+            }),
+        )
         .child(el().w(2.))
         .child(
             tool("terminal", "Open Terminal", &i::MONITOR, p)
@@ -366,7 +365,7 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
                 if let Err(e)=tx.open_url("https://github.com/kanivet-ai/kanivet-oss/issues/new?template=bug_report.md"){s.notice=Some(format!("{e:?}"))}
             }))
             .child(el().w(2.))
-            .child(unavailable(tool("appearance","Appearance",&i::APPEARANCE,p),"Appearance"));
+            .child(tool("appearance","Appearance",&i::APPEARANCE,p).on_press(|s:&mut Workspace|s.open_panel(Page::Appearance)));
     }
     bar
 }
@@ -412,6 +411,11 @@ fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
                     if depth == 1 || depth == 3 { 500. } else { 400. },
                     fg,
                 )
+                .font(
+                    TextStyle::new(13., if depth == 1 || depth == 3 { 500. } else { 400. })
+                        .tracking(-0.1)
+                        .lh(16.9),
+                )
                 .grow(1.),
             )
     };
@@ -452,110 +456,111 @@ fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
         });
     }
     tree = tree.child(group("Resources"));
-    if q.is_empty() || matches("Workloads") {
-        tree = tree.child(
-            leaf(
-                "workloads",
-                "Workloads",
-                &i::WORKLOADS,
-                if s.folded { 1 } else { 3 },
-                false,
-            )
-            .on_press(|s: &mut Workspace| s.folded = !s.folded),
-        );
-    }
-    for idx in [0, 1, 2, 3, 5, 6, 7, 4, 10, 8, 9] {
-        let k = KINDS[idx];
-        let group: Option<(_, _, _, _, fn(&mut Workspace))> = match idx {
-            4 => Some(("networking", "Networking", &i::NET, s.networks, |s| {
-                s.networks = !s.networks
-            })),
-            8 => Some(("config", "Config", &i::CONFIG, s.configs, |s| {
-                s.configs = !s.configs
-            })),
-            9 => Some(("storage", "Storage", &i::STORAGE, s.storage, |s| {
-                s.storage = !s.storage
-            })),
-            _ => None,
-        };
-        if let Some((id, name, svg, open, toggle)) = group {
-            tree =
-                tree.child(leaf(id, name, svg, if open { 3 } else { 1 }, false).on_press(toggle));
-        }
-        let hidden = match idx {
-            4 | 10 => !s.networks,
-            8 => !s.configs,
-            9 => !s.storage,
-            _ => s.folded,
-        };
-        if (q.is_empty() && hidden) || !matches(k.0) {
+    for ((cat, title), svg) in counts::CATEGORIES.into_iter().zip([
+        &i::WORKLOADS,
+        &i::NET,
+        &i::CONFIG,
+        &i::STORAGE,
+        &i::ACCESS,
+        &i::CLUSTER,
+    ]) {
+        let side = &s.grid.sidebar;
+        let filtering = !q.is_empty();
+        let show = |r: &serde_json::Value| matches(&format!("{title} {}", val(r, "name")));
+        if filtering && !matches(title) && !side.entries(cat).any(show) {
             continue;
         }
-        let active = s.grid.pane_of(s.grid.highlighted).is_some()
-            && s.list(s.grid.highlighted).current().kind == k;
-        let svg = center::kind_icon(k);
-        let mut b = leaf(k.1, k.0, svg, 2, active);
-        if active || s.demo {
-            let n = if active {
-                s.list(s.grid.highlighted).inventory.rows.len()
-            } else {
-                [13, 7, 2, 1, 4, 4, 4, 4, 4, 4, 4][idx]
-            };
-            b = b.child(
-                label(
-                    n.to_string(),
-                    11.5,
-                    400.,
-                    if active { WHITE.alpha(0.75) } else { p.dim },
-                )
-                .px(4.)
-                .min_w(16.),
-            );
-        }
+        let open = side.expanded.contains(cat) || filtering;
         tree = tree.child(
-            b.on_press(move |s: &mut Workspace| s.category(k))
-                .on_double_press(move |s: &mut Workspace| {
-                    let id = s.open_list(k);
-                    s.grid.pinned.insert(id);
-                })
-                .on_drag(move |s: &mut Workspace, g, tx| {
-                    tx.instant();
-                    let moved = g.dx.abs() + g.dy.abs() >= 5.;
-                    let target = s.target(center, g.window_point(), None);
-                    s.drop_target = if moved && g.phase != Phase::Up && !g.cancelled() {
-                        target
+            leaf(cat, title, svg, if open { 3 } else { 1 }, false)
+                .on_press(move |s: &mut Workspace| s.toggle_category(cat)),
+        );
+        if !open {
+            continue;
+        }
+        for r in side.entries(cat).filter(|r| show(r)) {
+            let name = val(r, "name");
+            let group = val(r, "group");
+            let kind = KINDS.into_iter().find(|k| k.1 == name && k.2 == group);
+            let active = s.grid.pane_of(s.grid.highlighted).is_some()
+                && Some(s.list(s.grid.highlighted).current().kind) == kind;
+            let number = s
+                .count(group, name)
+                .map_or_else(|| "-".into(), |n| n.to_string());
+            let key = if cat == "cluster" && matches!(name, "persistentvolumes" | "storageclasses")
+            {
+                format!("cluster-{name}")
+            } else {
+                name.to_owned()
+            };
+            let b = leaf(
+                &key,
+                name,
+                picker::resource_icon(name)
+                    .unwrap_or_else(|| kind.map(center::kind_icon).unwrap_or(svg)),
+                2,
+                active,
+            )
+            .child(
+                text(number)
+                    .key(format!("sidebar-count-{key}"))
+                    .font(TextStyle::new(11.5, 400.).features("'tnum' 1").lh(17.25))
+                    .color(if active {
+                        WHITE.alpha(0.75)
+                    } else if p.dark {
+                        rgb(0xebebf5).alpha(0.34)
                     } else {
-                        None
-                    };
-                    if g.phase != Phase::Up || g.cancelled() {
-                        return;
-                    }
-                    if !moved {
-                        s.category(k);
-                        if g.clicks > 1 {
+                        rgb(0x3c3c43).alpha(0.36)
+                    })
+                    .pl(8.),
+            );
+            let Some(k) = kind else {
+                let target = r.clone();
+                tree = tree.child(b.on_press(move |s: &mut Workspace| {
+                    s.open_target(Page::Catalog, target.clone())
+                }));
+                continue;
+            };
+            tree = tree.child(
+                b.on_press(move |s: &mut Workspace| s.category(k))
+                    .on_double_press(move |s: &mut Workspace| {
+                        let id = s.open_list(k);
+                        s.grid.pinned.insert(id);
+                    })
+                    .on_drag(move |s: &mut Workspace, g, tx| {
+                        tx.instant();
+                        let moved = g.dx.abs() + g.dy.abs() >= 5.;
+                        let target = s.target(center, g.window_point(), None);
+                        s.drop_target = if moved && g.phase != Phase::Up && !g.cancelled() {
+                            target
+                        } else {
+                            None
+                        };
+                        if g.phase != Phase::Up || g.cancelled() {
+                            return;
+                        }
+                        if !moved {
+                            s.category(k);
+                            if g.clicks > 1 {
+                                if let Some(id) = s.grid.active() {
+                                    s.grid.pinned.insert(id);
+                                }
+                            }
+                        } else if let Some(to) = target {
+                            s.record();
+                            let pane = s.drop_pane(to);
+                            s.grid.focus = pane;
                             if let Some(id) = s.grid.active() {
                                 s.grid.pinned.insert(id);
                             }
-                        }
-                    } else if let Some(to) = target {
-                        s.record();
-                        let pane = s.drop_pane(to);
-                        s.grid.focus = pane;
-                        if let Some(id) = s.grid.active() {
+                            let id = s.open_list(k);
                             s.grid.pinned.insert(id);
                         }
-                        let id = s.open_list(k);
-                        s.grid.pinned.insert(id);
-                    }
-                }),
-        )
+                    }),
+            )
+        }
     }
-    for (name, svg) in [
-        ("Access Control", &i::ACCESS),
-        ("Cluster", &i::CLUSTER),
-        ("Custom Resources", &i::CUSTOM),
-        ("Events", &i::EVENTS),
-    ] {
+    for (name, svg) in [("Custom Resources", &i::CUSTOM), ("Events", &i::EVENTS)] {
         if matches(name) {
             let item = leaf(name, name, svg, if name == "Events" { 0 } else { 1 }, false);
             tree = tree.child(if name == "Events" {
@@ -563,13 +568,6 @@ fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
             } else {
                 item.on_press(move |s: &mut Workspace| {
                     s.open_panel(Page::Catalog);
-                    if s.panel.page == Page::Catalog {
-                        s.panel.filter = TextEdit::new(match name {
-                            "Access Control" => "rbac.authorization.k8s.io",
-                            "Cluster" => "cluster-scoped",
-                            _ => "",
-                        })
-                    }
                 })
             })
         }
@@ -610,7 +608,15 @@ fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
                         item.on_press(|s: &mut Workspace| s.open_panel(Page::Certificates))
                     }
                     "Helm Releases" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Helm)),
-                    _ => unavailable(item, name),
+                    "Access" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Access)),
+                    "FinOps" => item.on_press(|s: &mut Workspace| s.open_panel(Page::FinOps)),
+                    "Rightsizing" => {
+                        item.on_press(|s: &mut Workspace| s.open_panel(Page::Rightsizing))
+                    }
+                    "Cluster settings" => {
+                        item.on_press(|s: &mut Workspace| s.open_panel(Page::Settings))
+                    }
+                    _ => unreachable!("unknown sidebar item"),
                 })
             }
         } else if q.is_empty() {
@@ -728,15 +734,16 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
 
     let choices = s.options();
     let selected = s.highlight.min(choices.len().saturating_sub(1));
-    let mw = if width <= 960. {
+    let compact = width <= 900.;
+    let mw = if compact {
         width
     } else {
-        1100f32.min(width - 40.)
+        (width - 80.).min(if width >= 1600. { 1200. } else { 1100. })
     };
-    let mh = if width <= 960. {
+    let mh = if compact {
         height
     } else {
-        (height * 0.8).min(800.)
+        (height - 80.).min(if width >= 1600. { 800. } else { 720. })
     };
     let mut tabs = row().h(26.).gap(2.).padding(2.).radius(7.).fill(p.ctrl);
     for (idx, label_str) in ["Quick Find", "Manage Groups", "Cloud Discovery"]
@@ -753,13 +760,9 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
                 label_str,
                 12.,
                 500.,
-                if idx == 0 { p.fg } else { p.sub },
+                if idx == s.picker_page { p.fg } else { p.sub },
             ));
-        tabs = tabs.child(if idx == 0 {
-            b
-        } else {
-            unavailable(b, label_str)
-        })
+        tabs = tabs.child(b.on_press(move |s: &mut Workspace| s.picker_tab(idx)))
     }
     let input = field(&d.filter, "picker-search", "Search clusters...", p, 32.)
         .on_edit(|s: &mut Workspace| {
@@ -797,154 +800,160 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
         })
         .role("dialog")
         .label("Cluster selector")
-        .modal(true, |s: &mut Workspace| s.desk.picker = None)
+        .modal(true, |s: &mut Workspace| s.close_picker())
         .child(
             row()
                 .w_full()
                 .h(51.)
                 .center_y()
-                .px(18.)
+                .pl(if compact { 14. } else { 18. })
+                .pr(if compact { 10. } else { 14. })
                 .child(tabs)
                 .child(space())
                 .child(
                     tool("cancel", "Close", &i::X, p)
-                        .on_press(|s: &mut Workspace| s.desk.picker = None),
-                ),
-        )
-        .child(hline(p))
-        .child(
-            row()
-                .w_full()
-                .h(56.)
-                .center_y()
-                .px(18.)
-                .gap(12.)
-                .child(search(input, p, 32.).grow(1.).min_w(0.))
-                .child(
-                    row()
-                        .w(209.)
-                        .gap(6.)
-                        .center_y()
-                        .child(
-                            mono("↑↓", 10., 400., p.sub)
-                                .px(6.)
-                                .py(2.)
-                                .radius(4.)
-                                .fill(p.ctrl),
-                        )
-                        .child(label("navigate", 11., 400., p.dim))
-                        .child(
-                            mono("↵", 10., 400., p.sub)
-                                .px(6.)
-                                .py(2.)
-                                .radius(4.)
-                                .fill(p.ctrl),
-                        )
-                        .child(label("select", 11., 400., p.dim))
-                        .child(
-                            mono("esc", 10., 400., p.sub)
-                                .px(5.)
-                                .py(2.)
-                                .radius(4.)
-                                .fill(p.ctrl),
-                        )
-                        .child(label("close", 11., 400., p.dim)),
+                        .on_press(|s: &mut Workspace| s.close_picker()),
                 ),
         )
         .child(hline(p));
-    if d.ready
-        && d.current().cluster.is_empty()
-        && d.filter.text.is_empty()
-        && let Some(previous) = &s.previous_session
-    {
-        let name = previous["active"].as_str().unwrap_or_default();
-        if d.clusters.iter().any(|c| c == name) {
-            sheet = sheet.child(
-                area("restore-session", "Restore previous workspace", p)
+    if s.picker_page != 0 {
+        sheet = sheet.child(picker::body(s, p, mw, mh, compact));
+    } else {
+        sheet = sheet
+            .child(
+                row()
                     .w_full()
-                    .h(42.)
+                    .h(56.)
+                    .center_y()
                     .px(18.)
-                    .gap(8.)
-                    .child(pic(&i::TIME, 15., p.blue))
-                    .child(label("Restore previous workspace", 13., 500., p.blue))
-                    .child(space())
-                    .child(label(name, 12., 400., p.sub))
-                    .on_press(session::restore),
+                    .gap(12.)
+                    .child(search(input, p, 32.).grow(1.).min_w(0.))
+                    .child(
+                        row()
+                            .w(209.)
+                            .gap(6.)
+                            .center_y()
+                            .child(
+                                mono("↑↓", 10., 400., p.sub)
+                                    .px(6.)
+                                    .py(2.)
+                                    .radius(4.)
+                                    .fill(p.ctrl),
+                            )
+                            .child(label("navigate", 11., 400., p.dim))
+                            .child(
+                                mono("↵", 10., 400., p.sub)
+                                    .px(6.)
+                                    .py(2.)
+                                    .radius(4.)
+                                    .fill(p.ctrl),
+                            )
+                            .child(label("select", 11., 400., p.dim))
+                            .child(
+                                mono("esc", 10., 400., p.sub)
+                                    .px(5.)
+                                    .py(2.)
+                                    .radius(4.)
+                                    .fill(p.ctrl),
+                            )
+                            .child(label("close", 11., 400., p.dim)),
+                    ),
+            )
+            .child(hline(p));
+        if d.ready
+            && d.current().cluster.is_empty()
+            && d.filter.text.is_empty()
+            && let Some(previous) = &s.previous_session
+        {
+            let name = previous["active"].as_str().unwrap_or_default();
+            if d.clusters.iter().any(|c| c == name) {
+                sheet = sheet.child(
+                    area("restore-session", "Restore previous workspace", p)
+                        .w_full()
+                        .h(42.)
+                        .px(18.)
+                        .gap(8.)
+                        .child(pic(&i::TIME, 15., p.blue))
+                        .child(label("Restore previous workspace", 13., 500., p.blue))
+                        .child(space())
+                        .child(label(name, 12., 400., p.sub))
+                        .on_press(session::restore),
+                );
+            }
+        }
+        if !d.ready || choices.is_empty() {
+            sheet = sheet.child(
+                fill()
+                    .center()
+                    .child(label(
+                        if !d.ready {
+                            &d.backend
+                        } else {
+                            "No matching clusters"
+                        },
+                        13.,
+                        400.,
+                        p.sub,
+                    ))
+                    .child(
+                        area("reload", "Reload contexts", p)
+                            .padding(10.)
+                            .child(label("Reload contexts", 13., 500., p.blue))
+                            .on_press(|s: &mut Workspace| s.desk.send(engine::Request::Clusters)),
+                    ),
+            )
+        } else {
+            let s_is_demo = s.demo;
+            let keys = Rc::new(choices);
+            let vals = keys.clone();
+            let items = col()
+                .w_full()
+                .growth(rune::GrowthSpec::default())
+                .virtual_rows(
+                    keys.len(),
+                    44.,
+                    move |_: &Workspace, n| format!("choice-{}", keys[n]).into(),
+                    move |s: &Workspace, n| {
+                        let active = n == selected;
+                        let v = vals[n].clone();
+                        let name = v.clone();
+                        let mut b = area("choice", &v, p)
+                            .w_full()
+                            .h(44.)
+                            .px(10.)
+                            .gap(10.)
+                            .radius(8.)
+                            .fill(if active { p.blue } else { CLEAR })
+                            .child(
+                                el().size(28., 28.)
+                                    .radius(7.)
+                                    .fill(if active { WHITE.alpha(0.22) } else { p.ctrl })
+                                    .child(pic(&i::KUBE, 16., p.blue)),
+                            )
+                            .child(label(
+                                s.manager.caption(&v),
+                                13.,
+                                if active { 500. } else { 400. },
+                                if active { WHITE } else { p.fg },
+                            ))
+                            .child(space());
+                        if s_is_demo {
+                            b = b.child(dot(7., p.green))
+                        }
+                        b.on_press(move |s: &mut Workspace| s.choose(&name))
+                    },
+                );
+            sheet = sheet.child(
+                fill().px(10.).py(8.).child(
+                    fill()
+                        .key(format!("choices-{}", d.filter.text))
+                        .scroll(ScrollSpec {
+                            stick_bottom: false,
+                        })
+                        .child(items),
+                ),
             );
         }
-    }
-    if !d.ready || choices.is_empty() {
-        sheet = sheet.child(
-            fill()
-                .center()
-                .child(label(
-                    if !d.ready {
-                        &d.backend
-                    } else {
-                        "No matching clusters"
-                    },
-                    13.,
-                    400.,
-                    p.sub,
-                ))
-                .child(
-                    area("reload", "Reload contexts", p)
-                        .padding(10.)
-                        .child(label("Reload contexts", 13., 500., p.blue))
-                        .on_press(|s: &mut Workspace| s.desk.send(engine::Request::Clusters)),
-                ),
-        )
-    } else {
-        let s_is_demo = s.demo;
-        let keys = Rc::new(choices);
-        let vals = keys.clone();
-        let items = col()
-            .w_full()
-            .growth(rune::GrowthSpec::default())
-            .virtual_rows(
-                keys.len(),
-                44.,
-                move |_: &Workspace, n| format!("choice-{}", keys[n]).into(),
-                move |_: &Workspace, n| {
-                    let active = n == selected;
-                    let v = vals[n].clone();
-                    let name = v.clone();
-                    let mut b = area("choice", &v, p)
-                        .w_full()
-                        .h(44.)
-                        .px(10.)
-                        .gap(10.)
-                        .radius(8.)
-                        .fill(if active { p.blue } else { CLEAR })
-                        .child(
-                            el().size(28., 28.)
-                                .radius(7.)
-                                .fill(if active { WHITE.alpha(0.22) } else { p.ctrl })
-                                .child(pic(&i::KUBE, 16., p.blue)),
-                        )
-                        .child(label(
-                            v,
-                            13.,
-                            if active { 500. } else { 400. },
-                            if active { WHITE } else { p.fg },
-                        ))
-                        .child(space());
-                    if s_is_demo {
-                        b = b.child(dot(7., p.green))
-                    }
-                    b.on_press(move |s: &mut Workspace| s.choose(&name))
-                },
-            );
-        sheet = sheet.child(
-            fill().px(10.).py(8.).child(
-                fill()
-                    .key(format!("choices-{}", d.filter.text))
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .child(items),
-            ),
-        );
     }
     el().absolute(0., 0.)
         .size(width, height)
@@ -1625,26 +1634,25 @@ fn properties(s: &Workspace, item: &Item, p: P) -> El {
                                     .child(label("Try again", 11.5, 500., WHITE))
                                     .on_press(|s: &mut Workspace| s.open_panel(Page::Metrics)),
                             )
-                            .child(unavailable(
-                                area("metric-settings", "Settings", p).child(label(
-                                    "Settings…",
-                                    12.,
-                                    500.,
-                                    p.sub,
-                                )),
-                                "Metrics settings",
-                            )),
+                            .child(
+                                area("metric-settings", "Settings", p)
+                                    .child(label("Settings…", 12., 500., p.sub))
+                                    .on_press(|s: &mut Workspace| s.open_panel(Page::Settings)),
+                            ),
                     ),
             )
             .child(el().h(14.))
-            .child(hline(p))
-            .child(
-                section("Permissions", &i::LOCK, p)
-                    .child(space())
-                    .child(label("Open in Access", 11.5, 500., p.sub)),
-            )
-            .child(el().h(20.))
             .child(hline(p));
+    }
+    if kind == POD {
+        body=body.child(section("Permissions",&i::LOCK,p).child(space()).child(area("open-access","Open in Access",p).h(24.).child(label("Open in Access",11.5,500.,p.sub)).on_press(|s:&mut Workspace|{
+                let mut target=serde_json::Value::Null;
+                if let Some(Ok(detail))=&s.inspected().detail{
+                    let account=val(&detail["spec"],"serviceAccountName");
+                    if !account.is_empty(){target=serde_json::json!({"kind":"ServiceAccount","name":account,"namespace":detail["metadata"]["namespace"]});}
+                }
+                s.open_target(Page::Access,target);
+        }))).child(el().h(20.)).child(hline(p));
     }
     if d.current().kind == POD {
         body = body.child(section("Containers", &i::POD, p).child(label(
@@ -2438,15 +2446,14 @@ fn dock(s: &Workspace, item: &Item, p: P, w: f32, h: f32, center: Bounds, center
             .child(pic(svg, 15., if on { p.blue } else { p.sub }))
     };
     let ai = |key: &str, title: &str| {
-        unavailable(
-            area(key, title, p)
-                .h(25.)
-                .px(9.)
-                .fill(p.card)
-                .border(1., p.line)
-                .child(label(title, 11.5, 500., p.fg)),
-            title,
-        )
+        let spaces = key == "review-spaces";
+        area(key,title,p).h(25.).px(9.).fill(p.card).border(1.,p.line).child(label(title,11.5,500.,p.fg))
+          .on_press(move |s:&mut Workspace|{
+              let excerpt:String=log_text(s).chars().take(16384).collect();
+              let draft=format!("Review these filtered log lines. Identify errors and suggest next checks.\n\n{excerpt}");
+              s.open_panel(if spaces{Page::Spaces}else{Page::Chat});
+              if matches!(s.panel.page,Page::Chat|Page::Spaces){s.panel.first=TextEdit::new(draft);}
+          })
     };
     filters = filters
         .child(el().w(1.))

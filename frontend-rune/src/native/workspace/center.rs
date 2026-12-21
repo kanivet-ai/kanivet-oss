@@ -8,6 +8,9 @@ pub(crate) fn key_in(id: Id, key: &str) -> String {
     }
 }
 pub(super) fn kind_icon(k: Kind) -> &'static Icon {
+    if let Some(icon) = picker::resource_icon(k.1) {
+        return icon;
+    }
     match k.1 {
         "pods" => &i::POD,
         "deployments" => &i::DEPLOY,

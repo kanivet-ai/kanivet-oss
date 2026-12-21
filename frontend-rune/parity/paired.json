@@ -1,0 +1,256 @@
+{
+  "groups": {
+    "scene": "picker",
+    "steps": [
+      [
+        "picker-tab-1",
+        ".cluster-selector-modal-tab:nth-child(2)"
+      ]
+    ],
+    "required": "new-group"
+  },
+  "new-group": {
+    "scene": "picker",
+    "steps": [
+      [
+        "picker-tab-1",
+        ".cluster-selector-modal-tab:nth-child(2)"
+      ],
+      [
+        "new-group",
+        ".add-group-btn"
+      ]
+    ],
+    "required": "group-name"
+  },
+  "aws": {
+    "scene": "picker",
+    "steps": [
+      [
+        "picker-tab-2",
+        ".cluster-selector-modal-tab:nth-child(3)"
+      ]
+    ],
+    "required": "source-aws-demo-east"
+  },
+  "aws-selected": {
+    "scene": "picker",
+    "steps": [
+      [
+        "picker-tab-2",
+        ".cluster-selector-modal-tab:nth-child(3)"
+      ],
+      [
+        "source-aws-demo-east",
+        ".cloud-profile-item input"
+      ]
+    ],
+    "required": "source-aws-demo-east"
+  },
+  "gcp": {
+    "scene": "picker",
+    "steps": [
+      [
+        "picker-tab-2",
+        ".cluster-selector-modal-tab:nth-child(3)"
+      ],
+      [
+        "gcp",
+        ".cloud-tab:nth-child(2)"
+      ]
+    ],
+    "required": "source-gcp-demo-project"
+  },
+  "gcp-cleared": {
+    "scene": "picker",
+    "steps": [
+      [
+        "picker-tab-2",
+        ".cluster-selector-modal-tab:nth-child(3)"
+      ],
+      [
+        "gcp",
+        ".cloud-tab:nth-child(2)"
+      ],
+      [
+        "source-gcp-demo-project",
+        ".cloud-profile-item input"
+      ]
+    ],
+    "required": "source-gcp-demo-project"
+  },
+  "azure": {
+    "scene": "picker",
+    "steps": [
+      [
+        "picker-tab-2",
+        ".cluster-selector-modal-tab:nth-child(3)"
+      ],
+      [
+        "azure",
+        ".cloud-tab:nth-child(3)"
+      ]
+    ],
+    "required": "source-azure-demo-subscription"
+  },
+  "azure-cleared": {
+    "scene": "picker",
+    "steps": [
+      [
+        "picker-tab-2",
+        ".cluster-selector-modal-tab:nth-child(3)"
+      ],
+      [
+        "azure",
+        ".cloud-tab:nth-child(3)"
+      ],
+      [
+        "source-azure-demo-subscription",
+        ".cloud-profile-item input"
+      ]
+    ],
+    "required": "source-azure-demo-subscription"
+  },
+  "add-sso": {
+    "scene": "picker",
+    "steps": [
+      [
+        "picker-tab-2",
+        ".cluster-selector-modal-tab:nth-child(3)"
+      ],
+      [
+        "add-portal",
+        "[title=\"Add an AWS access portal\"]"
+      ]
+    ],
+    "required": "portal-url"
+  },
+  "folded": {
+    "scene": "pods",
+    "steps": [
+      [
+        "workloads",
+        ".tree-node-level-0:has(.tree-node-label[data-parity=\"Workloads\"])"
+      ]
+    ],
+    "required": "networking"
+  },
+  "networking": {
+    "scene": "pods",
+    "steps": [
+      [
+        "networking",
+        ".tree-node-level-0:has(.tree-node-label[data-parity=\"Networking\"])"
+      ]
+    ],
+    "required": "endpointslices"
+  },
+  "config": {
+    "scene": "pods",
+    "steps": [
+      [
+        "config",
+        ".tree-node-level-0:has(.tree-node-label[data-parity=\"Config\"])"
+      ]
+    ],
+    "required": "secrets"
+  },
+  "storage": {
+    "scene": "pods",
+    "steps": [
+      [
+        "storage",
+        ".tree-node-level-0:has(.tree-node-label[data-parity=\"Storage\"])"
+      ]
+    ],
+    "required": "storageclasses"
+  },
+  "rbac": {
+    "scene": "pods",
+    "steps": [
+      [
+        "rbac",
+        ".tree-node-level-0:has(.tree-node-label[data-parity=\"Access Control\"])"
+      ]
+    ],
+    "required": "clusterroles"
+  },
+  "cluster": {
+    "scene": "pods",
+    "steps": [
+      [
+        "cluster",
+        ".tree-node-level-0:has(.tree-node-label[data-parity=\"Cluster\"])"
+      ]
+    ],
+    "required": "nodes"
+  },
+  "editor": {
+    "scene": "detail",
+    "steps": [
+      [
+        "edit",
+        "[aria-label=\"Edit YAML\"]"
+      ]
+    ],
+    "required": "yaml-save"
+  },
+  "actions": {
+    "scene": "detail",
+    "steps": [
+      [
+        "more",
+        "[title=\"More actions\"]"
+      ]
+    ],
+    "required": "metrics"
+  },
+  "chat": {
+    "scene": "detail",
+    "steps": [
+      [
+        "ask",
+        ".ai-investigate-action"
+      ]
+    ],
+    "required": "question"
+  },
+  "topology": {
+    "scene": "detail",
+    "steps": [
+      [
+        "topology",
+        "[aria-label=\"Show topology\"]"
+      ]
+    ],
+    "required": "zoom-in"
+  },
+  "aws-folded": {
+    "scene": "picker",
+    "steps": [
+      [
+        "picker-tab-2",
+        ".cluster-selector-modal-tab:nth-child(3)"
+      ],
+      [
+        "source-config",
+        ".cloud-profile-group-header"
+      ]
+    ],
+    "required": "source-config"
+  },
+  "aws-all": {
+    "scene": "picker",
+    "steps": [
+      [
+        "picker-tab-2",
+        ".cluster-selector-modal-tab:nth-child(3)"
+      ],
+      [
+        "select-config",
+        ".cloud-profile-group-header input"
+      ]
+    ],
+    "required": "source-aws-demo-east"
+  }
+}

@@ -20,6 +20,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/kanivet/backend/internal/api"
 	"github.com/kanivet/backend/internal/cache"
+	"github.com/kanivet/backend/internal/cloud"
 	"github.com/kanivet/backend/internal/k8s"
 	"github.com/kanivet/backend/internal/k8s/watcher"
 	"github.com/kanivet/backend/internal/localsecurity"
@@ -62,7 +63,28 @@ func main() {
 	r.GET("/api/v1/cluster/resource-events/:group/:version/:kind/:namespace/:name", resourceEvents(client))
 	if len(os.Args) == 2 && os.Args[1] == "--workspace" {
 		workspaceRoutes(r, h, client)
-		defer reports(r, client, h, watches)()
+		discovery := cloud.NewService(h.GetDB())
+		discovery.SetKubeconfigResolver(client.KubeconfigPathForContext)
+		client.SetAWSProfileResolver(discovery.AWSProfileForCluster)
+		client.SetOnCacheReset(discovery.ForgetCredentialChecks)
+		discovery.SetOnAuthChanged(func(provider cloud.Provider) {
+			client.RefreshClusterCache("")
+			h.BroadcastJSON(map[string]any{"type": "cloud_auth_changed", "provider": string(provider), "timestamp": time.Now().UnixMilli()})
+		})
+		refresh := func() {
+			caches.Delete("clusters")
+			client.RefreshClusterCache("")
+			if inventory, err := client.ListClusters(); err == nil {
+				caches.Set("clusters", inventory, time.Minute)
+				h.BroadcastClustersRefreshed(inventory, "cloud_import")
+			}
+		}
+		discovery.SetOnBatchComplete(refresh)
+		ch := cloud.NewHandler(discovery)
+		ch.SetOnClusterImported(refresh)
+		ch.RegisterRoutes(r.Group("/api/v1"))
+		sockets.RegisterHandler("cloud.discover", handlers.NewCloudDiscoveryHandler(discovery))
+		defer reports(r, client, h, watches, caches.Cache)()
 		terminals := service.NewTerminalService(infrastructure.NewPTYTerminalFactory())
 		sockets.RegisterHandler("terminal", terminalws.NewTerminalHandler(terminals))
 		r.GET("/api/v1/ws/exec", verifyTarget(client, "Pod"), h.HandleExecWebSocket)

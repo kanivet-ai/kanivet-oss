@@ -748,6 +748,10 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
             | Changes
             | Incidents
             | Upgrade
+            | Access
+            | Rightsizing
+            | FinOps
+            | Spaces
     ) && f.confirm.is_none();
     let width = if wide {
         (w - 64.).min(1180.)
@@ -776,6 +780,9 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
                 | Events
                 | Network
                 | Catalog
+                | Access
+                | Rightsizing
+                | FinOps
         );
     let menu = f.page == Actions && f.confirm.is_none();
     let (x, y, width, height) = if docked {
@@ -893,6 +900,7 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         title = title.child(label("Offline demo", 11.5, 500., p.orange))
     }
     if wide
+        && f.console.is_none()
         && !docked
         && !chat_drawer
         && !matches!(f.page, Create | Terminal | Shell)
@@ -925,7 +933,9 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         } else {
             10.
         })
-        .fill(if docked || chat_drawer || in_center {
+        .fill(if docked || in_center {
+            p.bg
+        } else if chat_drawer {
             p.win
         } else {
             p.card
@@ -988,20 +998,22 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
             Events => events(f, p),
             Catalog => catalog(f, p),
             Chat => chat(f, p),
-            Certificates | Helm | Issues | Audit | Changes | Incidents | Upgrade => {
-                reports::render(f, p)
-            }
+            Settings | Appearance | Spaces => settings(s, p),
+            Certificates | Helm | Issues | Audit | Changes | Incidents | Upgrade | Access
+            | Rightsizing | FinOps => reports::render(f, p),
             Terminal | Shell => terminal_view::render(s, p),
             Closed => el(),
         }
     };
     el().absolute(0., 0.)
         .size(w, h)
-        .fill(rgb(0x000000).alpha(if docked || in_center || menu {
-            0.
-        } else {
-            0.32
-        }))
+        .fill(
+            rgb(0x000000).alpha(if docked || in_center || menu || chat_drawer {
+                0.
+            } else {
+                0.32
+            }),
+        )
         .child(panel.child(body))
 }
 
@@ -1270,7 +1282,6 @@ fn chat(f: &Panel, p: P) -> El {
             "Ask about Kubernetes. The selected CLI uses your account. Chats are stored locally."
         };
         transcript = transcript
-            .child(el().h(34.))
             .child(
                 row().w_full().center().child(
                     el().size(44., 44.)
@@ -1334,11 +1345,14 @@ fn chat(f: &Panel, p: P) -> El {
         }
         transcript = transcript.child(turn)
     }
-    let mut right = fill().min_w(0.).gap(7.).child(toolbar).child(
+    let thread = if f.focus.is_empty() && list(conversation, "messages").is_empty() {
+        fill().center().child(transcript.w(320.))
+    } else {
         fill()
             .scroll(ScrollSpec { stick_bottom: true })
-            .child(transcript),
-    );
+            .child(transcript)
+    };
+    let mut right = fill().min_w(0.).gap(7.).child(toolbar).child(thread);
     if !f.target.is_null() {
         right = right.child(
             bar()
@@ -1373,4 +1387,123 @@ fn chat(f: &Panel, p: P) -> El {
         .shrink()
         .gap(14.)
         .child(right)
+}
+
+fn settings(s: &Workspace, p: P) -> El {
+    let f = &s.panel;
+    let mut body = fill().gap(9.);
+    if f.page == Appearance {
+        for (key, name, mode) in [
+            ("system", "System", None),
+            ("light", "Light", Some(false)),
+            ("dark", "Dark", Some(true)),
+        ] {
+            body = body.child(
+                button(key, name, p)
+                    .w_full()
+                    .fill(if mode == s.dark {
+                        p.blue.alpha(0.28)
+                    } else {
+                        p.ctrl
+                    })
+                    .on_press(move |s: &mut Workspace| s.dark = mode),
+            )
+        }
+        return body.child(button("reset-layout", "Reset panel sizes", p).on_press(
+            |s: &mut Workspace| {
+                s.sidebar = None;
+                s.inspector = None;
+                s.dock = None;
+                s.resize = [0.; 12]
+            },
+        ));
+    }
+    if f.page == Spaces {
+        if f.console.is_some() {
+            return body
+                .child(
+                    button("detach-space", "Detach", p).on_press(|s: &mut Workspace| {
+                        s.panel.console = None;
+                        s.panel_load()
+                    }),
+                )
+                .child(terminal_view::render(s, p));
+        }
+        if !f.first.text.is_empty() {
+            body = body.child(
+                bar()
+                    .child(label("Log review", 13., 600., p.fg))
+                    .child(label(&f.first.text, 12., 400., p.sub).grow(1.))
+                    .child(button("copy-review", "Copy prompt", p).on_press(
+                        |s: &mut Workspace, tx: &mut rune::Tx| tx.copy(s.panel.first.text.clone()),
+                    )),
+            )
+        }
+        body = body.child(
+            bar()
+                .child(
+                    field(&f.second, "space-name", "Space name", p, 30.)
+                        .grow(1.)
+                        .on_edit(|s: &mut Workspace| &mut s.panel.second),
+                )
+                .child(
+                    primary("new-space", "New space", p, false).on_press(Workspace::create_space),
+                ),
+        );
+        let mut rows = col().w_full().gap(6.);
+        for t in list(&f.data, "terminals") {
+            let addr = val(t, "address").to_string();
+            rows = rows.child(
+                area(format!("attach-{addr}"), "Attach to terminal", p)
+                    .w_full()
+                    .h(42.)
+                    .px(8.)
+                    .gap(12.)
+                    .child(label(val(t, "space"), 13., 600., p.fg))
+                    .child(label(val(t, "title"), 13., 500., p.fg))
+                    .child(label(val(t, "cwd"), 12., 400., p.sub).grow(1.))
+                    .child(label(&addr, 12., 500., p.blue))
+                    .on_press(move |s: &mut Workspace| s.begin_terminal(addr.clone())),
+            )
+        }
+        if list(&f.data, "terminals").is_empty() && f.error.is_empty() {
+            rows = rows.child(label("No terminals", 13., 400., p.sub))
+        }
+        return body.child(
+            fill()
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(rows),
+        );
+    }
+    body.child(label("Metrics", 15., 600., p.fg))
+        .child(label("Mimir tenant", 12., 500., p.sub))
+        .child(
+            field(&f.first, "tenant", "Use provider default", p, 30.)
+                .on_edit(|s: &mut Workspace| &mut s.panel.first),
+        )
+        .child(label("Mimir namespace", 12., 500., p.sub))
+        .child(
+            field(
+                &f.second,
+                "mimir-namespace",
+                "Auto-detect namespace",
+                p,
+                30.,
+            )
+            .on_edit(|s: &mut Workspace| &mut s.panel.second),
+        )
+        .child(label("Mimir service", 12., 500., p.sub))
+        .child(
+            field(&f.doc, "mimir-service", "Auto-detect service", p, 30.)
+                .on_edit(|s: &mut Workspace| &mut s.panel.doc),
+        )
+        .child(
+            bar()
+                .child(button("reload-settings", "Reload", p).on_press(Workspace::panel_load))
+                .child(
+                    primary("save-settings", "Save", p, false).on_press(Workspace::save_metrics),
+                ),
+        )
 }

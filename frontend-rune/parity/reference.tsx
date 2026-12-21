@@ -14,11 +14,20 @@ import './src/components/ResourceSelector.css';
 import './src/components/CrossplaneTrace.css';
 import './src/components/ThemeSettings.css';
 import { useStore } from './src/store';
-import { createInitialTabState, rebuildTabIndex } from './src/store/utils';
+import { createInitialTabState, rebuildTabIndex, predefinedCategories } from './src/store/utils';
 import { wsManager } from './src/services/api/websocket';
 import { themeService } from './src/services/themeService';
 import api from './src/services/api';
+import { apiClient } from './src/services/api/client';
 import data from './fixture.json';
+import cloudService from './src/services/cloudService';
+Object.assign(cloudService, {
+  getAuthSummary:async()=>data.cloud.auth,
+  getImportedClusterIDs:async()=>[],
+  listAWSProfiles:async()=>data.cloud.profiles,
+  listGCPProjects:async()=>data.cloud.projects,
+  listAzureSubscriptions:async()=>data.cloud.subscriptions,
+});
 
 const params = new URLSearchParams(location.search);
 const mode = params.get('theme') || 'dark';
@@ -102,6 +111,17 @@ const pods = samples.map(([name, namespace, restarts, seconds], i) => {
   };
 });
 const selected = pods[2];
+// Render the real focus graph, not the network-error state from a blocked request.
+const client = apiClient.getAxios();
+const realGet = client.get.bind(client);
+client.get = (async (path, config) => {
+  if (!path.startsWith('/cluster/topology/neighbors/')) return realGet(path, config);
+  const focus = path.split('/').slice(-3).map(decodeURIComponent).join('/');
+  const edges = data.topology.edges.filter(e => e.target === focus || e.source === focus);
+  const ids = new Set([focus,...edges.flatMap(e => [e.target,e.source])]);
+  const nodes = data.topology.nodes.filter(n => ids.has(n.id));
+  return { data: { focus, nodes, edges } };
+}) as typeof client.get;
 const events = [
   {
     type: 'Warning',
@@ -127,6 +147,8 @@ Object.assign(api, {
   getClusterAliases: async () => ({}),
   getClustersByGroup: async () => ({}),
   getClusterGroups: empty,
+  getClusterAssignments: async () => ({}),
+  getResources: async (_, cat) => asRows(cat).map(row=>({...row.data,count:row.count})),
   getRecentClusters: empty,
 });
 wsManager.sendWS = (msg) => {
@@ -158,29 +180,12 @@ const page = (id, label, type, section) => ({
   section,
   data: { cluster },
 });
-const kind = (id, label, kind, count) => ({
-  id: 'workloads-core-v1-' + id,
-  type: 'resource',
-  label,
-  data: {
-    cluster,
-    kind,
-    group: kind === 'Pod' ? '' : ['Job', 'CronJob'].includes(kind) ? 'batch' : 'apps',
-    name: id,
-    version: 'v1',
-    namespaced: true,
-  },
-  count,
-});
-const resources = [
-  kind('pods', 'Pods', 'Pod', pods.length),
-  kind('deployments', 'Deployments', 'Deployment', 7),
-  kind('statefulsets', 'StatefulSets', 'StatefulSet', 2),
-  kind('daemonsets', 'DaemonSets', 'DaemonSet', 1),
-  kind('replicasets', 'ReplicaSets', 'ReplicaSet', 4),
-  kind('jobs', 'Jobs', 'Job', 4),
-  kind('cronjobs', 'CronJobs', 'CronJob', 4),
-];
+const asRows = (category) => predefinedCategories[category].map(res => ({
+  id: [category,res.group || 'core',res.version,res.name].join('-'),
+  type:'resource', label:res.name, data:{...res,cluster},
+  count:res.name==='pods' ? pods.length : data.counts[res.name],
+}));
+const resources = asRows('workloads');
 const treeData = [
   page('cluster-overview', 'Overview', 'overview', 'top'),
   page('cluster-issues', 'Issues', 'issues', 'top'),

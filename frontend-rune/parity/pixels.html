@@ -1,0 +1,53 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Kanivet · Native comparison</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#11141a;color:#dfe4ec;font:14px/1.5 -apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:1780px;margin:auto;padding:22px 28px}h1{font-size:21px;font-weight:600;letter-spacing:-.6px;margin:0}header,.toolbar,.stats,.modes{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:16px}select,button,input{background:#242a33;border:1px solid #394250;color:inherit;font:inherit;border-radius:6px;padding:7px 10px}button{cursor:pointer}button.active,tr.active{background:#284e79;border-color:#629eee;color:#fff}.toolbar{margin:16px 0}.stats{border-top:1px solid #333b46;padding:14px 0;gap:24px}.stats b{font-size:18px;margin-right:5px;color:#fff}small,p,.stats{color:#9ba9bc;font-size:13px}a{color:#92c6ff}.stage{display:grid;grid-template-columns:minmax(0,1fr) 345px;gap:18px;align-items:start}.frame{overflow:auto;background:#080b0f;border:1px solid #424852;max-height:76vh}#stack{position:relative;width:100%;isolation:isolate}#stack img{display:block;width:100%}#native,#heat,#region{position:absolute;inset:0}#region{outline:2px solid #58ecda;pointer-events:none;box-shadow:0 0 0 100vmax #0004;clip-path:inset(-2px)}.modes{gap:4px}aside{background:#1b2028;border-radius:8px;padding:12px}aside input{width:100%;margin-bottom:8px}table{border-collapse:collapse;width:100%;font-size:12px}td{padding:7px 4px;max-width:202px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #323844}td:last-child{text-align:right}td small{display:block;font-size:11px;color:#a6b0bd}tbody tr{cursor:pointer}tbody tr:hover{background:#283440}.list{overflow:auto;max-height:57vh}#detail{color:#7ee8d7;word-break:break-word}#result{color:#ffb6a2}#range{padding:0;accent-color:#69b1ff}.yellow{color:#f6aa2b}.pink{color:#f54264}label{cursor:pointer}@media(max-width:950px){.stage{grid-template-columns:1fr}main{padding:15px}}
+</style>
+<main><header><h1>Kanivet · Native comparison</h1><small id="meta"></small></header>
+<div id="summary"></div>
+<div class="toolbar"><select id="scene" aria-label="Screen"></select><div class="modes" id="modes"><button>Electron</button><button>Rune</button><button>Split</button><button>Diff</button></div><input id="range" type="range" aria-label="Divider"><label><input id="zoom" type="checkbox"> 1 image pixel per CSS pixel</label></div>
+<div id="stats" class="stats"></div>
+<div class="stage"><div><div class="frame"><div id="stack"><img id="reference" alt="Electron"><img id="native" alt="Rune"><img id="heat" alt="Exact pixel difference"><div id="region" hidden></div></div></div>
+<p id="result"></p><p><span class="yellow">■</span> Channel difference of 1–8 &nbsp; <span class="pink">■</span> More than 8 &nbsp; · &nbsp; Dark pixels are identical. Every changed channel counts toward the total. No masks or alignment corrections.</p>
+<p>The comparison uses synthetic inputs in macOS Electron 28.3.3 and the Rune CPU renderer at 2×. Window decorations and GPU output are outside the captures. Only actions marked as replayed have matching behavior assertions here. Other screens show visual evidence only. Counts are checked separately against the labels in each reference.</p></div>
+<aside><strong>Control differences</strong><p id="detail"></p><input id="term" placeholder="Filter controls, e.g. tree-node-count" aria-label="Filter controls"><div class="list"><table><tbody id="rows"></tbody></table></div><small>Click a row to outline its Electron bounds. Percentages use all pixels inside each rectangle. Rectangles can overlap and include covered controls.</small></aside></div>
+</main><script>
+const data=/*REPORT*/;
+const $=id=>document.getElementById(id),fmt=n=>n.toLocaleString('en-US'),pct=(n,a)=>(n*100/a).toFixed(3)+'%';
+const s=data.summary;
+$('meta').textContent='GitHub main '+data.revision.slice(0,7)+'   ·   macOS   ·   sRGB';
+$('summary').textContent=s.exact+' of '+s.screens+' screens identical   ·   '+fmt(s.regions)+' regions checked   ·   '+s.countMatches+' of '+s.counts+' visible count values match';
+for(const r of data.results)$('scene').add(new Option(r.name+'     '+pct(r.changed,r.w*r.h)+' changed',r.name));
+let mode=2,current;
+const buttons=[...$('modes').children];
+function repaint(){
+ $('native').style.visibility=mode===0?'hidden':'visible';
+ $('heat').style.visibility=mode===3?'visible':'hidden';
+ $('native').style.clipPath=mode===2?'inset(0 0 0 '+$('range').value+'%)':'none';
+ $('range').disabled=mode!==2;
+ $('stack').style.width=$('zoom').checked?current.w+'px':'100%';
+ buttons.forEach((v,i)=>{v.classList.toggle('active',mode===i);v.setAttribute('aria-pressed',mode===i)});
+}
+function list(){
+ const q=$('term').value.toLowerCase(),rows=$('rows');
+ rows.replaceChildren();$('region').hidden=true;$('detail').textContent='Sorted by number of changed pixels';
+ for(const c of current.components.filter(v=>(v.key+' '+v.label).toLowerCase().includes(q)).sort((a,b)=>b.count-a.count)){
+  const tr=rows.insertRow(),left=tr.insertCell(),note=document.createElement('small');
+  left.textContent=c.label||c.key;note.textContent=c.key+' · '+c.w+' × '+c.h;left.append(note);
+  tr.insertCell().textContent=pct(c.count,c.area);
+  tr.onclick=()=>{
+   for(const v of rows.rows)v.classList.toggle('active',v===tr);
+   const r=$('region');r.hidden=false;Object.assign(r.style,{left:c.x/current.w*100+'%',top:c.y/current.h*100+'%',width:c.w/current.w*100+'%',height:c.h/current.h*100+'%'});
+   if($('zoom').checked)r.scrollIntoView({block:'nearest',inline:'center'});
+   $('detail').textContent=fmt(c.count)+' of '+fmt(c.area)+' pixels changed · '+fmt(c.strong)+' above 8'+(c.native!=null?' · Rune '+c.native+' · '+(c.offset==null?'missing':c.offset.toFixed(3)+' pt max offset'):'');
+  };
+ }
+}
+function select(){
+ current=data.results[$('scene').selectedIndex];const v=current;
+ for(const [id,suffix] of [['reference','electron'],['native','rune'],['heat','diff']])$(id).src=v.name+'-'+suffix+'.png';
+ $('stats').innerHTML='<span><b>'+fmt(v.changed)+'</b>pixels changed</span><span><b>'+pct(v.changed,v.w*v.h)+'</b>of frame</span><span><b>'+pct(v.large,v.w*v.h)+'</b>above 8</span><span>'+v.w+' × '+v.h+'</span>';
+ $('result').textContent=(v.changed?'Pixel match failed. ':'Exact pixel match. ')+(v.action===null?'':v.action?'Replayed behavior matched. ':'Replayed behavior differed. ')+(v.repeat?'Repeat captures differed at '+v.repeat.electronChanged+' Electron pixels and '+v.repeat.runeChanged+' Rune pixels.':'Single capture per renderer.');
+ list();repaint();
+}
+$('scene').value="pods-dark";$('scene').onchange=select;$('term').oninput=list;$('range').oninput=repaint;$('zoom').onchange=repaint;buttons.forEach((v,i)=>v.onclick=()=>{mode=i;repaint()});select();
+</script></html>
