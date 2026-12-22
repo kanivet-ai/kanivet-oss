@@ -625,9 +625,10 @@ fn main() {
         #[cfg(target_os = "macos")]
         families: ("System Font", "Menlo"),
         poll: Some(|s, clock, tx| {
+            let picker = s.poll_topology_picker(clock, tx);
             let changed = s.poll_cluster_click(clock, tx);
             let prompt = s.poll_star(clock, tx);
-            prompt || (!s.star.open && s.poll_tour(clock, tx)) || changed
+            prompt || (!s.star.open && s.poll_tour(clock, tx)) || changed || picker
         }),
         on_key: Some(|s, e, tx| {
             s.star.touched();

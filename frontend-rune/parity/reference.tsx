@@ -112,6 +112,20 @@ const client = apiClient.getAxios();
 const realGet = client.get.bind(client);
 const navigation: unknown[] = [];
 client.get = (async (path, config) => {
+  if (path === '/changes/resource') {
+    // Match the native Pod fixture. Never fall through to a real history request.
+    const subject = config?.params;
+    if (subject?.cluster !== cluster || subject?.kind !== 'Pod' ||
+        subject?.namespace !== selected.metadata.namespace || subject?.name !== selected.metadata.name) {
+      throw new Error('No matching resource in the history fixture');
+    }
+    const base = { subject, time: data.now, hasSnapshot: false };
+    return { data: { subject, sources: ['managedfields', 'event', 'creation'], entries: [
+      { ...base, id: 'edit', source: 'managedfields', title: 'Updated by controller', actor: 'controller', categories: ['edit'], fields: ['metadata.labels'] },
+      { ...base, id: 'event', source: 'event', title: 'Reconciled', categories: ['event'] },
+      { ...base, id: 'created', source: 'creation', title: 'Created', categories: ['created'] },
+    ] } };
+  }
   if (['/network/targets','/network/coverage','/network/flows','/network/policy'].includes(path)) {
     const key = path.slice('/network/'.length);
     const result = structuredClone(data.network[key]);

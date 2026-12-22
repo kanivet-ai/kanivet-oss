@@ -1,24 +1,10 @@
 //! Resource history and read-only revision comparisons.
 use super::*;
-use actions::changes_state::{CHUNK, RANGES, SEVERITIES, api_version, link, snapshot};
+use actions::changes_state::{CHUNK, RANGES, SEVERITIES, api_version, day, link, snapshot, source};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "changes_incidents.rs"]
 mod incidents;
-
-fn source(value: &str) -> &str {
-    match value {
-        "replicaset" => "ReplicaSet",
-        "controllerrevision" => "ControllerRevision",
-        "helm" => "Helm",
-        "argocd" => "Argo CD",
-        "flux" => "Flux",
-        "managedfields" => "managedFields",
-        "event" => "Event",
-        "creation" => "Metadata",
-        other => other,
-    }
-}
 
 fn caption(v: &Value) -> String {
     let title = if !val(v, "revision").is_empty() {
@@ -244,18 +230,6 @@ fn revision_diff(s: &Workspace, p: P) -> El {
         body = body.child(col().w_full().h(210.).fill(p.bg).child(view))
     }
     body
-}
-
-fn day(v: &Value, now: i64) -> String {
-    let time = inventory::timestamp(val(v, "time"));
-    if time <= 0 {
-        return "Unknown time".into();
-    }
-    match now / 86400 - time / 86400 {
-        0 => "Today".into(),
-        1 => "Yesterday".into(),
-        _ => val(v, "time").chars().take(10).collect(),
-    }
 }
 
 fn history_row(f: &Panel, n: usize, v: &Value, p: P) -> El {

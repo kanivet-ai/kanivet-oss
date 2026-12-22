@@ -1,6 +1,8 @@
 //! File and change review inside the Spaces panel. The UI never opens a user
 //! path. Review requests are bound to an existing Herdr terminal by the service.
 use super::*;
+#[path = "spaces_comparison.rs"]
+mod comparison;
 #[path = "spaces_github.rs"]
 mod github;
 use actions::spaces_model::{Review, valid_offer};
@@ -26,7 +28,7 @@ fn search_review(r: &Review, p: P) -> El {
     let title = match r.view {
         View::Files => "Search files",
         View::History => "Filter revisions",
-        View::Github => "Filter pull requests",
+        View::Github if r.github.pull().is_none() => "Filter pull requests",
         _ => "Filter files",
     };
     let field = field(&r.filter, "repository-filter", title, p, 29.)
@@ -119,9 +121,7 @@ pub(super) fn repository(s: &Workspace, p: P, body: El) -> El {
                     icon_button("repository-back", "Back to list", &i::BACK, p).on_press(
                         |s: &mut Workspace| {
                             let r = &mut s.panel.space.review;
-                            r.view = View::History;
-                            r.filter = Default::default();
-                            r.cursor = 0;
+                            r.return_to_list();
                             s.space_review_refresh();
                         },
                     ),
@@ -143,24 +143,17 @@ pub(super) fn repository(s: &Workspace, p: P, body: El) -> El {
     if r.view == View::Files && r.selected.is_some() {
         return out.child(file_preview(r, p));
     }
-    let changes = r.view != View::Files;
-    let mut content = row().w_full().grow(1.).min_h(0.).gap(8.).items_stretch();
-    if !r.hidden || !changes {
-        let browser = fill()
-            .min_w(0.)
-            .gap(6.)
-            .child(search_review(r, p))
-            .child(file_list(r, p));
-        content = content.child(if changes {
-            col().w(235.).child(browser)
-        } else {
-            browser
-        });
+    if r.view == View::Files {
+        out.child(
+            fill()
+                .min_w(0.)
+                .gap(6.)
+                .child(search_review(r, p))
+                .child(file_list(r, p)),
+        )
+    } else {
+        out.child(comparison::render(s, p))
     }
-    if changes {
-        content = content.child(review_files(s, p))
-    }
-    out.child(content)
 }
 
 fn history(r: &Review, p: P) -> El {
@@ -276,6 +269,9 @@ fn activate(s: &mut Workspace, entry: &TreeRow, n: usize) {
     }
 }
 fn navigate(s: &mut Workspace, e: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    if comparison::keyboard(s, e, tx) {
+        return true;
+    }
     let r = &s.panel.space.review;
     if !matches!(r.view, View::Files | View::Working | View::Commit) {
         return false;
@@ -621,120 +617,6 @@ fn jump(s: &mut Workspace, tx: &mut rune::Tx, previous: bool) {
     };
     v.position = Some(idx);
     v.diff.scroll_to_line(0, v.changes[idx], tx);
-}
-
-fn review_files(s: &Workspace, p: P) -> El {
-    let r = &s.panel.space.review;
-    let v = &r.preview;
-    let mut head = bar()
-        .child(
-            icon_button(
-                "review-hide",
-                if r.hidden { "Show files" } else { "Hide files" },
-                &i::PANE,
-                p,
-            )
-            .on_press(|s: &mut Workspace| {
-                s.panel.space.review.hidden = !s.panel.space.review.hidden
-            }),
-        )
-        .child(
-            label(&r.branch, 12., 500., p.sub)
-                .min_w(0.)
-                .grow(1.)
-                .help(r.branch.clone()),
-        );
-    let ids = r.matches();
-    if ids.is_empty() {
-        return fill().child(head).child(empty(
-            if r.entries.is_empty() {
-                "No changed files"
-            } else {
-                "No matching files"
-            },
-            p,
-        ));
-    }
-    let current = ids.iter().position(|v| Some(*v) == r.selected);
-    for (prev, key, title, icon) in [
-        (true, "review-prev", "Previous file", &i::BACK),
-        (false, "review-next", "Next file", &i::NEXT),
-    ] {
-        let n = current.map_or(0, |i| {
-            if prev {
-                (i + ids.len() - 1) % ids.len()
-            } else {
-                (i + 1) % ids.len()
-            }
-        });
-        let id = ids[n];
-        head = head.child(
-            icon_button(key, title, icon, p)
-                .disabled(ids.len() == 1 && current.is_some())
-                .on_press(move |s: &mut Workspace| s.space_preview(id)),
-        );
-    }
-    let Some(f) = r.selected_entry().filter(|_| current.is_some()) else {
-        return fill().child(head).child(empty("Choose a file", p));
-    };
-    for (mode, key, title) in [
-        (true, "review-unified", "Unified"),
-        (false, "review-split", "Side by side"),
-    ] {
-        head = head.child(segment(key, title, mode == r.unified, p).on_press(
-            move |s: &mut Workspace| {
-                let r = &mut s.panel.space.review;
-                r.unified = mode;
-                r.preview.mode(mode);
-            },
-        ))
-    }
-    let mut caption = bar()
-        .child(
-            label(&f.path, 12.5, 500., p.fg)
-                .min_w(0.)
-                .grow(1.)
-                .help(f.path.clone()),
-        )
-        .child(mono(format!("+{}", v.additions), 12., 500., p.green))
-        .child(mono(format!("−{}", v.deletions), 12., 500., p.red));
-    if v.changes.is_empty() {
-        return fill().child(head).child(caption).child(empty(
-            if v.notice.is_empty() {
-                "No text changes"
-            } else {
-                &v.notice
-            },
-            p,
-        ));
-    }
-    caption = caption
-        .child(
-            icon_button("change-prev", "Previous change", &i::BACK, p)
-                .on_press(|s: &mut Workspace, tx: &mut rune::Tx| jump(s, tx, true)),
-        )
-        .child(
-            icon_button("change-next", "Next change", &i::NEXT, p)
-                .on_press(|s: &mut Workspace, tx: &mut rune::Tx| jump(s, tx, false)),
-        );
-    let kit = Kit::neutral(p.dark);
-    let diff = DiffView::new(
-        |s: &Workspace| &s.panel.space.review.preview.diff,
-        |s: &mut Workspace| &mut s.panel.space.review.preview.diff,
-    )
-    .key("repository-diff")
-    .header_height(0.)
-    .sticky_headers(false)
-    .scroll_bar(true)
-    .focusable(true)
-    .caret_browsing(true)
-    .code_font(TextStyle::new(12., 400.).mono().lh(18.))
-    .build(s, &kit);
-    fill()
-        .min_w(0.)
-        .child(head)
-        .child(caption)
-        .child(fill().child(diff))
 }
 
 fn offer_link(s: &Workspace, v: &Value) -> Option<crate::inspection::Link> {

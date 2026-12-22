@@ -103,10 +103,10 @@ def classify(key):
                        'argo-rollback', 'gitops-reconcile', 'gitops-suspend', 'pg-backup',
                        'pg-promote', 'pg-restart', 'helm-rollback', 'helm-uninstall', 'helm-edit',
                        'save', 'delete', 'reconcile', 'toggle-theme', 'yaml-replace', 'yaml-save',
-                       'space-recovery', 'apply-', 'compare-apply', 'accept-shortcut-confirm', 'reset-shortcut-', 'start-forward', 'switch-forward-', 'remove-forward-')):
+                       'space-recovery','space-pin-','space-keep-','space-save-title', 'apply-', 'compare-apply', 'accept-shortcut-confirm', 'reset-shortcut-', 'start-forward', 'switch-forward-', 'remove-forward-')):
         return 'Excluded settings, edit or operation'
     if (key.startswith(('copy', 'send-', 'login-', 'space-agents','discover','reload-groups',
-                        'terminal','new-space','shell','report-bug','explain-diff','container-image-'))
+                        'attach-','terminal','new-space','shell','report-bug','explain-diff','container-image-'))
             or 'copy' in key or key.endswith('-login')):
         return 'Excluded external effect'
     return 'Needs review'
@@ -136,6 +136,29 @@ pairs = sorted(frames,key=lambda f:-f['over8']/f['pixels'])
 buttons = ''.join(f'<option value="{f["id"]}">{f["id"]} · {f["over8"] / f["pixels"]:.2%} over 8</option>' for f in pairs)
 pixel_rows = ''.join(f'<tr><td>{f["id"]}</td><td>{f["changed"]/f["pixels"]:.3%}</td><td>{f["over8"]/f["pixels"]:.3%}</td></tr>' for f in pairs)
 regions = {r['id']: r.get('regions', []) for r in pairs}
+before = [r for r in pairs if r.get("baseline")]
+trend = ""
+if before:
+    rows_before = []
+    for r in before:
+        b = r['baseline']
+        rows_before.append((r['id'], b['over8'], r['over8'], r['over8']-b['over8'],
+                            b['regions'][0]['over8'], r['regions'][0]['over8'], b['native'], r['hashes']['native']))
+    table('before-after.csv',['Frame','Previous above 8','Current above 8','Change in pixels',
+                            'Previous worst tile','Current worst tile','Previous SHA-256','Current SHA-256'],rows_before)
+    improved = sum(x[3] < 0 for x in rows_before)
+    regressed = sum(x[3] > 0 for x in rows_before)
+    lines = ''.join(f'<tr><td><button type="button" data-frame="{name}">{name}</button></td>'
+                    f'<td>{old/5184000:.3%}</td><td>{new/5184000:.3%}</td><td>{change:+,}</td>'
+                    f'<td>{tile_old/14400:.2%}</td><td>{tile_new/14400:.2%}</td></tr>'
+                    for name,old,new,change,tile_old,tile_new,*_ in sorted(rows_before,key=lambda t:-abs(t[3])) if change)
+    trend = f"""<h2>Changes since the previous build</h2>
+<p>Both builds were measured against the same Electron image for each of {len(before)} shared screens.
+{improved} improved, {regressed} got worse and {len(before)-improved-regressed} had the same count.
+{len(pairs)-len(before)} screens are new. A negative change means fewer pixels differed by more than eight levels.
+The worst 120 × 120 tile may move between builds. Select a screen to inspect it. <a href="before-after.csv">All comparisons</a></p>
+<section><table><thead><tr><th>Changed screen</th><th>Previous</th><th>Current</th><th>Pixel change</th>
+<th>Previous worst tile</th><th>Current worst tile</th></tr></thead><tbody>{lines}</tbody></table></section>"""
 table('regions.csv', ['Frame','Rank','Left pixel','Top pixel','Over 8 of 14400 pixels'],
       ((name,rank,r['x'],r['y'],r['over8']) for name,rs in regions.items() for rank,r in enumerate(rs,1)))
 review_counts = Counter(v['state'] for v in review['files'].values())
@@ -185,10 +208,11 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <p>The independent button suites have different scopes. The continuous replay pairs the same tasks across both clients. Screenshots compare the resulting pixels in selected states. Neither covers every workflow, platform or data source.</p>
 <h2>Continuous journeys</h2>
 <p>Rune replayed {ref['journeys']} reference journeys twice, once in each layout. Each starts from fresh synthetic data. Later steps inherit state from every earlier step in that journey. Both clients passed their own assertions on {sequence_ok} of {len(paired)} paired rows. The compact run reuses the 1440-pixel Electron reference. These checks are separate from the independent button count.</p>
-<p>The comparison uses the same tasks and input strings. Controls and measurements can differ. Rune uses Close to return from History and dismiss More, an outside click to close topology filters and an extra menu step for the narrow minimap. <a href="journeys.csv">Compare both assertions and observed values</a></p>
+<p>The comparison uses the same tasks and input strings. Controls and measurements can differ. Both use History and Overview inside the inspector. Rune uses an outside click to close topology filters and an extra menu step for the narrow minimap. <a href="journeys.csv">Compare both assertions and observed values</a></p>
 <details><summary>Inspect all paired steps</summary><div style="overflow:auto;max-height:560px">
 <table style="min-width:880px;overflow-wrap:anywhere"><thead><tr><th>Width</th><th>Step</th><th>Electron observation</th><th>Rune actions</th><th>Rune check</th><th>Result</th></tr></thead><tbody>{table_rows}</tbody></table>
 </div></details>
+{trend}
 <h2>Corrections and follow-up</h2>
 <ol>
 <li><strong>Sidebar and history.</strong> The initial replay found 25 wrong destinations. All six default categories now resolve their resource rows to lists. An in-memory receiver checks watch and detail requests, including autoscaling/v2, scoped namespaces and cluster-wide reads. Check real discovery, retries, load metrics and counts in a disposable lab.</li>
@@ -273,5 +297,13 @@ function update() {{
  document.getElementById('back').src=document.getElementById('ru').href;
 }}
 dropdown.onchange=update; update(); split.oninput();
+for(const button of document.querySelectorAll('button[data-frame]')) {{
+ button.onclick = () => {{
+   dropdown.value = button.dataset.frame;
+   update();
+   dropdown.focus();
+   dropdown.scrollIntoView({{block:'start'}});
+ }};
+}}
 </script></html>"""
 (DEST/'index.html').write_text(html)

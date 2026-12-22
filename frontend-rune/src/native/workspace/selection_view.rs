@@ -723,13 +723,14 @@ fn card(s: &Workspace, n: usize, p: P, w: f32) -> El {
     } else {
         controls.child(sources)
     };
-    col()
+    let error = val(&s.panel.data[if n == 0 { "a" } else { "b" }], "error");
+    let mut panel = col()
         .grow(1.)
         .w(0.)
         .min_w(0.)
-        .h(if wrap_sources(w) { 129.5 } else { 101.5 })
+        .h(picker_height(w, !error.is_empty()))
         .fill(p.card)
-        .border(1., p.line)
+        .border(1., if error.is_empty() { p.line } else { p.red })
         .radius(12.)
         .px(12.)
         .py(10.)
@@ -751,7 +752,124 @@ fn card(s: &Workspace, n: usize, p: P, w: f32) -> El {
                 .on_press(move |s: &mut Workspace| s.panel.comparison.edit_side(n)),
         )
         .child(controls)
-        .child(search(field, p, 22.).w_full())
+        .child(search(field, p, 22.).w_full());
+    if !error.is_empty() {
+        panel = panel.child(
+            label(error, 12., 500., p.red)
+                .key(format!("compare-error-{n}"))
+                .role("alert")
+                .w_full()
+                .h(18.)
+                .help(error.to_owned()),
+        );
+    }
+    panel
+}
+
+fn picker_height(w: f32, error: bool) -> f32 {
+    let base = if wrap_sources(w) { 129.5 } else { 101.5 };
+    base + if error { 26. } else { 0. }
+}
+
+fn insight(entry: &Value, index: usize, p: P) -> El {
+    let category = val(entry, "category");
+    let caption = match category {
+        "other" => "Metadata".into(),
+        "env" => "Env".into(),
+        key => {
+            let mut chars = key.chars();
+            chars
+                .next()
+                .map(|ch| ch.to_uppercase().collect::<String>() + chars.as_str())
+                .unwrap_or_default()
+        }
+    };
+    let tint = match category {
+        "image" | "replicas" | "kind" => p.blue,
+        "env" | "data" => p.orange,
+        "resources" | "scheduling" => p.green,
+        _ => p.sub,
+    };
+    let title = val(entry, "title");
+    let paths = list(entry, "paths")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut content = col().w_full().gap(6.).child(
+        row()
+            .w_full()
+            .gap(8.)
+            .center_y()
+            .child(
+                label(caption, 11., 500., tint)
+                    .px(6.)
+                    .h(18.)
+                    .radius(6.)
+                    .fill(tint.alpha(0.13)),
+            )
+            .child(label(title, 12.5, 500., p.fg).grow(1.)),
+    );
+    let (a, b) = (val(entry, "a"), val(entry, "b"));
+    let value = |text: &str, ink| {
+        let shown = if text.is_empty() { "not set" } else { text };
+        mono(shown, 11., 400., ink)
+            .w(0.)
+            .grow(1.)
+            .help(shown.to_owned())
+    };
+    if !a.is_empty() || !b.is_empty() {
+        content = content.child(
+            row()
+                .w_full()
+                .gap(6.)
+                .center_y()
+                .child(value(a, p.red))
+                .child(pic(&i::RIGHT, 12., p.dim))
+                .child(value(b, p.green)),
+        );
+    }
+    area(format!("insight-{index}"), title, p)
+        .help(paths)
+        .grow(1.)
+        .w(0.)
+        .min_w(0.)
+        .h(58.)
+        .radius(10.)
+        .px(12.)
+        .fill(p.card)
+        .child(content)
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| s.reveal_comparison(index, tx))
+}
+
+fn insights(entries: &[Value], w: f32, p: P) -> El {
+    let columns = (((w - 28. + 8.) / 268.) as usize).max(1);
+    let mut grid = col().w_full().gap(8.);
+    for (r, chunk) in entries.chunks(columns).enumerate() {
+        let mut cells = row().w_full().gap(8.);
+        for (i, entry) in chunk.iter().enumerate() {
+            cells = cells.child(insight(entry, r * columns + i, p));
+        }
+        for _ in chunk.len()..columns {
+            cells = cells.child(el().grow(1.).w(0.).px(12.));
+        }
+        grid = grid.child(cells);
+    }
+    let rows = entries
+        .len()
+        .div_ceil(columns)
+        .min(if w < 850. { 1 } else { 3 });
+    col()
+        .key("compare-summary")
+        .label("Summary of differences")
+        .role("group")
+        .w_full()
+        .px(14.)
+        .h(66. * rows as f32 - 8.)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(grid)
 }
 // Use the same row indices as Rune's virtual diff. Gaps and inline mode
 // change the correspondence between source lines and displayed rows.
@@ -827,6 +945,22 @@ fn gutter(
         return line;
     }
     let mut row = row().w_full().child(line);
+    // Monaco starts with the first line active in each editor. Let the
+    // native cursor take over once the user selects or reveals a line.
+    if meta.old_line == Some(1) && meta.new_line == Some(1) && c.diff.cursor().is_none() {
+        let wash = if p.dark {
+            WHITE.alpha(0.055)
+        } else {
+            Color::BLACK.alpha(0.035)
+        };
+        row = row.child(
+            el().absolute(0., 0.)
+                .h(18.)
+                .w_full()
+                .fill(wash)
+                .a11y_hidden(),
+        );
+    }
     let half = (width - 64.) / 2.;
     for (n, at) in [meta.old_line, meta.new_line].into_iter().enumerate() {
         let Some(number) = at else { continue };
@@ -884,12 +1018,18 @@ fn compare_page(s: &Workspace, p: P, w: f32) -> El {
     }
     let v = &f.data;
     let stats = &v["stats"];
+    let side_error = ["a", "b"]
+        .into_iter()
+        .any(|key| !val(&v[key], "error").is_empty());
+    let ready = c.sides.iter().all(|side| !val(side, "name").is_empty());
     let mut title = row()
         .center_y()
         .gap(10.)
         .child(label("Compare", 15., 600., p.fg));
     let detail = if f.pending.is_some() {
         "Comparing…".into()
+    } else if side_error {
+        String::new()
     } else if v["identical"] == true {
         "No differences".into()
     } else {
@@ -956,13 +1096,14 @@ fn compare_page(s: &Workspace, p: P, w: f32) -> El {
     }
     tools = tools.child(options).child(mode).child(
         area("panel-refresh", "Refresh", p)
+            .disabled(!ready || f.pending.is_some())
             .size(22., 22.)
             .center()
             .child(pic(&i::RELOAD, 14., p.sub))
             .on_press(Workspace::panel_refresh),
     );
     let mut ai = row().center_y().gap(8.);
-    if v["identical"] == false && stats.is_object() {
+    if !side_error && v["identical"] == false && stats.is_object() {
         for (key, text, reconcile) in [
             ("explain-diff", "Explain differences", false),
             ("reconcile", "Reconcile", true),
@@ -1004,11 +1145,7 @@ fn compare_page(s: &Workspace, p: P, w: f32) -> El {
         )
     }
     let pickers = row()
-        .h(if wrap_sources((w - 76.) / 2.) {
-            153.5
-        } else {
-            125.5
-        })
+        .h(picker_height((w - 76.) / 2., side_error) + 24.)
         .w_full()
         .px(14.)
         .fill(p.win)
@@ -1044,81 +1181,64 @@ fn compare_page(s: &Workspace, p: P, w: f32) -> El {
         );
     }
     if v.is_null() {
-        return body.child(fill().center().child(label(
-            if f.pending.is_some() {
-                "Comparing…"
-            } else {
-                "Pick two resources to compare"
-            },
-            15.,
-            500.,
-            p.sub,
-        )));
-    }
-    for side in ["a", "b"] {
-        let err = val(&v[side], "error");
-        if !err.is_empty() {
-            body = body.child(
-                label(format!("{} · {err}", side.to_uppercase()), 12., 500., p.red)
-                    .help(err.to_owned())
-                    .px(14.),
-            )
+        let mut empty = fill().center().gap(8.).px(28.);
+        if f.pending.is_some() {
+            return body
+                .child(empty.child(label("Comparing…", 13., 400., p.sub).key("compare-loading")));
         }
+        empty=empty.child(label("Pick two resources to compare",15.,500.,p.sub).key("compare-empty"))
+            .child(text("Any two objects, the same object in another cluster or namespace, or an object against its last-applied configuration or Helm manifest. Start from an inspector with Compare, or select two rows in a list.")
+                .wrap().font(TextStyle::new(13.,400.).lh(19.5)).color(p.dim).w((w-56.).clamp(1.,520.)));
+        return body.child(empty);
     }
-    for note in list(v, "notes").iter().filter_map(Value::as_str).take(2) {
+    if side_error {
+        return body;
+    }
+    if v["identical"] == true {
         body = body.child(
-            row()
-                .w_full()
-                .h(25.25)
-                .center_y()
-                .px(14.)
-                .child(label(note, 11.5, 400., p.dim).help(note)),
-        )
-    }
-    if !list(v, "summary").is_empty() {
-        let mut insights = col().w_full().gap(3.);
-        for (i, entry) in list(v, "summary").iter().enumerate() {
-            let detail = format!(
-                "{}   {}  →  {}",
-                val(entry, "title"),
-                val(entry, "a"),
-                val(entry, "b")
-            );
-            let path = entry["paths"][0].as_str().unwrap_or("").to_owned();
-            insights = insights.child(
-                area(format!("insight-{i}"), &detail, p)
-                    .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
-                        use rune_kit::diff::{LineRef, Side};
-                        let f = &mut s.panel;
-                        for (key, side) in [("b", Side::New), ("a", Side::Old)] {
-                            if let Some(line) =
-                                selection::line_for(val(&f.data[key], "yaml"), &path)
-                            {
-                                f.comparison
-                                    .diff
-                                    .scroll_to_line(0, LineRef::new(side, line), tx);
-                                break;
-                            }
-                        }
-                    })
-                    .px(14.)
-                    .h(25.)
-                    .gap(6.)
+            row().w_full().px(14.).child(
+                row()
+                    .key("compare-identical")
+                    .role("status")
                     .w_full()
                     .center_y()
-                    .child(label(val(entry, "category"), 11.5, 600., p.blue).w(98.))
-                    .child(label(&detail, 12., 400., p.fg).help(detail.clone())),
-            )
-        }
+                    .gap(8.)
+                    .h(34.)
+                    .radius(8.)
+                    .px(12.)
+                    .fill(p.green.alpha(0.12))
+                    .child(pic(&i::TABLE_CHECK, 15., p.green))
+                    .child(label("Identical after normalization.", 13., 500., p.green)),
+            ),
+        );
+    } else if !list(v, "summary").is_empty() {
+        body = body.child(insights(list(v, "summary"), w, p));
+    }
+    let notes = list(v, "notes")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join(" ");
+    if !notes.is_empty() {
         body = body.child(
             col()
                 .w_full()
-                .h(68.)
+                .pt(8.)
+                .px(14.)
+                .max_h(60.)
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
-                .child(insights),
-        )
+                .child(
+                    text(notes.clone())
+                        .key("compare-notes")
+                        .w_full()
+                        .wrap()
+                        .font(TextStyle::new(11.5, 400.).lh(17.25))
+                        .color(p.dim)
+                        .help(notes),
+                ),
+        );
     }
     let mut header = row().w_full().h(30.).center_y().gap(8.).px(10.).fill(p.win);
     for (n, key) in ["a", "b"].into_iter().enumerate() {
@@ -1156,8 +1276,24 @@ fn compare_page(s: &Workspace, p: P, w: f32) -> El {
         .text(p.fg)
         .faint(p.dim)
         .border(p.bg)
-        .added(add, p.bg, p.green.alpha(0.18))
-        .removed(del, p.bg, p.red.alpha(0.18))
+        .added(
+            add,
+            p.bg,
+            if p.dark {
+                rgb(0x214b2e)
+            } else {
+                p.green.alpha(0.18)
+            },
+        )
+        .removed(
+            del,
+            p.bg,
+            if p.dark {
+                rgb(0x552726)
+            } else {
+                p.red.alpha(0.18)
+            },
+        )
         .added_number(p.dim)
         .removed_number(p.dim)
         .added_bar(CLEAR)
@@ -1166,7 +1302,7 @@ fn compare_page(s: &Workspace, p: P, w: f32) -> El {
         fill().px(14.).pb(14.).pt(12.).child(
             fill()
                 .radius(10.)
-                .border(1., p.line)
+                .border(0.5, p.line)
                 .clip_rounded(10.)
                 .child(header)
                 .child(

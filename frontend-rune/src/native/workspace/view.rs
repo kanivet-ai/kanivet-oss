@@ -1610,7 +1610,7 @@ fn detail(s: &Workspace, item: &Item, p: P, w: f32) -> El {
                         .child(label(status, 12., 400., p.fg)),
                 ),
         );
-    let pair = |a, b| row().gap(5.).w_full().child(a).child(b);
+    let pair = |a, b| row().gap(6.).w_full().child(a).child(b);
     let buttons = col()
         .w_full()
         .px(15.)
@@ -1664,36 +1664,8 @@ fn detail(s: &Workspace, item: &Item, p: P, w: f32) -> El {
             .help("More actions")
             .on_layout(|s: &mut Workspace, bounds| s.more_bounds = bounds)
             .on_press(|s: &mut Workspace| s.open_panel(Page::Actions)),
-        el().w(0.).grow(1.),
+        el().w(0.).grow(1.).px(8.),
     ));
-    let seg = row()
-        .h(26.)
-        .w_full()
-        .padding(2.)
-        .radius(7.)
-        .fill(p.ctrl)
-        .child(
-            area("overview-mode", "Overview", p)
-                .grow(1.)
-                .w(0.)
-                .h_full()
-                .center()
-                .fill(p.card)
-                .box_shadow(tab_shadow(true, p))
-                .child(label("Overview", 12., 500., p.fg))
-                .on_press(|s: &mut Workspace| {
-                    s.grid.inspection.folds.remove("metadata");
-                }),
-        )
-        .child(
-            area("history", "History", p)
-                .grow(1.)
-                .w(0.)
-                .h_full()
-                .center()
-                .child(label("History", 12., 500., p.sub))
-                .on_press(|s: &mut Workspace| s.resource_history()),
-        );
     col()
         .w(w)
         .h_full()
@@ -1703,11 +1675,14 @@ fn detail(s: &Workspace, item: &Item, p: P, w: f32) -> El {
         .child(info)
         .child(buttons)
         .child(el().h(15.))
-        .child(el().w_full().px(14.).child(seg))
-        .child(el().h(6.))
+        .child(inspector_view::history_switch(s, p))
         .child(
             fill()
-                .key(format!("detail-{}", item.uid))
+                .key(if s.inspector_history_active() {
+                    format!("history-{}", item.uid)
+                } else {
+                    format!("detail-{}", item.uid)
+                })
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })

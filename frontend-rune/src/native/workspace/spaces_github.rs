@@ -1,6 +1,6 @@
 //! Local, explicit GitHub CLI handoff. No polling, login, checkout or PR write.
 use super::*;
-use actions::spaces_model::{GitHub, GitHubRead};
+use actions::spaces_model::GitHubRead;
 
 fn number(v: &Value, key: &str) -> u64 {
     v[key].as_u64().unwrap_or_default()
@@ -81,7 +81,7 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
         );
     }
     if let Some(pr) = g.pull() {
-        return out.child(review(g, pr, p));
+        return out.child(review(s, pr, p));
     }
     let list = primary(
         "github-pulls",
@@ -168,98 +168,30 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
     })
 }
 
-fn review(g: &GitHub, pr: &Value, p: P) -> El {
+fn review(s: &Workspace, pr: &Value, p: P) -> El {
+    let g = &s.panel.space.review.github;
     let title = format!("#{}   {}", number(pr, "number"), val(pr, "title"));
-    let mut out = fill().gap(7.).child(
+    let mut out = fill().gap(4.).child(
         bar()
             .child(
-                button("github-back", "Back to list", p).on_press(|s: &mut Workspace| {
-                    let g = &mut s.panel.space.review.github;
-                    g.selected = None;
-                    g.file = None;
-                    g.files.clear();
-                    g.read = GitHubRead::Pulls;
-                    s.panel.error.clear();
-                }),
+                icon_button("github-back", "Back to list", &i::BACK, p).on_press(
+                    |s: &mut Workspace| {
+                        s.panel.space.review.return_to_list();
+                        s.panel.error.clear();
+                    },
+                ),
             )
-            .child(label(&title, 13., 600., p.fg).grow(1.).help(title))
-            .child(label(
-                format!("{} of {} files", g.files.len(), g.total),
-                12.,
-                400.,
-                p.sub,
-            )),
+            .child(label(&title, 13., 600., p.fg).grow(1.).help(title)),
     );
-    let mut names = col().w_full().gap(2.);
-    for (i, file) in g.files.iter().enumerate() {
-        let path = val(file, "filename");
-        let caption = format!(
-            "{}  +{}  −{}",
-            val(file, "status"),
-            number(file, "additions"),
-            number(file, "deletions")
-        );
-        names = names.child(
-            area(format!("github-file-{i}"), path, p)
-                .w_full()
-                .h(44.)
-                .px(8.)
-                .fill(if g.file == Some(i) {
-                    p.blue.alpha(0.18)
-                } else {
-                    CLEAR
-                })
-                .child(
-                    col()
-                        .w_full()
-                        .gap(3.)
-                        .child(label(path, 12., 500., p.fg).help(path.to_owned()))
-                        .child(label(caption, 11., 400., p.sub)),
-                )
-                .on_press(move |s: &mut Workspace| s.panel.space.review.github.file = Some(i)),
-        );
-    }
-    let Some(file) = g.file.and_then(|i| g.files.get(i)) else {
-        return out.child(empty("No files to preview", p));
-    };
-    let patch = val(file, "patch");
-    let mut lines = col().w_full().gap(1.);
-    for line in patch.lines().take(1000) {
-        let color = match line.as_bytes().first() {
-            Some(b'+') => p.green,
-            Some(b'-') => p.red,
-            Some(b'@') => p.blue,
-            _ => p.fg,
-        };
-        lines = lines.child(
-            mono(line, 12., 400., color)
-                .w_full()
-                .h(17.)
-                .help(line.to_owned()),
-        );
-    }
-    if patch.lines().nth(1000).is_some() {
-        lines = lines.child(label("Preview limited to 1,000 lines", 12., 500., p.orange));
-    }
-    if patch.is_empty() {
-        lines = lines.child(label(
-            "GitHub did not provide a text patch for this file.",
-            12.,
-            400.,
+    if g.total > g.files.len() {
+        out = out.child(label(
+            format!("Showing the first {} of {} files", g.files.len(), g.total),
+            11.5,
+            500.,
             p.sub,
         ));
     }
-    out = out.child(label(val(file, "filename"), 12., 500., p.sub));
-    out.child(
-        row()
-            .w_full()
-            .min_h(0.)
-            .grow(1.)
-            .gap(8.)
-            .items_stretch()
-            .child(col().w(260.).h_full().child(scroll_list().child(names)))
-            .child(scroll_list().min_w(0.).w(0.).grow(1.).child(lines)),
-    )
+    out.child(comparison::render(s, p))
 }
 
 #[cfg(test)]

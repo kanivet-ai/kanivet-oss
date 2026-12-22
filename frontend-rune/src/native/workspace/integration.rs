@@ -446,8 +446,9 @@ fn live() {
     println!(
         "Passed Ask AI context, reply, history, resume, cancellation and deletion with a local CLI fixture"
     );
-    click(&mut rt, "more");
-    click(&mut rt, "metrics");
+    rt.update(|_, tx| tx.scroll_into_view("inspect-metrics"));
+    settle(&mut rt);
+    click(&mut rt, "inspect-metrics");
     complete(&mut rt);
     assert!(
         !rt.state.panel.error.is_empty()
@@ -459,9 +460,21 @@ fn live() {
     );
     click(&mut rt, "panel-close");
     click(&mut rt, "history");
-    success(&mut rt);
-    assert_eq!(rt.state.panel.data["subject"]["name"], "checkout-api");
-    click(&mut rt, "panel-close");
+    let start = Instant::now();
+    while rt.state.grid.inspection.reads.history.pending.is_some() {
+        assert!(
+            start.elapsed() < Duration::from_secs(12),
+            "inspector history"
+        );
+        if let Ok(msg) = events.recv_timeout(Duration::from_millis(100)) {
+            rt.update(|s, _| s.receive(vec![msg]));
+        }
+    }
+    settle(&mut rt);
+    let history = &rt.state.grid.inspection.reads.history;
+    assert!(history.error.is_empty(), "{}", history.error);
+    assert_eq!(history.data["subject"]["name"], "checkout-api");
+    click(&mut rt, "overview-mode");
     println!("Passed resource-specific change history");
     click(&mut rt, "topology");
     success(&mut rt);
@@ -1372,8 +1385,14 @@ fn live() {
             click(&mut rt, "panel-close");
             println!("Passed pod exec transport and native input against a simulated kubelet");
         }
-        click(&mut rt, "more");
-        click(&mut rt, "open-forward");
+        let forward = if kind == "pods" {
+            "open-forward"
+        } else {
+            "service-forward"
+        };
+        rt.update(|_, tx| tx.scroll_into_view(forward));
+        settle(&mut rt);
+        click(&mut rt, forward);
         rt.update(|s, _| s.panel.first = TextEdit::new(remote));
         settle(&mut rt);
         click(&mut rt, "start-forward");

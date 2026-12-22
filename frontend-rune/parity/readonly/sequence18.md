@@ -15,7 +15,7 @@ The reference is 1440 × 900. Rune runs at 1440 × 900 and 900 × 560. At the sm
 
 ## Where the measurements differ
 
-A matching outcome alone cannot certify interaction parity. Rune opens History as a Changes panel. Closing it returns to the inspector. The More menu and topology filter also have separate dismissal controls. The compact topology replay takes the menu route. A source badge, option count or DOM attribute in Electron may correspond to a native selection, key, counter or state property. Compare the individual assertions in the generated `journeys.csv`. The Electron desktop capture is reused as the reference for the compact run.
+A matching outcome alone cannot certify interaction parity. In 0.14.1 Rune opened History as a Changes panel. Closing it returned to the inspector. [Version 0.15](history20.md) switches the inspector body in place. The More menu and topology filter had separate dismissal controls in this earlier replay. The compact topology replay takes the menu route. A source badge, option count or DOM attribute in Electron may correspond to a native selection, key, counter or state property. Compare the individual assertions in the generated `journeys.csv`. The Electron desktop capture is reused as the reference for the compact run.
 
 ## Screenshot provenance
 

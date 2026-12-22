@@ -199,6 +199,7 @@ pub struct Registry {
     pub custom: BTreeMap<String, String>,
     pub editing: Option<&'static str>,
     pub draft: String,
+    captured: bool,
     pub confirm: Option<Confirmation>,
     last_s: Option<std::time::Instant>,
 }
@@ -245,17 +246,19 @@ impl Registry {
     }
     pub fn begin(&mut self, b: &'static Binding) {
         self.draft = self.keys(b).to_owned();
+        self.captured = false;
         self.editing = Some(b.id);
         self.confirm = None;
     }
     pub fn cancel(&mut self) {
         self.editing = None;
+        self.captured = false;
         self.draft.clear();
         self.confirm = None;
         self.last_s = None;
     }
     pub fn conflicts(&self) -> Vec<&'static Binding> {
-        if self.editing.is_none() || self.draft.is_empty() {
+        if !self.captured || self.editing.is_none() || self.draft.is_empty() {
             return vec![];
         }
         ALL.iter()
@@ -270,15 +273,15 @@ impl Registry {
         let Some(b) = ALL.iter().find(|b| Some(b.id) == self.editing) else {
             return;
         };
-        if self.draft == self.keys(b) {
-            self.cancel();
-            return;
-        }
         if !valid(&self.draft) {
             return;
         }
         if self.confirm != Some(Confirmation::Conflict) && !self.conflicts().is_empty() {
             self.confirm = Some(Confirmation::Conflict);
+            return;
+        }
+        if self.draft == self.keys(b) {
+            self.cancel();
             return;
         }
         if self.draft == b.default {
@@ -316,6 +319,7 @@ impl Registry {
             Key::Backspace | Key::Delete => self.draft.clear(),
             _ => {
                 if let Some(value) = chord(e) {
+                    self.captured = true;
                     self.draft = value
                 }
             }

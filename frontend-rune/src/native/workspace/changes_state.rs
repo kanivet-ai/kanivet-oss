@@ -133,6 +133,32 @@ impl Timeline {
     }
 }
 
+pub fn day(v: &Value, now: i64) -> String {
+    let time = inventory::timestamp(val(v, "time"));
+    if time <= 0 {
+        return "Unknown time".into();
+    }
+    match now / 86400 - time / 86400 {
+        0 => "Today".into(),
+        1 => "Yesterday".into(),
+        _ => val(v, "time").chars().take(10).collect(),
+    }
+}
+
+pub fn source(value: &str) -> &str {
+    match value {
+        "replicaset" => "ReplicaSet",
+        "controllerrevision" => "ControllerRevision",
+        "helm" => "Helm",
+        "argocd" => "Argo CD",
+        "flux" => "Flux",
+        "managedfields" => "managedFields",
+        "event" => "Event",
+        "creation" => "Metadata",
+        other => other,
+    }
+}
+
 pub fn api_version(v: &Value) -> String {
     if !val(v, "apiVersion").is_empty() {
         return val(v, "apiVersion").to_owned();
@@ -179,7 +205,7 @@ pub fn snapshot(v: &Value) -> bool {
     v["hasSnapshot"] == true && !val(v, "id").is_empty()
 }
 
-fn baseline(entries: &[Value], n: usize) -> Option<usize> {
+pub(crate) fn baseline(entries: &[Value], n: usize) -> Option<usize> {
     let target = entries.get(n)?;
     entries.iter().enumerate().skip(n + 1).find_map(|(idx, v)| {
         (snapshot(v) && v["source"] == target["source"] && v["id"] != target["id"]).then_some(idx)
@@ -195,7 +221,7 @@ impl Revision {
             DiffMode::Split
         });
     }
-    fn prepare(&mut self, entries: &[Value], cluster: &str) -> Option<String> {
+    pub(crate) fn prepare(&mut self, entries: &[Value], cluster: &str) -> Option<String> {
         self.ready = false;
         self.error.clear();
         self.choosing = false;
@@ -231,7 +257,7 @@ impl Revision {
         self.ready = true;
         None
     }
-    fn accept(&mut self, data: &mut Value, res: Response) -> bool {
+    pub(crate) fn accept(&mut self, data: &mut Value, res: Response) -> bool {
         let Some(id) = self.loading.take() else {
             return false;
         };

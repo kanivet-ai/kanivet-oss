@@ -118,6 +118,7 @@ fn actions_menu(s: &Workspace, p: P, w: f32, h: f32) -> El {
             .role("menuitem")
             .w_full()
             .h(26.)
+            .border(0.5, p.line)
             .px(8.)
             .gap(6.)
             .child(pic(icon, 13., if danger { p.red } else { p.blue }))
@@ -180,10 +181,10 @@ fn actions_menu(s: &Workspace, p: P, w: f32, h: f32) -> El {
             }
         }
     }
-    // Preserve the existing native routes until their dedicated inspector sections are available.
-    list = list.child(hline(p));
+    // Scale and restart still use the secondary menu on workloads.
+    // Edit and Topology already have primary actions. Metrics and Forward
+    // are available within the appropriate resource sections.
     for (page, key, icon, visible) in [
-        (Edit, "edit-yaml", &i::EDIT, true),
         (
             Scale,
             "scale",
@@ -196,32 +197,19 @@ fn actions_menu(s: &Workspace, p: P, w: f32, h: f32) -> El {
             &i::WORKLOADS,
             matches!(kind, "Deployment" | "StatefulSet" | "DaemonSet"),
         ),
-        (
-            Forward,
-            "open-forward",
-            &i::NET,
-            matches!(kind, "Pod" | "Service"),
-        ),
-        (Metrics, "metrics", &i::CHART, kind == "Pod"),
-        (Topology, "neighbors", &i::NODES, true),
     ] {
         if visible {
-            list = list.child(entry(key, page.title(), icon, false).on_press(
-                move |s: &mut Workspace| {
-                    if page == Topology {
-                        s.resource_topology()
-                    } else {
-                        s.open_panel(page)
-                    }
-                },
-            ));
+            list = list.child(
+                entry(key, page.title(), icon, false)
+                    .on_press(move |s: &mut Workspace| s.open_panel(page)),
+            );
             count += 1;
         }
     }
     let [x, y, bw, bh] = s.more_bounds;
     let width = 160_f32.min((w - 8.).max(1.));
     let left = (x + bw - width).clamp(4., (w - width - 4.).max(4.));
-    let full = count as f32 * 28. + 11.;
+    let full = count as f32 * 28. + 8.;
     let below = h - y - bh - 8.;
     let above = y - 8.;
     let up = below < full && above > below;
@@ -237,7 +225,12 @@ fn actions_menu(s: &Workspace, p: P, w: f32, h: f32) -> El {
         .radius(8.)
         .fill(p.card)
         .border(1., p.line)
-        .box_shadow(tab_shadow(true, p))
+        .box_shadow(rune::Shadow {
+            y: 8.,
+            blur: 24.,
+            color: Color::BLACK.alpha(0.18),
+            ..Default::default()
+        })
         .child(
             fill()
                 .scroll(ScrollSpec {
@@ -250,7 +243,7 @@ fn actions_menu(s: &Workspace, p: P, w: f32, h: f32) -> El {
         .size(bw, bh)
         .px(8.)
         .gap(6.)
-        .fill(p.ctrl)
+        .fill(p.hover)
         .child(pic(&i::MORE, 13., p.blue))
         .child(label("More", 12., 500., p.fg))
         .on_press(|s: &mut Workspace| s.panel_close());

@@ -28,6 +28,9 @@ PAIRS = {
     'pane-vertical.open': ('pods', 'split-v', 'list-1-close-pane'),
     'selection.remove': ('pods', 'select-all select-all check-0 check-0', 'res-platform/auth-685b47d9-dlfch'),
     'compare.open': ('pods', 'check-0 check-1 bulk-actions option-3', 'includeMetadata'),
+    'inspector.History': ('detail', 'history', 'history-filter-all'),
+    'inspector.timeline-Revisions': ('detail', 'history history-filter-revisions', 'history-filter-revisions'),
+    'inspector.timeline-Events': ('detail', 'history history-filter-events', 'history-filter-events'),
     'inspector.more': ('detail', 'more', 'draft-explain'),
     'draft-explain.prompt': ('detail', 'more draft-explain', 'question'),
     'draft-optimize.prompt': ('detail', 'more draft-optimize', 'question'),
@@ -77,6 +80,8 @@ def main():
                 raise RuntimeError(f'{name} missing {landmark} in {list(keys)[:30]}')
             (lab/f'{name}.png').replace(dest/f'{name}.png')
         exe = Path(os.environ.get('ELECTRON_BIN', ROOT.parent/'frontend/node_modules/.bin/electron')).absolute()
+        if previous := os.environ.get('KANIVET_PREVIOUS_REPORT'):
+            env['KANIVET_PREVIOUS_REPORT'] = str(Path(previous).resolve(strict=True))
         sp.run([exe, '--force-color-profile=srgb', ROOT/'parity/readonly/diff.cjs', '--frames', *PAIRS],
                cwd=lab, env={**env, 'PATH': os.environ['PATH']}, check=True, timeout=120)
 

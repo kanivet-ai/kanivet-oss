@@ -15,6 +15,8 @@ pub struct Link {
     pub uid: String,
 }
 
+#[path = "inspector_history.rs"]
+pub(super) mod history;
 #[path = "inspector_host.rs"]
 pub(super) mod host;
 #[path = "inspector_network.rs"]
@@ -313,7 +315,8 @@ impl Workspace {
         }
     }
     pub fn inspection_response(&mut self, id: u64, res: &Response) -> bool {
-        if self.receive_network_inspector(id, res)
+        if self.receive_inspector_history(id, res)
+            || self.receive_network_inspector(id, res)
             || self.receive_inspector_read(id, res)
             || self.receive_inspector_metrics(id, res)
         {
@@ -441,6 +444,7 @@ impl Workspace {
             state.grant = None;
             state.role_rules = false;
         }
+        self.sync_inspector_history();
         self.poll_node_pods();
         self.sync_network_inspector();
         // Linked RBAC matrices load only after the object identity has been

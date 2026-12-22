@@ -114,6 +114,14 @@ pub struct Review {
     pub expanded: BTreeSet<String>,
     pub filter: TextEdit,
     pub selected: Option<usize>,
+    /// Indices belong to one immutable comparison. A staged and unstaged
+    /// change at the same path are separate entries. Never persist these.
+    pub viewed: BTreeSet<usize>,
+    pub preferred: Option<usize>,
+    pub previous_filter: Option<TextEdit>,
+    pub list_width: f32,
+    pub comparison_width: f32,
+    pub manual_layout: bool,
     pub title: String,
     pub commit: String,
     pub hidden: bool,
@@ -129,6 +137,7 @@ pub struct Review {
 #[derive(Default)]
 pub struct Preview {
     pub notice: String,
+    pub partial_patch: bool,
     pub text: String,
     pub source: bool,
     pub wrap: bool,
@@ -190,7 +199,46 @@ impl Preview {
             self.text = new;
             return;
         }
-        let diff = FileDiff::from_texts(path, &old, &new);
+        self.display_diff(FileDiff::from_texts(path, &old, &new), unified);
+    }
+
+    /// The GitHub response is a sparse unified patch, not two complete files.
+    /// Keep hunk offsets intact. Assign filenames *after* parsing, so even a
+    /// path containing a newline cannot introduce a second file or hunk.
+    fn pull_patch(&mut self, file: &Value, unified: bool) {
+        let path = val(file, "filename");
+        let patch = val(file, "patch");
+        if patch.is_empty() {
+            self.notice = "GitHub did not provide a text patch for this file.".into();
+        } else if !patch.starts_with("@@ ") {
+            self.notice = "Unsupported pull request patch.".into();
+        } else {
+            let mut parsed = rune_kit::diff::parse(&format!("--- a/source\n+++ b/source\n{patch}"));
+            if parsed.len() != 1 || parsed[0].hunks.is_empty() {
+                self.notice = "Unsupported pull request patch.".into();
+            } else {
+                let mut diff = parsed.remove(0);
+                let before = val(file, "previous_filename");
+                let previous = if before.is_empty() { path } else { before };
+                diff.old_path = (file["status"] != "added").then(|| previous.to_owned());
+                diff.new_path = (file["status"] != "removed").then(|| path.to_owned());
+                self.display_diff(diff, unified);
+            }
+        }
+        // GitHub may omit lines from a large patch. Display its authoritative
+        // totals, not a count of the subset returned in this preview.
+        let visible = (self.additions, self.deletions);
+        if let Some(n) = file["additions"].as_u64() {
+            self.additions = n as usize;
+        }
+        if let Some(n) = file["deletions"].as_u64() {
+            self.deletions = n as usize;
+        }
+        self.partial_patch =
+            !self.changes.is_empty() && visible != (self.additions, self.deletions);
+    }
+
+    fn display_diff(&mut self, diff: FileDiff, unified: bool) {
         for h in &diff.hunks {
             let mut in_change = false;
             for l in &h.lines {
@@ -304,6 +352,62 @@ fn status_entries(status: &str) -> (String, Vec<Entry>) {
 }
 
 impl Review {
+    pub fn reset_comparison(&mut self) {
+        self.reset_selection();
+        self.viewed.clear();
+        self.entries.clear();
+        self.preferred = None;
+        self.hidden = false;
+        self.cursor = 0;
+        self.branch.clear();
+    }
+
+    pub fn return_to_list(&mut self) {
+        self.reset_comparison();
+        self.filter = self.previous_filter.take().unwrap_or_default();
+        if self.view == View::Github {
+            self.github.selected = None;
+            self.github.files.clear();
+            self.github.file = None;
+            self.github.total = 0;
+            self.github.read = GitHubRead::Pulls;
+        } else if self.view == View::Commit {
+            self.view = View::History;
+            self.commit.clear();
+            self.title.clear();
+        }
+    }
+
+    pub fn active_match(&self, ids: &[usize]) -> Option<usize> {
+        self.preferred
+            .filter(|id| ids.contains(id))
+            .or_else(|| ids.first().copied())
+    }
+
+    fn pull_entries(&mut self) {
+        self.entries = self
+            .github
+            .files
+            .iter()
+            .map(|f| Entry {
+                path: val(f, "filename").into(),
+                group: "pull",
+                status: match val(f, "status") {
+                    "added" => "A",
+                    "removed" => "D",
+                    "renamed" => "R",
+                    "copied" => "C",
+                    "modified" | "changed" => "M",
+                    _ => "?",
+                }
+                .into(),
+            })
+            .collect();
+        if let Some(pr) = self.github.pull() {
+            self.branch = format!("{} → {}", val(pr, "head"), val(pr, "base"));
+        }
+    }
+
     pub fn is_open(&self) -> bool {
         self.view != View::Closed
     }
@@ -427,19 +531,39 @@ impl Workspace {
     pub fn space_revision(&mut self, id: &str, title: &str) {
         let r = &mut self.panel.space.review;
         r.view = View::Commit;
-        r.filter = Default::default();
+        r.previous_filter = Some(std::mem::take(&mut r.filter));
         r.commit = id.into();
         r.title = title.into();
         r.cursor = 0;
         self.space_review_refresh();
     }
     pub fn space_preview(&mut self, index: usize) {
-        let r = &mut self.panel.space.review;
-        if r.entries.get(index).is_none() || self.panel.pending.is_some() {
+        self.space_display_entry(index, true);
+    }
+    pub fn space_display_entry(&mut self, index: usize, explicit: bool) {
+        let f = &mut self.panel;
+        let r = &mut f.space.review;
+        if f.page != Page::Spaces
+            || f.pending.is_some()
+            || r.waiting
+            || r.entries.get(index).is_none()
+        {
             return;
+        }
+        if explicit {
+            r.preferred = Some(index);
         }
         r.reset_selection();
         r.selected = Some(index);
+        if r.view == View::Github {
+            // File navigation is local to the already approved PR response.
+            // A PR path must never become a local file or Git request.
+            if let Some(file) = r.github.files.get(index) {
+                r.github.file = Some(index);
+                r.preview.pull_patch(file, r.unified);
+            }
+            return;
+        }
         self.request_review()
     }
     // External reads originate only in explicit account, list and PR button handlers.
@@ -482,6 +606,12 @@ impl Workspace {
         g.file = None;
         g.total = 0;
         g.read = read;
+        if read == GitHubRead::Files {
+            r.previous_filter = Some(std::mem::take(&mut r.filter));
+        } else if let Some(previous) = r.previous_filter.take() {
+            r.filter = previous;
+        }
+        r.reset_comparison();
         self.request_review();
     }
     pub fn space_review_refresh(&mut self) {
@@ -489,9 +619,12 @@ impl Workspace {
             return;
         }
         let r = &mut self.panel.space.review;
-        r.reset_selection();
-        r.cursor = 0;
-        r.entries.clear();
+        r.reset_comparison();
+        if r.view == View::Github
+            && let Some(previous) = r.previous_filter.take()
+        {
+            r.filter = previous;
+        }
         r.revisions.clear();
         r.suggestions.clear();
         // Generic refresh must never issue an external read.
@@ -589,6 +722,11 @@ impl Workspace {
         if r.view == View::Github {
             if let Err(message) = r.github.receive(&value) {
                 f.error = message;
+            } else if r.github.read == GitHubRead::Files {
+                r.pull_entries();
+                if let Some(&first) = r.matches().first() {
+                    self.space_display_entry(first, false);
+                }
             }
             return;
         }
@@ -600,10 +738,40 @@ impl Workspace {
             if matches!(r.view, View::Working | View::Commit)
                 && let Some(first) = r.matches().first()
             {
-                self.space_preview(*first);
+                self.space_display_entry(*first, false);
             }
         }
     }
+}
+
+/// Disconnected controls fixture. The workspace must already be in demo mode.
+#[cfg(test)]
+pub(crate) fn review_fixture() -> Value {
+    let sha = "a".repeat(40);
+    json!({
+        "terminals":[{"space":"Synthetic","spaceId":"local-group","address":"t1","title":"Main","cwd":"/project"}],
+        "reviewFixture":{
+            "files":{"root":"/project","tracked":"src/widget.rs\0notes.md\0","status":"## feature\0MM src/widget.rs\0"},
+            "file":{"src/widget.rs":{"root":"/project","text":"fn example() {}\n"},"notes.md":{"root":"/project","text":"# Notes\n\nSome notes\n"}},
+            "working":{"root":"/project","status":"## feature...origin/feature\0MM src/widget.rs\0?? notes.md\0"},
+            "history":{"root":"/project","history":format!("{sha}\0Review this\0Ada\02026-12-01\0")},
+            "commit":{"root":"/project","commit":"M\0src/widget.rs\0"},
+            "diff":{
+                "src/widget.rs":{"root":"/project","patch":"@@ -1 +1 @@\n-old\n+new\n"},
+                "notes.md":{"root":"/project","text":"# Notes\n"}
+            },
+            "github":{"root":"/project","repository":"org/demo"},
+            "github-account":{"root":"/project","repository":"org/demo","login":"viewer"},
+            "github-pulls":{"root":"/project","repository":"org/demo","login":"viewer","pulls":[
+                {"number":7,"title":"Parser improvements","head":"feature","base":"trunk","sha":sha,"author":"writer"}
+            ]},
+            "github-files":{"root":"/project","repository":"org/demo","login":"viewer","sha":sha,"pull":7,"count":4,"files":[
+                {"filename":"src/lib.rs","previous_filename":"old/lib.rs","status":"renamed","additions":17,"deletions":12,"patch":"@@ -4,2 +4,2 @@ fn a\n same\n-old\n+new\n@@ -80,2 +80,2 @@ fn b\n same\n-before\n+after\n"},
+                {"filename":"notes.md","status":"modified","additions":2,"deletions":2,"patch":"@@ -2 +2 @@\n-Title\n+Heading\n@@ -12 +12 @@\n-before\n+after\n"},
+                {"filename":"logo.bin","status":"added","additions":0,"deletions":0}
+            ]}
+        }
+    })
 }
 
 #[cfg(test)]

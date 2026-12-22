@@ -726,6 +726,29 @@ impl Workspace {
         c.diff.set_gaps_expanded(c.unchanged);
         self.panel.data = v;
     }
+    pub fn reveal_comparison(&mut self, index: usize, tx: &mut rune::Tx) {
+        use rune_kit::diff::{DiffLine, LineRef, Side};
+        let f = &mut self.panel;
+        if f.page != Page::Compare || f.pending.is_some() {
+            return;
+        }
+        let Some(path) = f.data["summary"][index]["paths"][0]
+            .as_str()
+            .filter(|s| !s.is_empty())
+        else {
+            return;
+        };
+        for (key, side) in [("b", Side::New), ("a", Side::Old)] {
+            if let Some(line) = line_for(val(&f.data[key], "yaml"), path) {
+                let at = LineRef::new(side, line);
+                let diff = &mut f.comparison.diff;
+                diff.scroll_to_line(0, at, tx);
+                diff.set_cursor(Some(DiffLine { file: 0, at }));
+                tx.focus("compare-diff", true);
+                break;
+            }
+        }
+    }
     pub fn compare_draft(&mut self, reconcile: bool) {
         let v = &self.panel.data;
         let mut draft = format!(

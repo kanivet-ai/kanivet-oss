@@ -429,13 +429,6 @@ impl Workspace {
             self.panel_load()
         }
     }
-    pub fn resource_history(&mut self) {
-        self.open_panel(Actions);
-        if self.panel.page == Actions {
-            self.panel.page = Changes;
-            self.panel_load()
-        }
-    }
     pub fn resource_spaces(&mut self) {
         if self.panel.pending.is_some() || self.panel.dirty() {
             return;
@@ -1064,6 +1057,9 @@ impl Workspace {
         }
     }
     pub fn panel_response(&mut self, id: u64, res: Response) {
+        if self.topology_picker_response(id, &res) {
+            return;
+        }
         if self.panel.page == Appearance && self.panel.updates.state == updates::State::Checking(id)
         {
             self.panel.updates.receive(id, res);

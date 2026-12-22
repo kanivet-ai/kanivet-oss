@@ -99,6 +99,35 @@ fn press(rt: &mut Rt, (x, y): (f32, f32)) {
 
 fn enter(rt: &mut Rt, step: &str) -> Result<(), String> {
     // Fixture preparation is separate from the click and its postcondition.
+    if step == "@repository" {
+        assert!(rt.state.demo && rt.state.panel.page == actions::Page::Spaces);
+        assert!(rt.state.desk.tx.is_none());
+        rt.update(|s, _| s.panel.data = actions::spaces_model::review_fixture());
+        frame(rt);
+        return Ok(());
+    }
+    if step == "@empty-history" {
+        assert!(rt.state.demo && rt.state.inspector_history_active());
+        rt.update(|s, _| s.grid.inspection.reads.history.data["entries"] = json!([]));
+        frame(rt);
+        return Ok(());
+    }
+    if step == "@stale-history" {
+        assert!(rt.state.inspector_history_active());
+        rt.update(|s, _| s.grid.inspection.reads.history.error = "Timed out".into());
+        frame(rt);
+        return Ok(());
+    }
+    if step == "@compare-summary" {
+        assert_eq!(rt.state.panel.page, actions::Page::Compare);
+        rt.update(|s,_| {
+            let mut data = s.panel.data.clone();
+            data["summary"]=json!([{"category":"identity","title":"Namespace","a":"platform","b":"shop","paths":["metadata.namespace"]}]);
+            s.compare_response(data);
+        });
+        frame(rt);
+        return Ok(());
+    }
     if step == "@focus-source" {
         assert!(rt.state.grid.leaves.contains_key(&0) && rt.state.grid.leaves.len() == 2);
         rt.update(|s, _| s.grid.focus = 0);
@@ -169,6 +198,7 @@ fn enter(rt: &mut Rt, step: &str) -> Result<(), String> {
                 | "command-input"
                 | "net-filter"
                 | "panel-filter"
+                | "repository-filter"
                 | "net-query"
         ));
         if !rt
@@ -192,9 +222,20 @@ fn facts(rt: &Rt) -> Map {
     let t = d.current();
     let net = &f.network;
     let sheet = f.cost.evidence.as_ref();
+    let review = &f.space.review;
     let mut m = Map::new();
     macro_rules! fields { ($($k:literal:$v:expr),*$(,)?) => {$(m.insert($k.into(),($v).to_string());)*} }
     fields! {
+        "review-space":f.space.group,
+        "review-mode":review.view.key(),"review-file":format!("{:?}",review.selected),
+        "review-viewed":format!("{:?}",review.viewed),"review-hidden":review.hidden,
+        "review-unified":review.unified,"review-hunk":format!("{:?}",review.preview.position),
+        "review-login":review.github.login,"review-github":review.github.repo,
+        "inline-history":s.inspector_history_active(),
+        "timeline-filter":format!("{:?}",s.grid.inspection.reads.history.filter),
+        "timeline-entries":s.grid.inspection.reads.history.entries().len(),
+        "timeline-error":s.grid.inspection.reads.history.error,
+        "diff-line":format!("{:?}",f.comparison.diff.cursor().map(|pos|pos.at.line)),
         "clusterPrompt":if f.page==actions::Page::Overview { f.first.text.as_str() } else {""},
         "incSeverities":format!("{:?}",f.changes.timeline.severities),"incRoutine":f.changes.timeline.routine,
         "incRange":f.changes.timeline.range,"incFrozen":f.changes.timeline.frozen.is_some(),
@@ -757,6 +798,14 @@ fn shortcut_capture_conflict_cancel_and_tree_dispatch() {
         for key in ["toggle-controls", "shortcuts", "edit-shortcut-tree.search"] {
             enter(&mut rt, key).unwrap();
         }
+        // The default slash is reused by other contexts. Merely opening the
+        // editor must not flag conflicts until a chord has been captured.
+        assert!(rt.state.bindings.conflicts().is_empty());
+        assert!(
+            !rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("Conflicts detected!"))
+        );
         rt.key(KeyEvent::from(Key::Text("j".into())));
         frame(&mut rt);
         assert!(rt.state.bindings.conflicts().len() >= 2);
@@ -769,6 +818,17 @@ fn shortcut_capture_conflict_cancel_and_tree_dispatch() {
         frame(&mut rt);
         assert!(rt.state.shortcuts_open && rt.state.bindings.editing.is_none());
         assert!(rt.state.bindings.custom.is_empty());
+        // Also reach the lower groups in a scrolled dialog and cancel in place.
+        let key = "edit-shortcut-app.appearance";
+        enter(&mut rt, key).unwrap_or_else(|e| {
+            panic!(
+                "{e} on {key} at {:?}, viewport {:?}",
+                rt.find(key),
+                rt.find("shortcut-list")
+            )
+        });
+        enter(&mut rt, "cancel-shortcut").unwrap();
+        assert!(rt.state.bindings.editing.is_none() && rt.state.bindings.custom.is_empty());
         enter(&mut rt, "close-shortcuts").unwrap();
         rt.update(|s, _| s.bindings.restore(&json!({"tree.search":"x"})));
         enter(&mut rt, "deployments").unwrap();
@@ -786,6 +846,94 @@ fn shortcut_capture_conflict_cancel_and_tree_dispatch() {
                 .iter()
                 .any(|e| e.focused && e.key.as_deref() == Some("tree-search"))
         );
+    }
+}
+
+#[test]
+fn inspector_overflow_only_contains_the_secondary_pod_actions() {
+    for compact in [false, true] {
+        let mut rt = open("detail", compact);
+        enter(&mut rt, "more").unwrap();
+        let mut actual = rt
+            .elements()
+            .into_iter()
+            .filter(|e| !e.exiting && !e.inert && e.role == "menuitem")
+            .map(|e| (e.rect[1], e.label.unwrap_or_default()))
+            .collect::<Vec<_>>();
+        actual.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(
+            actual.iter().map(|e| e.1.as_str()).collect::<Vec<_>>(),
+            [
+                "Delete",
+                "Compare",
+                "Explain this YAML",
+                "Optimize resources",
+                "Fix with AI"
+            ]
+        );
+        rt.key(KeyEvent::from(Key::Escape));
+        frame(&mut rt);
+        assert_eq!(rt.state.panel.page, actions::Page::Closed);
+        for key in ["more", "edit", "topology", "open-forward", "retry-metrics"] {
+            target(&mut rt, key).unwrap();
+        }
+    }
+}
+
+#[test]
+fn comparison_errors_and_equality_do_not_expose_false_differences() {
+    for compact in [false, true] {
+        let mut rt = open("pods", compact);
+        for key in ["check-0", "check-1", "bulk-actions", "option-3"] {
+            enter(&mut rt, key).unwrap();
+        }
+        let initial = rt.state.panel.data.clone();
+        assert!(rt.find("compare-diff").is_some());
+        for (a, b) in [
+            ("Forbidden", ""),
+            ("", "Not found"),
+            ("Forbidden", "Timeout"),
+        ] {
+            let mut data = initial.clone();
+            data["a"]["error"] = json!(a);
+            data["b"]["error"] = json!(b);
+            rt.update(move |s, _| s.compare_response(data));
+            frame(&mut rt);
+            assert_eq!(rt.find("compare-error-0").is_some(), !a.is_empty());
+            assert_eq!(rt.find("compare-error-1").is_some(), !b.is_empty());
+            assert!(rt.find("compare-diff").is_none());
+            assert!(rt.find("explain-diff").is_none());
+            assert!(rt.find("reconcile").is_none());
+        }
+        rt.update(|s, _| s.compare_load());
+        frame(&mut rt);
+        enter(&mut rt, "@compare-summary").unwrap();
+        enter(&mut rt, "insight-0").unwrap();
+        let at = rt.state.panel.comparison.diff.cursor().unwrap().at;
+        assert_eq!(at.line, 4);
+        assert_eq!(at.side, rune_kit::diff::Side::New);
+        assert!(
+            rt.elements()
+                .into_iter()
+                .any(|e| e.focused && e.key.as_deref() == Some("compare-diff"))
+        );
+        let mut equal = initial.clone();
+        equal["b"] = equal["a"].clone();
+        equal["identical"] = json!(true);
+        equal["notes"] = json!(["One", "two", "three."]);
+        rt.update(move |s, _| s.compare_response(equal));
+        frame(&mut rt);
+        assert!(rt.find("compare-identical").is_some());
+        assert!(rt.find("compare-diff").is_some());
+        assert!(rt.find("explain-diff").is_none());
+        assert_eq!(snapshot(&rt).facts["text:compare-notes"], "One two three.");
+        rt.update(|s, _| {
+            s.panel.data = Value::Null;
+            s.panel.pending = Some((999, actions::Stage::Read));
+        });
+        frame(&mut rt);
+        assert!(rt.find("compare-loading").is_some());
+        assert_eq!(target(&mut rt, "panel-refresh"), Err("disabled".to_owned()));
     }
 }
 

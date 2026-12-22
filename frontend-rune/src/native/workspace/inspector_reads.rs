@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub struct Reads {
+    pub history: history::History,
     pub network: network::Read,
     pub host: host::Host,
     pub toggled: BTreeSet<String>,

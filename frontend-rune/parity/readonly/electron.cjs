@@ -393,6 +393,8 @@ async function play(route) {
           'draft-fix.prompt',
           'draft-fix.ask',
           'inspector.History',
+          'inspector.timeline-Revisions',
+          'inspector.timeline-Events',
           'pane-horizontal.open',
           'pane-vertical.open',
           'shortcuts.open',

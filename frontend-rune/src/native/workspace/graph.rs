@@ -1,4 +1,6 @@
 use super::*;
+#[path = "graph_picker.rs"]
+mod go_to;
 #[path = "topology_layout.rs"]
 mod layout;
 use actions::topology::Location;
@@ -188,7 +190,62 @@ fn action(key: &str, title: &str, p: P) -> El {
         .center()
         .child(label(title, 12.5, 500., p.sub))
 }
-fn toolbar(f: &Panel, p: P, w: f32) -> El {
+fn go_scope(s: &mut Workspace, scope: usize, tx: &mut rune::Tx) {
+    if !s.graph_search_scope() {
+        return;
+    }
+    s.panel.graph.menu = false;
+    let f = &s.panel;
+    let next = match scope {
+        0 => Some(Location::namespace("")),
+        1 if !f.namespace.is_empty() => Some(Location::namespace(&f.namespace)),
+        1 => {
+            let selected = &s.desk.current().ns;
+            if !selected.is_empty() && selected != "all" {
+                Some(Location::namespace(selected))
+            } else {
+                s.desk.namespaces.first().map(|n| Location::namespace(n))
+            }
+        }
+        _ if !f.target.is_null() => return,
+        _ => f
+            .graph
+            .past
+            .iter()
+            .rev()
+            .find(|x| !x.target.is_null())
+            .cloned(),
+    };
+    if let Some(next) = next {
+        s.navigate_graph(next)
+    } else {
+        tx.focus("topo-search", false)
+    }
+}
+
+fn filter_count(f: &Panel) -> usize {
+    let g = &f.graph;
+    if f.namespace.is_empty() && f.target.is_null() {
+        return 0;
+    }
+    g.hidden.len() - usize::from(g.hidden.contains("Nodes"))
+        + usize::from(g.each_pod)
+        + usize::from(g.idle)
+        + usize::from(g.unused)
+}
+fn filter_badge(f: &Panel, p: P) -> El {
+    let count = filter_count(f);
+    if count == 0 {
+        return el();
+    }
+    el().key("topo-filter-count")
+        .size(14., 14.)
+        .radius(7.)
+        .center()
+        .fill(p.blue)
+        .child(label(count.to_string(), 10., 600., WHITE))
+}
+fn toolbar(f: &Panel, p: P, w: f32, h: f32) -> El {
     let mut bar = row().w_full().h(41.).center_y().px(12.).gap(8.).fill(p.bar);
     let compact = w < 590.;
     let narrow = w < 720.;
@@ -228,31 +285,8 @@ fn toolbar(f: &Panel, p: P, w: f32) -> El {
                         s.panel.graph.menu = !s.panel.graph.menu;
                         return;
                     }
-                    let f = &s.panel;
-                    let next = match n {
-                        0 => Some(Location::namespace("")),
-                        1 if !f.namespace.is_empty() => Some(Location::namespace(&f.namespace)),
-                        1 => f
-                            .graph
-                            .past
-                            .iter()
-                            .rev()
-                            .find(|x| !x.ns.is_empty())
-                            .map(|x| Location::namespace(&x.ns)),
-                        _ => f
-                            .graph
-                            .past
-                            .iter()
-                            .rev()
-                            .find(|x| !x.target.is_null())
-                            .cloned(),
-                    };
                     if !selected {
-                        if let Some(next) = next {
-                            s.navigate_graph(next)
-                        } else {
-                            tx.focus("topo-search", false)
-                        }
+                        go_scope(s, n, tx)
                     }
                 }),
         )
@@ -269,44 +303,7 @@ fn toolbar(f: &Panel, p: P, w: f32) -> El {
             .fill(if p.dark { rgb(0x444447) } else { p.ctrl })
             .radius(6.)
             .child(pic(&i::SEARCH, 13., p.dim))
-            .child(
-                field(
-                    &f.filter,
-                    "topo-search",
-                    "Go to resource or namespace",
-                    p,
-                    22.,
-                )
-                .on_key_preview(|s: &mut Workspace, e: &rune::KeyEvent, tx: &mut rune::Tx| {
-                    if e.key != Key::Escape {
-                        return false;
-                    }
-                    s.panel.filter = TextEdit::default();
-                    tx.blur();
-                    true
-                })
-                .on_edit(|s: &mut Workspace| &mut s.panel.filter)
-                .on_submit(|s: &mut Workspace, _| {
-                    let query = s.panel.filter.text.trim().to_lowercase();
-                    if query.is_empty() {
-                        return;
-                    }
-                    if let Some(node) = list(&s.panel.data, "nodes")
-                        .iter()
-                        .find(|v| fits(v, &query))
-                    {
-                        let dest = Location::from_node(node);
-                        s.navigate_graph(dest)
-                    } else if let Some(n) = list(&s.panel.data, "namespaces")
-                        .iter()
-                        .map(|v| val(v, "namespace"))
-                        .find(|ns| ns.to_lowercase().contains(&query))
-                    {
-                        let dest = Location::namespace(n);
-                        s.navigate_graph(dest)
-                    }
-                }),
-            )
+            .child(go_to::input(f, p, w, h))
             .child(if f.filter.text.is_empty() {
                 el().size(16., 16.)
                     .radius(4.)
@@ -318,7 +315,7 @@ fn toolbar(f: &Panel, p: P, w: f32) -> El {
                     .size(16., 16.)
                     .center()
                     .child(pic(&i::X, 11., p.dim))
-                    .on_press(|s: &mut Workspace| s.panel.filter = TextEdit::default())
+                    .on_press(go_to::clear)
             }),
     );
     if w >= 760. {
@@ -339,6 +336,7 @@ fn toolbar(f: &Panel, p: P, w: f32) -> El {
                         .child(el().size(4., 1.5).fill(p.sub)),
                 )
                 .child(label("Filter", 12.5, 500., p.sub))
+                .child(filter_badge(f, p))
                 .on_press(|s: &mut Workspace| s.panel.graph.menu = !s.panel.graph.menu),
         );
         if mode == 2 {
@@ -378,8 +376,9 @@ fn toolbar(f: &Panel, p: P, w: f32) -> El {
         }
     } else {
         bar = bar.child(
-            tool("graph-filter", "Filter and view controls", &i::MORE, p)
+            tool("graph-filter", "Filters and actions", &i::MORE, p)
                 .size(22., 22.)
+                .child(filter_badge(f, p).absolute(12., -4.))
                 .on_press(|s: &mut Workspace| s.panel.graph.menu = !s.panel.graph.menu),
         )
     }
@@ -418,7 +417,7 @@ pub(in crate::view) fn graph(f: &Panel, p: P, w: f32, h: f32) -> El {
         .clip_rounded(0.)
         .child(nav(f, p, w))
         .child(hline(p))
-        .child(toolbar(f, p, w))
+        .child(toolbar(f, p, w, (h - 76.).max(0.)))
         .child(hline(p))
         .child(scene(f, p, w, h))
 }
@@ -426,17 +425,17 @@ pub(in crate::view) fn graph(f: &Panel, p: P, w: f32, h: f32) -> El {
 fn popover(f: &Panel, p: P, w: f32, h: f32) -> El {
     let mut list = col().w_full().gap(2.).padding(8.);
     if w < 590. {
-        list = list.child(
-            action("goto-overview", "Cluster", p)
-                .on_press(|s: &mut Workspace| s.navigate_graph(Location::namespace(""))),
-        );
-        if !f.namespace.is_empty() {
-            let ns = f.namespace.clone();
+        for (i, key, title) in [
+            (0, "goto-overview", "Cluster"),
+            (1, "goto-ns", "Applications"),
+            (2, "goto-resource", "Resource"),
+        ] {
             list = list.child(
-                action("goto-ns", "Applications", p)
-                    .on_press(move |s: &mut Workspace| s.navigate_graph(Location::namespace(&ns))),
-            )
+                action(key, title, p)
+                    .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| go_scope(s, i, tx)),
+            );
         }
+        list = list.child(hline(p));
     }
     if !f.target.is_null() || !f.namespace.is_empty() {
         list = list.child(label("Show", 11.5, 600., p.sub).pl(6.));
@@ -455,6 +454,13 @@ fn popover(f: &Panel, p: P, w: f32, h: f32) -> El {
                         let hidden = &mut s.panel.graph.hidden;
                         if !hidden.remove(category) {
                             hidden.insert(category);
+                        }
+                        if !s.panel.graph.selected.is_empty()
+                            && !visible_nodes(&s.panel)
+                                .iter()
+                                .any(|n| n["id"] == s.panel.graph.selected)
+                        {
+                            s.panel.graph.selected.clear();
                         }
                         s.panel.reset_viewport(false);
                     },
@@ -501,10 +507,18 @@ fn popover(f: &Panel, p: P, w: f32, h: f32) -> El {
                     .on_press(Workspace::expand_graph),
                 )
             }
-            list = list.child(
-                check("Minimap", f.graph.minimap, p)
-                    .on_press(|s: &mut Workspace| s.panel.graph.minimap = !s.panel.graph.minimap),
-            );
+            list = list
+                .child(
+                    action("topo-fit-view", "Fit to view", p).on_press(|s: &mut Workspace| {
+                        s.panel.reset_viewport(true);
+                        s.panel.graph.menu = false;
+                    }),
+                )
+                .child(
+                    check("Minimap", f.graph.minimap, p).on_press(|s: &mut Workspace| {
+                        s.panel.graph.minimap = !s.panel.graph.minimap
+                    }),
+                );
         }
     } else {
         list =
@@ -541,21 +555,10 @@ fn popover(f: &Panel, p: P, w: f32, h: f32) -> El {
         )
 }
 fn overview(f: &Panel, p: P, w: f32) -> El {
-    let query = f.filter.text.trim().to_ascii_lowercase();
     let all = list(&f.data, "namespaces");
     let mut shown: Vec<_> = all
         .iter()
-        .filter(|n| {
-            let ns = val(n, "namespace");
-            (f.graph.show_system || !ns.starts_with("kube-"))
-                && (ns.to_ascii_lowercase().contains(&query)
-                    || list(n, "apps").iter().any(|name| {
-                        name.as_str()
-                            .unwrap_or("")
-                            .to_ascii_lowercase()
-                            .contains(&query)
-                    }))
-        })
+        .filter(|n| f.graph.show_system || !val(n, "namespace").starts_with("kube-"))
         .collect();
     let order = ["error", "warning", "unknown", "healthy"];
     shown.sort_by_key(|n| {
@@ -673,7 +676,6 @@ fn overview(f: &Panel, p: P, w: f32) -> El {
         .child(grid)
 }
 fn visible_nodes(f: &Panel) -> Vec<&Value> {
-    let query = f.filter.text.trim().to_lowercase();
     let edges = list(&f.data, "edges");
     let mut adj: HashMap<&str, Vec<&str>> = HashMap::new();
     for edge in edges {
@@ -707,7 +709,6 @@ fn visible_nodes(f: &Panel) -> Vec<&Value> {
                     || f.graph.unused
                     || kind != "Config"
                     || adj.contains_key(id))
-                && fits(v, &query)
         })
         .collect();
     nodes.sort_by_key(|n| (layer(val(n, "kind")), val(n, "kind"), val(n, "name")));
@@ -953,6 +954,7 @@ fn summary(f: &Panel, p: P, n: &Value, w: f32, h: f32, overflow: &[&Value]) -> E
 fn scene(f: &Panel, p: P, w: f32, h: f32) -> El {
     let mut root = fill().clip_rounded(0.);
     let height = (h - 76.).max(0.);
+    let mut drawn = None;
     let empty = f.data.is_null();
     if empty && !f.error.is_empty() {
         root = root.child(
@@ -1003,19 +1005,21 @@ fn scene(f: &Panel, p: P, w: f32, h: f32) -> El {
         root = root.child(if f.target.is_null() && f.namespace.is_empty() {
             overview(f, p, w)
         } else {
-            canvas(f, p, w, available)
+            let visible = visible_nodes(f);
+            let model = layout::layout(f, &visible, w, (available - 24.).max(1.));
+            let view = canvas(f, p, w, available, &visible, &model);
+            drawn = Some(model);
+            view
         });
     }
     if f.graph.menu {
         root = root.child(popover(f, p, w, height))
+    } else if let Some(picker) = go_to::popover(f, p, w, height, drawn.as_ref()) {
+        root = root.child(picker)
     }
     root
 }
-fn canvas(f: &Panel, p: P, w: f32, h: f32) -> El {
-    let visible = visible_nodes(f);
-    let height = (h - 24.).max(1.);
-    let model = layout::layout(f, &visible, w, height);
-    let nodes = &model.hosts;
+fn projection(f: &Panel, model: &layout::Layout, w: f32, height: f32) -> (f32, f32, f32) {
     let gw = model.width.max(1.);
     let gh = model.height.max(1.);
     let fit = (w / (gw * 1.12))
@@ -1023,13 +1027,22 @@ fn canvas(f: &Panel, p: P, w: f32, h: f32) -> El {
         .min(1.)
         .max(0.08);
     let z = f.zoom * if f.graph.fit { fit } else { fit.max(0.6) };
-    let (px, py) = f.graph.pan;
-    let x0 = if gw * z < w { (w - gw * z) / 2. } else { 12. } + px;
+    let x0 = if gw * z < w { (w - gw * z) / 2. } else { 12. };
     let y0 = if gh * z < height {
         (height - gh * z) / 2.
     } else {
         12.
-    } + py;
+    };
+    (z, x0, y0)
+}
+fn canvas(f: &Panel, p: P, w: f32, h: f32, visible: &[&Value], model: &layout::Layout) -> El {
+    let height = (h - 24.).max(1.);
+    let nodes = &model.hosts;
+    let gw = model.width.max(1.);
+    let gh = model.height.max(1.);
+    let (z, origin_x, origin_y) = projection(f, model, w, height);
+    let (px, py) = f.graph.pan;
+    let (x0, y0) = (origin_x + px, origin_y + py);
     let project = |(x, y): (f32, f32)| (x0 + x * z, y0 + y * z);
     let mut graph = el()
         .key("graph-viewport")
@@ -1037,18 +1050,28 @@ fn canvas(f: &Panel, p: P, w: f32, h: f32) -> El {
         .clip_rounded(0.)
         .fill(p.bg);
     if nodes.is_empty() {
-        graph = graph.child(
-            fill()
-                .center()
-                .gap(8.)
-                .child(label("No matching resources", 13., 400., p.sub))
-                .child(button("reset-graph-filter", "Reset filters", p).on_press(
-                    |s: &mut Workspace| {
-                        s.panel.graph.hidden.clear();
-                        s.panel.filter = TextEdit::default();
-                    },
-                )),
-        )
+        let has_nodes = !list(&f.data, "nodes").is_empty();
+        let caption = if has_nodes {
+            "Every resource is hidden by the filters."
+        } else if f.target.is_null() {
+            "This namespace has no workloads yet."
+        } else {
+            "Nothing relates to this resource."
+        };
+        let mut empty = fill()
+            .center()
+            .gap(8.)
+            .child(label(caption, 13., 400., p.sub));
+        if has_nodes && !f.graph.picker.open {
+            empty = empty.child(button("reset-graph-filter", "Reset filters", p).on_press(
+                |s: &mut Workspace| {
+                    s.panel.graph.hidden = std::collections::BTreeSet::from(["Nodes"]);
+                    s.panel.graph.selected.clear();
+                    s.panel.reset_viewport(false);
+                },
+            ));
+        }
+        graph = graph.child(empty);
     }
     for (idx, lane) in model.lanes.iter().enumerate() {
         let (x, y) = project((lane.bounds.0, lane.bounds.1));

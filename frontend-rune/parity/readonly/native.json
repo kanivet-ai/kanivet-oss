@@ -654,7 +654,7 @@
       "ask-spaces": "page=Spaces",
       "more": "page=Actions",
       "edit": "page=Edit",
-      "history": "page=Changes",
+      "history": "inline-history=true",
       "labels": "+labels-0",
       "metadata": "-inspect-namespace",
       "inspect-group-metrics": "-retry-metrics",
@@ -719,10 +719,6 @@
       "more"
     ],
     "checks": {
-      "open-forward": "page=Forward",
-      "metrics": "page=Metrics",
-      "neighbors": "page=Topology",
-      "edit-yaml": "page=Edit",
       "compare-resource": "page=Compare",
       "draft-explain": "draft=Explain the YAML of Pod shop/checkout-api-756bc8fc45-qw6vz section by section, in plain language, and point out anything unusual or risky.",
       "draft-optimize": "draft=Review the CPU and memory requests/limits of Pod shop/checkout-api-756bc8fc45-qw6vz against its actual usage and recommend better values.",
@@ -826,8 +822,7 @@
     "name": "metrics",
     "scene": "detail",
     "via": [
-      "more",
-      "metrics"
+      "retry-metrics"
     ],
     "checks": {
       "memory": "metric=memory",
@@ -845,8 +840,7 @@
     "name": "metrics-reset",
     "scene": "detail",
     "via": [
-      "more",
-      "metrics",
+      "retry-metrics",
       "memory",
       "5m"
     ],
@@ -1612,6 +1606,14 @@
     ],
     "checks": {
       "zoom-fit": "zoom=1"
+    },
+    "compact": {
+      "zoom-fit": {
+        "key": "topo-fit-view",
+        "via": [
+          "graph-filter"
+        ]
+      }
     }
   },
   {
@@ -1943,8 +1945,10 @@
     },
     "compact": {
       "scope-resource": {
-        "key": "topo-back",
-        "via": []
+        "key": "goto-resource",
+        "via": [
+          "graph-filter"
+        ]
       }
     }
   },
@@ -2758,10 +2762,10 @@
     "name": "overview-mode",
     "scene": "detail",
     "via": [
-      "metadata"
+      "history"
     ],
     "checks": {
-      "overview-mode": "+inspect-namespace"
+      "overview-mode": "inline-history=false"
     }
   },
   {
@@ -3598,7 +3602,7 @@
       "center-detail-close": "-center-detail",
       "metadata": "-inspect-namespace",
       "inspect-namespace": "link=Namespace",
-      "history": "page=Changes"
+      "history": "inline-history=true"
     }
   },
   {
@@ -3624,6 +3628,369 @@
     "checks": {
       "release-check": "disabled",
       "panel-close": "page=Closed"
+    }
+  },
+  {
+    "name": "pod-ports",
+    "scene": "detail",
+    "via": [],
+    "checks": {
+      "inspect-group-ports": "-open-forward",
+      "open-forward": "page=Forward"
+    }
+  },
+  {
+    "name": "pod-ports-reopen",
+    "scene": "detail",
+    "via": [
+      "inspect-group-ports"
+    ],
+    "checks": {
+      "inspect-group-ports": "+open-forward"
+    }
+  },
+  {
+    "name": "pod-forward-cancel",
+    "scene": "detail",
+    "via": [
+      "open-forward"
+    ],
+    "checks": {
+      "panel-close": "page=Closed"
+    }
+  },
+  {
+    "name": "timeline-filter",
+    "scene": "detail",
+    "via": [
+      "history"
+    ],
+    "checks": {
+      "history-filter-revisions": "timeline-filter=Revisions",
+      "history-filter-edits": "timeline-filter=Edits",
+      "history-filter-events": "timeline-filter=Events",
+      "history-ask-0": "page=Chat",
+      "history-ask-2": "page=Chat"
+    }
+  },
+  {
+    "name": "timeline-return",
+    "scene": "detail",
+    "via": [
+      "history",
+      "history-filter-events"
+    ],
+    "checks": {
+      "history-filter-all": "timeline-filter=All"
+    }
+  },
+  {
+    "name": "timeline-refresh",
+    "scene": "detail",
+    "via": [
+      "history",
+      "@stale-history"
+    ],
+    "checks": {
+      "history-retry": "timeline-error="
+    }
+  },
+  {
+    "name": "summary-jump",
+    "scene": "pods",
+    "via": [
+      "check-0",
+      "check-1",
+      "bulk-actions",
+      "option-3",
+      "@compare-summary"
+    ],
+    "checks": {
+      "insight-0": "diff-line=Some(4)"
+    }
+  },
+  {
+    "name": "topo-choose-service",
+    "scene": "detail",
+    "via": [
+      "topology",
+      "topo-search=service"
+    ],
+    "checks": {
+      "topo-pick-0": "graphSelection=Service/shop/checkout"
+    }
+  },
+  {
+    "name": "topo-choose-namespace",
+    "scene": "detail",
+    "via": [
+      "topology",
+      "all-namespaces",
+      "topo-search=shop"
+    ],
+    "checks": {
+      "topo-pick-0": "graphNs=shop"
+    }
+  },
+  {
+    "name": "review-checkout",
+    "scene": "pods",
+    "via": [
+      "spaces",
+      "@repository"
+    ],
+    "checks": {
+      "space-working-t1": "review-mode=working",
+      "space-files-t1": "review-mode=files",
+      "space-add-t1": "review-space=local-group",
+      "space-rename-t1": "+space-title"
+    }
+  },
+  {
+    "name": "review-working",
+    "scene": "pods",
+    "via": [
+      "spaces",
+      "@repository",
+      "space-working-t1"
+    ],
+    "checks": {
+      "review-viewed": "review-viewed={0}",
+      "review-next": "review-file=Some(1)",
+      "review-prev": "review-file=Some(2)",
+      "review-hide": "review-hidden=true",
+      "repository-history": "review-mode=history",
+      "repository-github": "review-github=org/demo",
+      "repository-close": "review-mode=closed",
+      "repository-files": "review-mode=files"
+    }
+  },
+  {
+    "name": "review-two-sections",
+    "scene": "pods",
+    "via": [
+      "spaces",
+      "@repository",
+      "space-working-t1",
+      "review-viewed",
+      "review-next"
+    ],
+    "checks": {
+      "review-viewed": "review-viewed={0, 1}"
+    }
+  },
+  {
+    "name": "review-revisions",
+    "scene": "pods",
+    "via": [
+      "spaces",
+      "@repository",
+      "space-working-t1",
+      "repository-history"
+    ],
+    "checks": {
+      "revision-0": "review-mode=commit"
+    }
+  },
+  {
+    "name": "review-commit",
+    "scene": "pods",
+    "via": [
+      "spaces",
+      "@repository",
+      "space-working-t1",
+      "repository-history",
+      "revision-0"
+    ],
+    "checks": {
+      "repository-back": "review-mode=history"
+    }
+  },
+  {
+    "name": "review-account",
+    "scene": "pods",
+    "via": [
+      "spaces",
+      "@repository",
+      "space-working-t1",
+      "repository-github"
+    ],
+    "checks": {
+      "github-account": "review-login=viewer",
+      "repository-working": "review-mode=working"
+    }
+  },
+  {
+    "name": "review-pulls",
+    "scene": "pods",
+    "via": [
+      "spaces",
+      "@repository",
+      "space-working-t1",
+      "repository-github",
+      "github-account"
+    ],
+    "checks": {
+      "github-pulls": "+github-pr-7"
+    }
+  },
+  {
+    "name": "review-open",
+    "scene": "pods",
+    "via": [
+      "spaces",
+      "@repository",
+      "space-working-t1",
+      "repository-github",
+      "github-account",
+      "github-pulls"
+    ],
+    "checks": {
+      "github-pr-7": "review-file=Some(0)"
+    }
+  },
+  {
+    "name": "review-patches",
+    "scene": "pods",
+    "via": [
+      "spaces",
+      "@repository",
+      "space-working-t1",
+      "repository-github",
+      "github-account",
+      "github-pulls",
+      "github-pr-7"
+    ],
+    "checks": {
+      "review-viewed": "review-viewed={0}",
+      "change-next": "review-hunk=Some(0)",
+      "review-next": "review-file=Some(1)",
+      "github-file-1": "review-file=Some(1)",
+      "github-file-2": "review-file=Some(2)",
+      "review-hide": "review-hidden=true",
+      "github-back": "+github-pr-7",
+      "github-identity": "-github-back"
+    }
+  },
+  {
+    "name": "review-next-hunk",
+    "scene": "pods",
+    "via": [
+      "spaces",
+      "@repository",
+      "space-working-t1",
+      "repository-github",
+      "github-account",
+      "github-pulls",
+      "github-pr-7",
+      "change-next"
+    ],
+    "checks": {
+      "change-prev": "review-hunk=Some(1)"
+    }
+  },
+  {
+    "name": "review-binary",
+    "scene": "pods",
+    "via": [
+      "spaces",
+      "@repository",
+      "space-working-t1",
+      "repository-github",
+      "github-account",
+      "github-pulls",
+      "github-pr-7",
+      "github-file-2"
+    ],
+    "checks": {
+      "github-file-0": "review-file=Some(0)"
+    }
+  },
+  {
+    "name": "review-list-return",
+    "scene": "pods",
+    "via": [
+      "spaces",
+      "@repository",
+      "space-working-t1",
+      "repository-github",
+      "github-account",
+      "github-pulls",
+      "github-pr-7",
+      "review-hide"
+    ],
+    "checks": {
+      "review-hide": "review-hidden=false"
+    }
+  },
+  {
+    "name": "review-split",
+    "scene": "pods",
+    "via": [
+      "spaces",
+      "@repository",
+      "space-working-t1",
+      "repository-github",
+      "github-account",
+      "github-pulls",
+      "github-pr-7",
+      "review-unified"
+    ],
+    "checks": {
+      "review-split": "review-unified=false"
+    }
+  },
+  {
+    "name": "review-unified",
+    "scene": "pods",
+    "via": [
+      "spaces",
+      "@repository",
+      "space-working-t1",
+      "repository-github",
+      "github-account",
+      "github-pulls",
+      "github-pr-7",
+      "review-split"
+    ],
+    "checks": {
+      "review-unified": "review-unified=true"
+    }
+  },
+  {
+    "name": "review-rename-cancel",
+    "scene": "pods",
+    "via": [
+      "spaces",
+      "@repository",
+      "space-rename-t1"
+    ],
+    "checks": {
+      "space-cancel-title": "-space-title"
+    }
+  },
+  {
+    "name": "timeline-reload",
+    "scene": "detail",
+    "via": [
+      "history",
+      "@empty-history"
+    ],
+    "checks": {
+      "history-refresh": "timeline-entries=3"
+    }
+  },
+  {
+    "name": "review-restore-filter",
+    "scene": "pods",
+    "via": [
+      "spaces",
+      "@repository",
+      "space-working-t1",
+      "repository-filter=notes"
+    ],
+    "checks": {
+      "repository-clear": "review-file=Some(0)"
     }
   }
 ]

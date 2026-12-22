@@ -228,6 +228,12 @@ route('detail', 'inspector', 'detailView/shared/PropertyGroup.tsx', (s) => {
   for (const name of ['History', 'Overview']) {
     const sel = '.chg-inspector-switch button|' + name;
     s(name, sel, attr(sel, 'aria-selected', 'true'), name === 'History' ? 'history' : 'overview-mode');
+    if (name === 'History') {
+      for (const title of ['Revisions', 'Edits', 'Events', 'All']) {
+        const tab = '[aria-label="History filter"] button|' + title;
+        s('timeline-' + title, tab, attr(tab, 'aria-selected', 'true'), 'history-filter-' + title.toLowerCase());
+      }
+    }
   }
   s('more', 'button[title="More actions"]', exists('.header-overflow-menu:not([hidden])'), 'more');
   s('hide', 'button[title="More actions"]', gone('.header-overflow-menu:not([hidden])'), 'more');
@@ -355,6 +361,7 @@ const sources = {
   'common/ResourceControlsBar.tsx': ['filter.checkout', 'filter.clear'],
   'ResourceTable.tsx': ['compare.first', 'compare.second'],
   'common/BulkActionsDropdown.tsx': ['compare.menu', 'compare.open'],
+  'changes/ResourceHistory.tsx': ['inspector.timeline-Revisions', 'inspector.timeline-Edits', 'inspector.timeline-Events', 'inspector.timeline-All'],
   'changes/InspectorViewSwitch.tsx': ['inspector.History', 'inspector.Overview'],
   'detailView/HeaderOverflow.tsx': ['inspector.more', 'inspector.hide', 'draft-explain.open', 'draft-optimize.open', 'draft-fix.open'],
   'common/TabContent.tsx': ['dock.logs', 'topology.open'],

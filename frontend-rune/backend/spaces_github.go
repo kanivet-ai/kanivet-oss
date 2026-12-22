@@ -169,7 +169,7 @@ func (r spaceReview) github(ctx context.Context, repo string, out gin.H, read fu
 		return nil, err
 	}
 	var files []json.RawMessage
-	if err := read(ctx, path+"/files?per_page=100", "map({filename,status,additions,deletions,patch})", &files); err != nil {
+	if err := read(ctx, path+"/files?per_page=100", "map({filename,previous_filename,status,additions,deletions,patch})", &files); err != nil {
 		return nil, err
 	}
 	if err := verify(); err != nil {

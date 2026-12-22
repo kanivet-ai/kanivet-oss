@@ -6,6 +6,8 @@ use serde_json::Value;
 mod container_env;
 #[path = "inspector_charts.rs"]
 mod inspector_charts;
+#[path = "inspector_history_view.rs"]
+mod inspector_history_view;
 #[path = "inspector_images.rs"]
 mod inspector_images;
 #[path = "inspector_network_view.rs"]
@@ -21,6 +23,44 @@ mod health_resource;
 
 #[path = "inspector_rbac.rs"]
 mod inspector_rbac;
+
+pub(super) fn history_switch(s: &Workspace, p: P) -> El {
+    if !s.supports_inspector_history() {
+        return el();
+    }
+    let history = s.inspector_history_active();
+    let mut seg = row().h(26.).w_full().padding(2.).radius(7.).fill(p.ctrl);
+    for (key, title, mode) in [
+        ("overview-mode", "Overview", false),
+        ("history", "History", true),
+    ] {
+        let active = mode == history;
+        let mut tab = area(key, title, p)
+            .grow(1.)
+            .w(0.)
+            .h_full()
+            .center()
+            .radius(5.);
+        if active {
+            tab = tab.fill(p.card).box_shadow(tab_shadow(true, p));
+        }
+        seg = seg.child(
+            tab.child(label(title, 12., 500., if active { p.fg } else { p.sub }))
+                .on_press(move |s: &mut Workspace| {
+                    if mode {
+                        s.resource_history()
+                    } else {
+                        s.inspector_overview()
+                    }
+                }),
+        );
+    }
+    col()
+        .w_full()
+        .px(14.)
+        .pb(if history { 10. } else { 6. })
+        .child(seg)
+}
 
 fn section(s: &Workspace, key: &'static str, name: &str, svg: &'static Icon, p: P) -> El {
     let id = if key == "metadata" {
@@ -59,6 +99,9 @@ pub(super) fn properties(s: &Workspace, item: &Item, p: P) -> El {
         Some(Err(e)) => return body.child(label(e, 12., 500., p.red)),
         None => return body.child(inspector_resources::skeleton(s, &item.ns, &item.uid, p)),
     };
+    if s.inspector_history_active() {
+        return body.child(inspector_history_view::timeline(s, p));
+    }
     let group = || group_for(p);
     let divider = || line(p);
     let kind = d.current().kind;
@@ -219,6 +262,7 @@ pub(super) fn properties(s: &Workspace, item: &Item, p: P) -> El {
         body = body
             .child(permissions(s, p))
             .child(containers(s, data, p))
+            .child(pod_ports(s, data, p))
             .child(inspector_resources::pod_maps(s, data, p))
             .child(pod_network(s, data, p));
     } else if crate::inspection::network::supported(kind.3) {
@@ -875,6 +919,41 @@ fn containers(s: &Workspace, data: &Value, p: P) -> El {
     }
     body.child(el().h(14.)).child(hline(p))
 }
+fn pod_ports(s: &Workspace, data: &Value, p: P) -> El {
+    let mut group = col()
+        .w_full()
+        .child(section(s, "ports", "Ports", &i::NETWORK, p));
+    if s.section_open("ports") {
+        let uid = val(&data["metadata"], "uid").to_owned();
+        group = group.child(
+            group_for(p).child(
+                area("open-forward", "Port Forward", p)
+                    .w_full()
+                    .h(32.)
+                    .px(14.)
+                    .gap(5.)
+                    .child(label("Port Forward", 12.5, 500., p.blue))
+                    .child(space())
+                    .child(label("Remote and local ports", 11.5, 400., p.sub))
+                    .child(pic(&i::RIGHT, 12., p.sub))
+                    .on_press(move |s: &mut Workspace| {
+                        let d = s.inspected();
+                        if !uid.is_empty()
+                            && s.grid.inspection.active.is_none()
+                            && d.current().kind == POD
+                            && d.current().cluster == s.desk.current().cluster
+                            && d.item().is_some_and(|item| item.uid == uid)
+                            && matches!(&d.detail,Some(Ok(v)) if v["metadata"]["uid"]==uid)
+                        {
+                            s.open_panel(Page::Forward)
+                        }
+                    }),
+            ),
+        );
+    }
+    group.child(el().h(14.)).child(hline(p))
+}
+
 fn pod_network(s: &Workspace, data: &Value, p: P) -> El {
     let mut body = col()
         .w_full()
@@ -977,6 +1056,9 @@ pub(super) fn linked(s: &Workspace, link: &Link, p: P, w: f32) -> El {
         );
     let mut body = col().w_full().px(14.).gap(6.);
     match &s.grid.inspection.data {
+        Some(Ok(_)) if s.inspector_history_active() => {
+            body = body.child(inspector_history_view::timeline(s, p));
+        }
         Some(Ok(v)) if matches!(link.kind.as_str(), "Role" | "ClusterRole") => {
             body = body
                 .child(inspector_rbac::role(s, v, p))
@@ -1078,11 +1160,15 @@ pub(super) fn linked(s: &Workspace, link: &Link, p: P, w: f32) -> El {
         .child(center::detail_header(s, p, w))
         .child(hline(p))
         .child(header)
+        .child(history_switch(s, p))
         .child(
             fill()
                 .key(format!(
-                    "linked-{}-{}-{}",
-                    link.kind, link.namespace, link.name
+                    "linked-{}-{}-{}-{}",
+                    link.kind,
+                    link.namespace,
+                    link.name,
+                    s.inspector_history_active()
                 ))
                 .scroll(ScrollSpec {
                     stick_bottom: false,

@@ -32,7 +32,23 @@ impl Location {
         }
     }
 }
+#[path = "topology_picker.rs"]
+mod picker;
+fn dns(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 253
+        && text.split('.').all(|part| {
+            !part.is_empty()
+                && !part.starts_with('-')
+                && !part.ends_with('-')
+                && part
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        })
+}
+
 pub struct GraphState {
+    pub picker: picker::PickerState,
     pub pane: Id,
     reopen: bool,
     pub past: Vec<Location>,
@@ -57,6 +73,7 @@ impl Default for GraphState {
     fn default() -> Self {
         Self {
             pane: 0,
+            picker: Default::default(),
             reopen: false,
             past: vec![],
             future: vec![],
@@ -104,18 +121,6 @@ pub(crate) fn snapshot(active: Option<&Panel>, grid: &Grid, cluster: &str) -> Op
 
 // A malformed saved graph must not invalidate an otherwise usable cluster.
 pub(crate) fn unpack(cluster: &str, pane: Id, saved: &Value) -> Option<Box<Panel>> {
-    fn dns(text: &str) -> bool {
-        !text.is_empty()
-            && text.len() <= 253
-            && text.split('.').all(|part| {
-                !part.is_empty()
-                    && !part.starts_with('-')
-                    && !part.ends_with('-')
-                    && part
-                        .bytes()
-                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-            })
-    }
     let ns = saved["namespace"].as_str()?;
     if !ns.is_empty() && !dns(ns) {
         return None;
@@ -222,6 +227,8 @@ impl Workspace {
             let mut panel = std::mem::take(&mut self.panel);
             panel.pending = None;
             panel.graph.menu = false;
+            panel.graph.picker = Default::default();
+            panel.filter = TextEdit::default();
             self.grid.topology = Some(Box::new(panel));
         }
     }
@@ -265,6 +272,7 @@ impl Workspace {
         };
         f.filter = TextEdit::default();
         f.graph.selected.clear();
+        f.graph.picker = Default::default();
         f.graph.collapsed = false;
         f.graph.expanded.clear();
         f.graph.ungrouped.clear();
@@ -519,7 +527,8 @@ mod tests {
         click(&mut rt, "graph-filter");
         assert!(rt.find("node-2").is_some());
         input(&mut rt, "topo-search", "pod");
-        assert!(rt.find("node-1").is_none());
+        assert!(rt.find("topo-pick-0").is_some());
+        assert!(rt.find("node-1").is_some());
         rt.key(KeyEvent::from(Key::Escape));
         settle(&mut rt);
         assert!(rt.find("node-2").is_some());

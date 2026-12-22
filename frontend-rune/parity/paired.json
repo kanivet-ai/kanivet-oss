@@ -203,7 +203,7 @@
         "[title=\"More actions\"]"
       ]
     ],
-    "required": "metrics"
+    "required": "draft-explain"
   },
   "chat": {
     "scene": "detail",
