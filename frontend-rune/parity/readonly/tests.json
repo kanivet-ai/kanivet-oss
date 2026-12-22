@@ -78,6 +78,8 @@
   "readonly::direct_role_and_binding_inspectors_require_matching_identity",
   "readonly::environment_filter_is_local_and_tracks_container_identity",
   "readonly::inspector_drafts_preserve_identity_and_never_submit",
+  "readonly::endpoint_search_accepts_hover_then_enter_and_escape_keeps_the_selection",
+  "readonly::endpoint_search_keeps_addresses_out_of_source_and_does_not_infer_ports",
   "readonly::network_uses_snapshot_reads_and_rejects_late_replies",
   "readonly::probe_is_separate_from_snapshot_and_follows_identity",
   "readonly::probe_result_keeps_cleanup_failure_visible",

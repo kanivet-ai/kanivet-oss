@@ -117,12 +117,12 @@ fn render(f: &Panel, p: P, width: f32, count: usize) -> El {
         .child(
             row()
                 .w_full()
-                .h(44.)
+                .h(43.)
                 .px(16.)
                 .center_y()
                 .gap(20.)
                 .fill(p.bar)
-                .child(label("Network", 14., 600., p.fg))
+                .child(label("Network", 15., 600., p.fg))
                 .child(tabs)
                 .child(space())
                 .child(
@@ -196,7 +196,29 @@ fn render(f: &Panel, p: P, width: f32, count: usize) -> El {
     }))
 }
 
-fn picker(f: &Panel, p: P, dest: bool) -> El {
+fn target_text(r: &Value, option: bool, p: P) -> El {
+    let kind = val(r, "kind");
+    let icon = inventory::resources::ALL
+        .into_iter()
+        .find(|k| k.3 == kind)
+        .map(center::kind_icon)
+        .unwrap_or(&i::NETWORK);
+    let name = if kind == "IP" {
+        format!("{}{}", val(r, "ip"), if option { " (address)" } else { "" })
+    } else {
+        format!("{}/{}", val(r, "namespace"), val(r, "name"))
+    };
+    row()
+        .grow(1.)
+        .min_w(0.)
+        .gap(6.)
+        .center_y()
+        .child(pic(icon, 15., p.blue))
+        .child(label(kind, 11., 400., p.dim))
+        .child(label(name, 13., 400., p.fg))
+}
+
+fn picker(f: &Panel, p: P) -> El {
     let n = &f.network;
     let mut rows = col().w_full().gap(3.);
     let choices = n.choices();
@@ -206,20 +228,33 @@ fn picker(f: &Panel, p: P, dest: bool) -> El {
     let selected = n.choice.min(choices.len().saturating_sub(1));
     for (index, item) in choices.into_iter().enumerate() {
         let name = title(&item["ref"]);
+        let ports = list(&item, "ports");
+        let mut option = area(format!("net-target-{index}"), &name, p)
+            .w_full()
+            .px(10.)
+            .gap(6.)
+            .h(34.)
+            .fill(if index == selected { p.ctrl } else { CLEAR })
+            .child(target_text(&item["ref"], true, p));
+        if !ports.is_empty() {
+            let mut shown = ports
+                .iter()
+                .take(3)
+                .map(Value::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            if ports.len() > 3 {
+                shown.push('…');
+            }
+            option = option.child(label(shown, 11., 400., p.dim));
+        }
         rows = rows.child(
-            area(format!("net-target-{index}"), &name, p)
-                .w_full()
-                .px(10.)
-                .h(34.)
-                .fill(if index == selected { p.ctrl } else { CLEAR })
-                .child(label(name, 13., 500., p.fg))
-                .child(space())
-                .child(label(
-                    format!("{} pods", num(&item, "pods")),
-                    11.5,
-                    400.,
-                    p.sub,
-                ))
+            option
+                .on_hover_change(move |s: &mut Workspace, hover, _| {
+                    if hover {
+                        s.panel.network.choice = index;
+                    }
+                })
                 .on_press(move |s: &mut Workspace| s.panel.network.pick(&item)),
         );
     }
@@ -229,54 +264,52 @@ fn picker(f: &Panel, p: P, dest: bool) -> El {
             p,
         ));
     }
-    fill()
-        .gap(8.)
+    fill().child(scroll(rows))
+}
+
+fn target_input(f: &Panel, hint: &str, head: &str, p: P) -> El {
+    row()
+        .grow(1.)
+        .min_w(0.)
+        .h(28.)
+        .pl(8.)
+        .pr(4.)
+        .radius(7.)
+        .center_y()
+        .fill(p.ctrl)
         .child(
-            bar()
-                .child(
-                    field(
-                        &n.query,
-                        "net-query",
-                        if dest {
-                            "Search destinations or enter an IP"
-                        } else {
-                            "Search sources"
-                        },
-                        p,
-                        28.,
-                    )
-                    .grow(1.)
-                    .on_key_preview(|s: &mut Workspace, e: &rune::KeyEvent, tx: &mut rune::Tx| {
-                        let n = &mut s.panel.network;
-                        match e.key {
-                            Key::Escape => n.picker = None,
-                            Key::Enter => {
-                                if let Some(row) = n.choices().get(n.choice) {
-                                    n.pick(row)
-                                }
+            field(&f.network.query, "net-query", hint, p, 28.)
+                .label(head.to_owned())
+                .on_key_preview(|s: &mut Workspace, e: &rune::KeyEvent, tx: &mut rune::Tx| {
+                    let n = &mut s.panel.network;
+                    match e.key {
+                        Key::Escape => n.picker = None,
+                        Key::Enter => {
+                            if let Some(row) = n.choices().get(n.choice) {
+                                n.pick(row)
                             }
-                            Key::Up | Key::Down => {
-                                let max = n.choices().len().saturating_sub(1);
-                                n.choice = if e.key == Key::Down {
-                                    (n.choice + 1).min(max)
-                                } else {
-                                    n.choice.saturating_sub(1)
-                                };
-                                tx.scroll_into_view(format!("net-target-{}", n.choice));
-                            }
-                            _ => return false,
                         }
-                        true
-                    })
-                    .on_input_change(|s: &mut Workspace, _| s.panel.network.choice = 0)
-                    .on_edit(|s: &mut Workspace| &mut s.panel.network.query),
-                )
-                .child(
-                    button("net-cancel", "Cancel", p)
-                        .on_press(|s: &mut Workspace| s.panel.network.picker = None),
-                ),
+                        Key::Up | Key::Down => {
+                            let max = n.choices().len().saturating_sub(1);
+                            n.choice = if e.key == Key::Down {
+                                (n.choice + 1).min(max)
+                            } else {
+                                n.choice.saturating_sub(1)
+                            };
+                            tx.scroll_into_view(format!("net-target-{}", n.choice));
+                        }
+                        _ => return false,
+                    }
+                    true
+                })
+                .on_input_change(|s: &mut Workspace, _| s.panel.network.choice = 0)
+                .on_edit(|s: &mut Workspace| &mut s.panel.network.query),
         )
-        .child(scroll(rows))
+        .child(
+            tool("net-cancel", "Cancel", &i::X, p)
+                .size(18., 20.)
+                .on_press(|s: &mut Workspace| s.panel.network.picker = None),
+        )
 }
 
 fn checker(f: &Panel, p: P, width: f32) -> El {
@@ -330,29 +363,25 @@ fn checker(f: &Panel, p: P, width: f32) -> El {
             .px(9.)
             .fill(p.ctrl)
             .help(name.clone());
-        if let Some(k) = inventory::resources::ALL
-            .into_iter()
-            .find(|k| k.3 == val(r, "kind"))
-        {
-            pick = pick.child(pic(center::kind_icon(k), 14., p.blue)).gap(7.);
+        pick = if r.is_null() {
+            pick.child(label(hint, 13., 400., p.dim))
+        } else {
+            pick.pl(8.)
+                .pr(6.)
+                .radius(7.)
+                .gap(6.)
+                .child(target_text(r, false, p))
         }
-        pick = pick
-            .child(label(
-                name,
-                13.,
-                400.,
-                if r.is_null() { p.dim } else { p.fg },
-            ))
-            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
-                let n = &mut s.panel.network;
-                n.picker = Some(dest);
-                n.query = TextEdit::default();
-                n.choice = 0;
-                n.protocol_menu = false;
-                tx.focus_when_shown("net-query", false);
-            });
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+            let n = &mut s.panel.network;
+            n.picker = Some(dest);
+            n.query = TextEdit::default();
+            n.choice = 0;
+            n.protocol_menu = false;
+            tx.focus_when_shown("net-query", false);
+        });
         if !r.is_null() {
-            pick = pick.child(space()).child(
+            pick = pick.child(
                 tool(
                     if dest {
                         "net-clear-to"
@@ -375,6 +404,9 @@ fn checker(f: &Panel, p: P, width: f32) -> El {
                     n.clear_result();
                 }),
             );
+        }
+        if n.picker == Some(dest) {
+            pick = target_input(f, hint, head, p);
         }
         targets = targets.child(
             col()
@@ -419,7 +451,7 @@ fn checker(f: &Panel, p: P, width: f32) -> El {
             ),
         )
         .child(
-            col().w(76.).gap(4.).child(caption("Protocol")).child(
+            col().w(70.).gap(4.).child(caption("Protocol")).child(
                 area("net-protocol", "Protocol", p)
                     .w_full()
                     .h(28.)
@@ -438,6 +470,8 @@ fn checker(f: &Panel, p: P, width: f32) -> El {
         .child(
             col().pt(21.).child(
                 primary("net-check", "Check path", p, false)
+                    .h(28.)
+                    .px(12.)
                     .on_press(|s: &mut Workspace| s.network_check())
                     .disabled(missing)
                     .opacity(if missing { 0.45 } else { 1. }),
@@ -448,17 +482,16 @@ fn checker(f: &Panel, p: P, width: f32) -> El {
         .px(14.)
         .py(12.)
         .gap(10.)
-        .radius(13.)
-        .fill(p.card)
-        .border(1., p.line);
+        .radius(10.)
+        .fill(p.card);
     let form = if width >= 815. {
         form.child(targets.child(controls))
     } else {
         form.child(targets).child(controls)
     };
     let mut body = fill().gap(12.).child(form);
-    if let Some(dest) = n.picker {
-        return body.child(picker(f, p, dest));
+    if n.picker.is_some() {
+        return body.child(picker(f, p));
     }
     if n.protocol_menu {
         let mut menu = row().w_full().gap(4.).child(space());
@@ -516,28 +549,45 @@ fn probe_review(s: &Workspace, p: P, (w, h): (f32, f32)) -> El {
         title(&n.dest),
         n.port.text
     );
-    let message = |value: String| {
-        text(value)
-            .wrap()
-            .font(TextStyle::new(13., 400.).lh(19.))
-            .color(p.sub)
-    };
+    let prefix = "This creates a pod in ";
+    let namespace = val(&n.source, "namespace");
+    let intro =
+        format!("{prefix}{namespace}. The pod tries one TCP connection to the destination with ");
+    let explanation = text(format!("{intro}nc and is deleted as soon as it has an answer. It runs as non-root with no service account token and a 60 second deadline."))
+        .wrap().w_full().font(TextStyle::new(13., 400.).lh(19.5)).color(p.sub)
+        .spans(vec![
+            rune::Span::new("This ".len(), "This creates a pod".len()).bold(),
+            rune::Span::new(prefix.len(), prefix.len()+namespace.len()).mono().size(12.),
+            rune::Span::new(intro.len(), intro.len()+2).mono().size(12.),
+        ]);
     let mut card=col().w(480.).px(22.).pt(16.).pb(18.).radius(13.).fill(p.win)
         .box_shadow(rune::Shadow{y:30.,blur:80.,spread:-20.,color:Color::BLACK.alpha(if p.dark {0.8}else{0.45}),..Default::default()})
         .key("probe-dialog").role("dialog").label("Run a live probe?")
         .on_mount_any(|tx|tx.focus("probe-cancel",true))
         .child(label("Run a live probe?",18.,500.,p.fg).h(24.).help(context.clone()))
         .child(el().h(8.))
-        .child(message(format!("This creates a pod in {}. The pod tries one TCP connection to the destination with nc and is deleted as soon as it has an answer. It runs as non-root with no service account token and a 60 second deadline.",val(&n.source,"namespace"))).w_full())
+        .child(explanation)
         .child(el().h(10.))
         .child(area("probe-labels","Use the source pod’s labels",p).w_full().gap(8.)
             .disabled(pending)
             .child(col().h(76.).pt(1.).child(el().size(14.,14.).radius(4.).center().fill(if n.plain_probe {p.ctrl}else{p.blue})
                 .child(if n.plain_probe{el()}else{pic(&i::TABLE_CHECK,12.,WHITE)})))
-            .child(message("Use the source pod's labels, so label-based policies apply to the probe as they do to the source. The probe is owned by the source pod and never becomes ready, so no controller adopts it and no Service routes to it.".into()).w(414.))
+            .child(text("Use the source pod's labels, so label-based policies apply to the probe as they do to the source. The probe is owned by the source pod and never becomes ready, so no controller adopts it and no Service routes to it.").wrap().font(TextStyle::new(12.5,400.).lh(18.75)).color(p.sub).w(414.))
             .on_press(|s:&mut Workspace|s.panel.network.plain_probe=!s.panel.network.plain_probe));
+    // Keep short availability warnings beside the actions. Longer context and
+    // reconnect errors must have room to wrap above the controls.
+    let mut notice = space();
     if let Some(reason) = blocked {
-        card = card.child(text_line(reason, p).color(p.orange));
+        if reason == actions::network::OFFLINE_PROBE {
+            notice = text(reason)
+                .wrap()
+                .font(TextStyle::new(11., 400.).lh(13.))
+                .color(p.orange)
+                .w(0.)
+                .grow(1.);
+        } else {
+            card = card.child(text_line(reason, p).color(p.orange));
+        }
     } else {
         card = card.child(text_line(context, p).color(p.fg));
     }
@@ -547,9 +597,11 @@ fn probe_review(s: &Workspace, p: P, (w, h): (f32, f32)) -> El {
     let actions = row()
         .w_full()
         .gap(12.)
-        .child(space())
+        .center_y()
+        .child(notice)
         .child(
             button("probe-cancel", "Cancel", p)
+                .h(28.)
                 .fill(p.card)
                 .border(1., p.line)
                 .disabled(pending)
@@ -566,6 +618,8 @@ fn probe_review(s: &Workspace, p: P, (w, h): (f32, f32)) -> El {
                 p,
                 true,
             )
+            .h(28.)
+            .px(11.)
             .fill(p.orange)
             .disabled(pending || blocked.is_some())
             .help(blocked.unwrap_or("Create probe pod"))
@@ -585,6 +639,7 @@ fn probe_review(s: &Workspace, p: P, (w, h): (f32, f32)) -> El {
                 .on_press(Workspace::panel_close),
         )
         .child(card.child(el().h(16.)).child(actions))
+        .child(el().h(22.))
 }
 fn probe_card(v: &Value, p: P) -> El {
     let (result, ink) = match val(v, "status") {
@@ -752,7 +807,11 @@ fn diagram(f: &Panel, p: P) -> El {
         .w_full()
         .center_y()
         .gap(10.)
-        .child(label(caption, 14., 600., tint(verdict)).key("net-verdict"))
+        .child(
+            label(caption, 15., 600., tint(verdict))
+                .h(22.5)
+                .key("net-verdict"),
+        )
         .child(label(path_meta(v), 12., 400., p.sub));
     let mut actions = row()
         .center_y()
@@ -776,15 +835,15 @@ fn diagram(f: &Panel, p: P) -> El {
             .w_full()
             .gap(8.)
             .px(14.)
-            .py(15.)
-            .radius(12.)
+            .py(12.)
+            .radius(10.)
             .fill(tint(verdict).alpha(0.13))
             .center_y()
             .child(
                 col()
                     .grow(1.)
                     .min_w(0.)
-                    .gap(6.)
+                    .gap(4.)
                     .child(head)
                     .child(text_line(val(v, "summary"), p).color(p.fg)),
             )
@@ -800,7 +859,7 @@ fn diagram(f: &Panel, p: P) -> El {
     if hops.is_empty() {
         return scroll(body);
     }
-    let mut strip = row().w_full().h(48.).center_y();
+    let mut strip = row().w_full().h(51.).py(4.);
     let mut rows = col().w_full().px(14.).py(4.).radius(12.).fill(p.card);
     let mut reached = true;
     for (i, h) in hops.iter().enumerate() {
@@ -829,7 +888,7 @@ fn diagram(f: &Panel, p: P) -> El {
             strip = strip.child(
                 col()
                     .grow(1.)
-                    .pb(17.)
+                    .pt(11.)
                     .opacity(opacity)
                     .child(el().h(2.).w_full().fill(tint(status))),
             );
@@ -837,7 +896,7 @@ fn diagram(f: &Panel, p: P) -> El {
         }
         strip = strip.child(
             area(format!("net-hop-{i}"), &name, p)
-                .w(58.)
+                .px(4.)
                 .h_full()
                 .opacity(opacity)
                 .center()
@@ -845,9 +904,9 @@ fn diagram(f: &Panel, p: P) -> El {
                 .child(
                     col()
                         .center()
-                        .gap(5.)
+                        .gap(4.)
                         .child(mark(22.))
-                        .child(label(&name, 11., 500., p.sub)),
+                        .child(label(&name, 11.5, 400., p.sub).h(17.)),
                 )
                 .on_press(move |s: &mut Workspace| toggle_hop(s, i)),
         );

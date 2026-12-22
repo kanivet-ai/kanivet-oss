@@ -790,6 +790,65 @@ fn shortcut_capture_conflict_cancel_and_tree_dispatch() {
 }
 
 #[test]
+fn endpoint_search_accepts_hover_then_enter_and_escape_keeps_the_selection() {
+    for compact in [false, true] {
+        let mut rt = open("pods", compact);
+        enter(&mut rt, "Network").unwrap();
+        let original = rt.find("net-destination").unwrap();
+        enter(&mut rt, "net-destination").unwrap();
+        let query = rt.find("net-query").unwrap();
+        assert!((original.1 - query.1).abs() <= 2.);
+        assert!((original.0 - query.0).abs() <= 20.);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.focused && e.key.as_deref() == Some("net-query"))
+        );
+        target(&mut rt, "net-target-1").unwrap();
+        assert_eq!(rt.state.panel.network.choice, 1);
+        rt.key(KeyEvent::from(Key::Enter));
+        frame(&mut rt);
+        assert_eq!(rt.state.panel.network.dest["name"], "cart");
+        assert_eq!(rt.state.panel.network.port.text, "80");
+        assert!(rt.find("net-query").is_none());
+        enter(&mut rt, "net-destination").unwrap();
+        rt.key(KeyEvent::from(Key::Text("another".into())));
+        frame(&mut rt);
+        rt.key(KeyEvent::from(Key::Escape));
+        frame(&mut rt);
+        assert_eq!(rt.state.panel.page, actions::Page::Network);
+        assert_eq!(rt.state.panel.network.dest["name"], "cart");
+        assert!(rt.find("net-query").is_none());
+    }
+}
+
+#[test]
+fn endpoint_search_keeps_addresses_out_of_source_and_does_not_infer_ports() {
+    let mut n = actions::network::State::default();
+    for (input, address) in [
+        ("192.0.2.12:8080", "192.0.2.12"),
+        ("192.0.2.12,", "192.0.2.12"),
+        ("2001:db8::1", "2001:db8::1"),
+    ] {
+        n.query = TextEdit::new(input.to_owned());
+        n.picker = Some(false);
+        assert!(n.choices().is_empty());
+        n.picker = Some(true);
+        let rows = n.choices();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["ref"]["ip"], address);
+        n.pick(&rows[0]);
+        assert_eq!(n.dest["ip"], address);
+        assert!(n.port.text.is_empty());
+    }
+    n.picker = Some(true);
+    for invalid in ["host:8080", "999.0.2.12", "192.0.2.12:abc"] {
+        n.query = TextEdit::new(invalid.to_owned());
+        assert!(n.choices().is_empty());
+    }
+}
+
+#[test]
 fn network_uses_snapshot_reads_and_rejects_late_replies() {
     use actions::network::Tab;
     use engine::Request;

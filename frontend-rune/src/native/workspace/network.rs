@@ -36,6 +36,7 @@ pub struct State {
     pub policy: Option<Value>,
 }
 
+pub const OFFLINE_PROBE: &str = "Offline demo. Pod creation is disabled.";
 pub const PROTOCOLS: [&str; 3] = ["TCP", "UDP", "SCTP"];
 pub const WINDOWS: [u32; 3] = [5, 15, 60];
 pub fn title(r: &Value) -> String {
@@ -54,9 +55,26 @@ impl State {
     pub fn choices(&self) -> Vec<Value> {
         let q = self.query.text.trim().to_lowercase();
         let mut rows = Vec::new();
-        if self.picker == Some(true) && q.parse::<std::net::IpAddr>().is_ok() {
-            rows.push(json!({"ref":{"kind":"IP","ip":q}}));
+        if self.picker == Some(true) {
+            // An optional IPv4 port is only a search hint. As in TargetPicker,
+            // the hint must never set the separate TCP port.
+            let value = q.trim_end_matches(['?', '.', ',']);
+            let address = match value.rsplit_once(':') {
+                Some((host, port))
+                    if !port.is_empty()
+                        && port.len() <= 5
+                        && port.bytes().all(|b| b.is_ascii_digit())
+                        && host.parse::<std::net::Ipv4Addr>().is_ok() =>
+                {
+                    host
+                }
+                _ => value,
+            };
+            if address.parse::<std::net::IpAddr>().is_ok() {
+                rows.push(json!({"ref":{"kind":"IP","ip":address}}));
+            }
         }
+        let limit = rows.len() + 60;
         for item in list(&self.targets, "targets") {
             if self.picker == Some(false) && item["ref"]["kind"] == "Service" {
                 continue;
@@ -64,7 +82,7 @@ impl State {
             let name = title(&item["ref"]).to_lowercase();
             if q.split_whitespace().all(|word| name.contains(word)) {
                 rows.push(item.clone());
-                if rows.len() >= 60 {
+                if rows.len() >= limit {
                     break;
                 }
             }
@@ -205,7 +223,7 @@ impl Workspace {
             return Some("Choose a named cluster destination and a TCP port to run a live probe.");
         }
         if self.demo {
-            return Some("Offline demo. Pod creation is disabled.");
+            return Some(OFFLINE_PROBE);
         }
         if self.manager.context_disabled(&f.cluster) || !self.desk.ready || self.desk.tx.is_none() {
             return Some("Reconnect to an enabled cluster to run a probe.");
