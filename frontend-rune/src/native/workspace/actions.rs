@@ -378,6 +378,38 @@ impl Workspace {
             self.panel_load()
         }
     }
+    pub fn resource_spaces(&mut self) {
+        if self.panel.pending.is_some() || self.panel.dirty() {
+            return;
+        }
+        let d = self.inspected();
+        let Some(item) = d.item() else { return };
+        let cluster = &d.current().cluster;
+        let kind = d.current().kind.3;
+        if cluster.is_empty()
+            || cluster != &self.desk.current().cluster
+            || kind.is_empty()
+            || item.name.is_empty()
+        {
+            return;
+        }
+        // Match spaces/bridge.ts resourceDraft. Include identifiers only.
+        let reference = [kind, item.ns.as_str(), item.name.as_str()]
+            .into_iter()
+            .filter(|v| !v.is_empty())
+            .collect::<Vec<_>>()
+            .join("/");
+        let draft = format!(
+            "Use Kanivet MCP read-only. Verify the exact cluster with list_clusters, then call get_resource for the reference below. Summarize health and evidence. Ask before making changes.\nCluster: {cluster}\nResource: {reference}"
+        );
+        self.open_target(
+            Spaces,
+            json!({"kind": kind, "namespace": item.ns, "name": item.name}),
+        );
+        if self.panel.page == Spaces {
+            self.panel.first = TextEdit::new(draft);
+        }
+    }
     pub fn resource_chat(&mut self) {
         self.open_panel(Actions);
         if self.panel.page == Actions {

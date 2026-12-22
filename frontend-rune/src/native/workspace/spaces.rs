@@ -30,14 +30,35 @@ pub(super) fn render(s: &Workspace, p: P, mut body: El) -> El {
             .child(terminal_view::render(s, p));
     }
     if !f.first.text.is_empty() {
-        body = body.child(
-            bar()
-                .child(label("Log review", 13., 600., p.fg))
-                .child(label(&f.first.text, 12., 400., p.sub).grow(1.))
-                .child(button("copy-review", "Copy prompt", p).on_press(
-                    |s: &mut Workspace, tx: &mut rune::Tx| tx.copy(s.panel.first.text.clone()),
-                )),
-        )
+        let title = if f.kind().is_empty() {
+            "Log review"
+        } else {
+            "Resource review"
+        };
+        body = body
+            .child(
+                bar()
+                    .child(label(title, 13., 600., p.fg).grow(1.))
+                    .child(
+                        button("dismiss-review", "Dismiss", p)
+                            .on_press(|s: &mut Workspace| s.panel.first = TextEdit::default()),
+                    )
+                    .child(button("copy-review", "Copy prompt", p).on_press(
+                        |s: &mut Workspace, tx: &mut rune::Tx| tx.copy(s.panel.first.text.clone()),
+                    )),
+            )
+            .child(
+                col()
+                    .w_full()
+                    .max_h(112.)
+                    .scroll(ScrollSpec::default())
+                    .child(
+                        mono(&f.first.text, 11., 400., p.fg)
+                            .key("space-review-preview")
+                            .wrap()
+                            .selectable(true),
+                    ),
+            );
     }
     let form = &f.space;
     let new_group = form.group.is_empty();
@@ -357,6 +378,28 @@ fn matches_query(t: &Value, query: &str) -> bool {
 mod tests {
     use super::*;
     use crate::tests::{click, input, settle, setup};
+    #[test]
+    fn inspector_draft_only_contains_the_scoped_reference_and_is_dismissible() {
+        let mut rt = setup("detail");
+        click(&mut rt, "ask-spaces");
+        assert_eq!(rt.state.panel.page, Page::Spaces);
+        assert!(rt.state.panel.console.is_none());
+        assert_eq!(rt.state.operation_id, 0);
+        let text = &rt.state.panel.first.text;
+        assert_eq!(text.lines().count(), 3);
+        assert!(text.starts_with("Use Kanivet MCP read-only."));
+        assert!(
+            text.ends_with(
+                "\nCluster: demo-west\nResource: Pod/shop/checkout-api-756bc8fc45-qw6vz"
+            ),
+            "{text}"
+        );
+        assert!(rt.find("space-review-preview").is_some());
+        click(&mut rt, "dismiss-review");
+        assert!(rt.state.panel.first.text.is_empty());
+        assert!(rt.find("copy-review").is_none());
+        assert_eq!(rt.state.operation_id, 0);
+    }
     #[test]
     fn tab_creation_uses_selected_space_and_machine_and_keeps_agents_local_to_that_choice() {
         let mut rt = setup("pods");

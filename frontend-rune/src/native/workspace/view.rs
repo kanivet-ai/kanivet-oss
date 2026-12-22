@@ -1565,13 +1565,24 @@ fn detail(s: &Workspace, item: &Item, p: P, w: f32) -> El {
             },
             action("topology", "Topology", Some(&i::NODES), p)
                 .on_press(|s: &mut Workspace| s.resource_topology()),
-        ))
-        .child(pair(
-            action("ask", "Ask AI", Some(&i::AI), p)
-                .on_press(|s: &mut Workspace| s.resource_chat()),
-            action("more", "More", Some(&i::MORE), p)
-                .on_press(|s: &mut Workspace| s.open_panel(Page::Actions)),
         ));
+    let buttons = if item.name.is_empty() || k.3.is_empty() {
+        buttons
+    } else {
+        buttons.child(pair(
+            action("ask-spaces", "Ask in Spaces", Some(&i::SPACES), p)
+                .help("Review a resource reference before pasting it into a Herdr session")
+                .on_press(Workspace::resource_spaces),
+            action("ask", "Ask AI", Some(&i::AI), p)
+                .help("Ask AI about this resource (⌘J)")
+                .on_press(|s: &mut Workspace| s.resource_chat()),
+        ))
+    };
+    let buttons = buttons.child(pair(
+        action("more", "More", Some(&i::MORE), p)
+            .on_press(|s: &mut Workspace| s.open_panel(Page::Actions)),
+        el().w(0.).grow(1.),
+    ));
     let seg = row()
         .h(26.)
         .w_full()
