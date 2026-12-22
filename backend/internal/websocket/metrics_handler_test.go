@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kanivet/backend/internal/metrics"
@@ -268,6 +269,12 @@ func TestRefusedQueryIsNotRetried(t *testing.T) {
 // stale, then the live answer follows; unchanged refreshes are not resent;
 // and the other of CPU and memory is warmed for the next click.
 func TestStreamPaintsFromCacheThenLive(t *testing.T) {
+	// On the real clock a busy machine can hold a refresh past the stale
+	// limit, 2 ms here, and the stream rightly sends a stale marker.
+	synctest.Test(t, testStreamPaintsFromCacheThenLive)
+}
+
+func testStreamPaintsFromCacheThenLive(t *testing.T) {
 	var mu sync.Mutex
 	var warmed []string
 	conn := &fakeConn{}
