@@ -88,6 +88,68 @@ pub struct PrinterCell {
     pub date: bool,
 }
 
+// The list shows the first waiting reason, including init containers.
+// Keep this independent of health, which also considers terminated states.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BadgeTone {
+    Neutral,
+    Success,
+    Warning,
+    Danger,
+}
+impl BadgeTone {
+    fn for_label(label: &str) -> Self {
+        let lower = label.to_ascii_lowercase();
+        let contains = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
+        if contains(&[
+            "pending",
+            "not ready",
+            "notready",
+            "unknown",
+            "terminating",
+            "uninstalling",
+            "cordoned",
+            "pressure",
+            "networkunavailable",
+        ]) {
+            Self::Warning
+        } else if matches!(
+            lower.as_str(),
+            "true" | "active" | "bound" | "deployed" | "available" | "healthy" | "synced"
+        ) || contains(&["running", "ready", "succeeded", "complete"])
+        {
+            Self::Success
+        } else if contains(&["failed", "error", "crash"]) || lower == "uninstalled" {
+            Self::Danger
+        } else {
+            Self::Neutral
+        }
+    }
+}
+
+fn table_status(v: &Value) -> (Box<str>, BadgeTone) {
+    let mut phase = val(v, "phase");
+    if phase.is_empty() {
+        phase = match list(v, "conditions").iter().find(|c| c["type"] == "Ready") {
+            Some(c) if c["status"] == "True" => "Ready",
+            Some(_) => "Not Ready",
+            None => "-",
+        };
+    }
+    let waiting = list(v, "initContainerStatuses")
+        .iter()
+        .chain(list(v, "containerStatuses"))
+        .filter_map(|c| c["state"]["waiting"]["reason"].as_str())
+        .find(|r| !r.is_empty());
+    match waiting {
+        Some(reason) => (
+            format!("{phase} · {reason}").into(),
+            BadgeTone::for_label(reason),
+        ),
+        None => (phase.into(), BadgeTone::for_label(phase)),
+    }
+}
+
 // ReadyBadge is independent of phase, deletion and the overall row status.
 // Keep the raw ready count for sorting and the inspector. A completed
 // container counts toward the badge even when its ready flag is false.
@@ -154,6 +216,7 @@ pub struct Item {
     pub health: Health,
     pub ready: String,
     pub ready_badge: ReadyBadge,
+    pub status_badge: (Box<str>, BadgeTone),
     pub cells: Vec<String>,
     pub printer: Box<[PrinterCell]>,
     pub node_meters: Option<Box<resources::NodeMeters>>,
@@ -457,6 +520,14 @@ impl Item {
             health,
             ready,
             ready_badge: ReadyBadge::from_row(v, kind),
+            status_badge: if matches!(
+                kind.1,
+                "pods" | "deployments" | "statefulsets" | "daemonsets"
+            ) {
+                table_status(v)
+            } else {
+                (Box::default(), BadgeTone::Neutral)
+            },
             restarts: num(v, "restarts"),
             node,
             created: timestamp(val(v, "creationTimestamp")),

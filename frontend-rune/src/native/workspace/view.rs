@@ -1204,6 +1204,27 @@ fn restart_style(count: u64, p: P, selected: bool) -> (f32, Color) {
     (weight, if selected { WHITE } else { ink })
 }
 #[test]
+fn status_shows_waiting_reason_in_init_order_without_replacing_phase() {
+    use inventory::BadgeTone::*;
+    use serde_json::json;
+    let mut row = json!({"phase":"Running","initContainerStatuses":[
+        {"state":{"terminated":{"reason":"Error"}}},
+        {"state":{"waiting":{"reason":"PodInitializing"}}}],
+        "containerStatuses":[{"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]});
+    let status = |v: &serde_json::Value| Item::from(v, POD).status_badge;
+    assert_eq!(status(&row), ("Running · PodInitializing".into(), Neutral));
+    row["initContainerStatuses"][1]["state"]["waiting"]["reason"] = json!("");
+    assert_eq!(status(&row), ("Running · CrashLoopBackOff".into(), Danger));
+    assert!(Item::from(&row, POD).matches_search("status:running"));
+    row["containerStatuses"] = json!([]);
+    assert_eq!(status(&row), ("Running".into(), Success));
+    assert_eq!(
+        status(&json!({"conditions":[{"type":"Ready","status":"False"}]})),
+        ("Not Ready".into(), Warning)
+    );
+    assert_eq!(status(&json!({})), ("-".into(), Neutral));
+}
+#[test]
 fn readiness_follows_reported_containers_and_replica_counts() {
     use inventory::{KINDS, ReadyBadge::*};
     use serde_json::json;
@@ -1296,80 +1317,81 @@ fn resource_row(s: &Workspace, p: P, item: &Item, cols: &[Column], w: f32, n: us
         .hover_group()
         .hover(bg);
     for &Column(name, sort, width) in cols {
-        let cell = if let Some(Sort::Field(index)) = sort {
-            let value = resources::display(item, index, name, fixture::clock(s));
-            if resources::LOAD_COLUMNS.contains(&index)
-                && let Some(meters) = &item.node_meters
-            {
-                table_view::node_meter(meters, index, &value, p, fg, selected)
-                    .key(key_in(id, &format!("node-load-{n}-{index}")))
-            } else if let Some(column) = item
-                .printer
-                .iter()
-                .find(|c| c.name.eq_ignore_ascii_case(name))
-            {
-                table_view::printer_value(&column.value, column.date, fixture::clock(s), p, fg)
-            } else if matches!(name, "Programmed" | "Accepted") {
-                table_view::printer_value(&value, false, fixture::clock(s), p, fg)
+        let cell =
+            if let Some(Sort::Field(index)) = sort {
+                let value = resources::display(item, index, name, fixture::clock(s));
+                if resources::LOAD_COLUMNS.contains(&index)
+                    && let Some(meters) = &item.node_meters
+                {
+                    table_view::node_meter(meters, index, &value, p, fg, selected)
+                        .key(key_in(id, &format!("node-load-{n}-{index}")))
+                } else if let Some(column) = item
+                    .printer
+                    .iter()
+                    .find(|c| c.name.eq_ignore_ascii_case(name))
+                {
+                    table_view::printer_value(&column.value, column.date, fixture::clock(s), p, fg)
+                } else if matches!(name, "Programmed" | "Accepted") {
+                    table_view::printer_value(&value, false, fixture::clock(s), p, fg)
+                } else {
+                    label(&value, 12.5, 400., fg).help(value.clone())
+                }
             } else {
-                label(&value, 12.5, 400., fg).help(value.clone())
-            }
-        } else {
-            match name {
-                "" => {
-                    let check = key.clone();
-                    let uid = item.uid.clone();
-                    area(key_in(id, &format!("check-{n}")), "Select row", p)
-                        .w((width - 6.).max(14.))
-                        .h(26.)
-                        .pt(2.421875)
-                        .hover_group()
-                        .center()
-                        .hover(CLEAR)
-                        .child(tick(checked, selected, p))
-                        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
-                            s.grid.focus_list(id);
-                            s.toggle_check(id, &check, &uid, tx.mods().shift);
-                        })
-                }
-                "Name" => label(&item.name, 12.5, 400., fg).help(item.name.clone()),
-                "Namespace" => table_view::namespace_cell(id, d.watch_id, item, ns),
-                "Containers" => {
-                    let mut b = row().center_y().gap(4.);
-                    for ready in &item.container_ready {
-                        b = b.child(dot(8., if *ready { p.green } else { p.orange }))
+                match name {
+                    "" => {
+                        let check = key.clone();
+                        let uid = item.uid.clone();
+                        area(key_in(id, &format!("check-{n}")), "Select row", p)
+                            .w((width - 6.).max(14.))
+                            .h(26.)
+                            .pt(2.421875)
+                            .hover_group()
+                            .center()
+                            .hover(CLEAR)
+                            .child(tick(checked, selected, p))
+                            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                                s.grid.focus_list(id);
+                                s.toggle_check(id, &check, &uid, tx.mods().shift);
+                            })
                     }
-                    b
+                    "Name" => label(&item.name, 12.5, 400., fg).help(item.name.clone()),
+                    "Namespace" => table_view::namespace_cell(id, d.watch_id, item, ns),
+                    "Containers" => {
+                        let mut b = row().center_y().gap(4.);
+                        for ready in &item.container_ready {
+                            b = b.child(dot(8., if *ready { p.green } else { p.orange }))
+                        }
+                        b
+                    }
+                    "Status" => {
+                        use inventory::BadgeTone::*;
+                        let (status, tone) = &item.status_badge;
+                        let ink = match tone {
+                            Success => p.green,
+                            Danger => p.red,
+                            Warning => p.orange,
+                            Neutral => p.sub,
+                        };
+                        let text = if !selected && *tone == Danger {
+                            p.red
+                        } else {
+                            fg
+                        };
+                        row().center_y().gap(6.).child(dot(7., ink)).child(
+                            label(status.as_ref(), 12.5, 400., text).help(status.to_string()),
+                        )
+                    }
+                    "Ready" => ready_badge(item.ready_badge, p, selected),
+                    "Restarts" => {
+                        let (weight, ink) = restart_style(item.restarts, p, selected);
+                        label(item.restarts.to_string(), 12.5, weight, ink)
+                            .help(format!("{} restarts", item.restarts))
+                    }
+                    "Cluster IP" => label(&item.node, 12.5, 400., fg),
+                    _ => label(fixture::relative_age(s, item.created), 12.5, 400., fg)
+                        .font(TextStyle::new(12.5, 400.).features("'tnum' 1")),
                 }
-                "Status" | "Type" => {
-                    let status = if item.phase != "" && item.phase != item.status {
-                        format!("{} · {}", item.phase, item.status)
-                    } else {
-                        item.status.clone()
-                    };
-                    let ink = match item.health {
-                        Health::Good => p.green,
-                        Health::Problem => p.red,
-                        Health::Waiting => p.orange,
-                        Health::Done => p.blue,
-                    };
-                    row()
-                        .center_y()
-                        .gap(6.)
-                        .child(dot(7., ink))
-                        .child(label(&status, 12.5, 400., fg).help(status.clone()))
-                }
-                "Ready" => ready_badge(item.ready_badge, p, selected),
-                "Restarts" => {
-                    let (weight, ink) = restart_style(item.restarts, p, selected);
-                    label(item.restarts.to_string(), 12.5, weight, ink)
-                        .help(format!("{} restarts", item.restarts))
-                }
-                "Cluster IP" => label(&item.node, 12.5, 400., fg),
-                _ => label(fixture::relative_age(s, item.created), 12.5, 400., fg)
-                    .font(TextStyle::new(12.5, 400.).features("'tnum' 1")),
-            }
-        };
+            };
         r = r.child(
             row()
                 .h_full()

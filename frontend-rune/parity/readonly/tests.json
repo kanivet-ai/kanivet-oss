@@ -233,5 +233,6 @@
   "view::panels::spaces::review::tests::working_history_commit_and_diff_controls",
   "view::readiness_follows_reported_containers_and_replica_counts",
   "view::restart_tones_respect_thresholds_and_selection",
+  "view::status_shows_waiting_reason_in_init_order_without_replacing_phase",
   "view::table_view::tests::printer_cells_are_typed_and_scoped"
 ]
