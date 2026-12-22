@@ -235,6 +235,12 @@ fn confirmation(s: &Workspace, p: P) -> El {
     if let Some(tag) = s.labels.get(&f.cluster) {
         body = body.child(line("Environment", tag, p))
     }
+    if c == Confirm::DeleteChat {
+        let id = if f.history { &f.chat_delete } else { &f.focus };
+        if let Some(entry) = list(&f.data, "chats").iter().find(|e| e["id"] == *id) {
+            body = body.child(line("Chat", val(entry, "title"), p));
+        }
+    }
     if c == Confirm::Apply {
         let mut items = col().w_full().gap(4.);
         for item in &f.review {
@@ -593,8 +599,12 @@ fn val_index(data: &Value, i: usize) -> String {
         .or_else(|| data["timestamps"][i].as_i64().map(|v| v.to_string()))
         .unwrap_or_default()
 }
+#[path = "argo_view.rs"]
+mod argo_view;
 #[path = "graph.rs"]
 pub(super) mod graph;
+#[path = "helm_view.rs"]
+mod helm_view;
 #[path = "reports.rs"]
 mod reports;
 #[path = "selection_view.rs"]
@@ -617,6 +627,7 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
             | Catalog
             | Chat
             | Certificates
+            | Argo
             | Helm
             | Issues
             | Audit
@@ -651,6 +662,7 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
                 | Incidents
                 | Upgrade
                 | Certificates
+                | Argo
                 | Helm
                 | Events
                 | Network
@@ -735,38 +747,7 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
             )
             .child(space());
     } else if chat_drawer {
-        title = bar()
-            .child(
-                el().size(28., 28.)
-                    .center()
-                    .radius(8.)
-                    .fill(p.blue)
-                    .child(pic(&i::AI, 16., WHITE)),
-            )
-            .child(
-                col()
-                    .grow(1.)
-                    .min_w(0.)
-                    .gap(2.)
-                    .child(label("Ask AI", 13., 600., p.fg))
-                    .child(label(&f.cluster, 12., 400., p.sub)),
-            )
-            .child(
-                tool("history-chats", "Chat history", &i::CLOCK, p)
-                    .on_press(|s: &mut Workspace| s.panel.history = !s.panel.history),
-            )
-            .child(
-                tool("new-chat", "New chat", &i::CREATE, p).on_press(|s: &mut Workspace| {
-                    if s.panel.pending.is_none() {
-                        s.panel.focus.clear();
-                        s.panel.first = TextEdit::default();
-                        s.panel.error.clear();
-                        s.panel.data["chat"] = Value::Null;
-                        s.panel.target = Value::Null;
-                        s.panel.history = false
-                    }
-                }),
-            );
+        title = chat_view::header(f, p);
     } else if menu {
         title = bar()
             .px(6.)
@@ -781,6 +762,7 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         && !docked
         && !chat_drawer
         && !matches!(f.page, Edit | Create | Terminal | Shell)
+        && !(f.page == Argo && f.argo.review.is_some())
         && f.pending.is_none()
     {
         title = title.child(
@@ -796,14 +778,14 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         .size(width, height)
         .role("dialog")
         .modal(true, |s: &mut Workspace| s.panel_close())
-        .padding(if docked {
+        .padding(if docked || chat_drawer {
             0.
         } else if menu {
             4.
         } else {
             12.
         })
-        .gap(if docked {
+        .gap(if docked || chat_drawer {
             0.
         } else if menu {
             3.
@@ -828,6 +810,9 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         .box_shadow(tab_shadow(true, p))
         .child(title)
         .child(hline(p));
+    if chat_drawer {
+        panel = panel.clip_rounded(14.);
+    }
     if f.console.is_some() {
         panel = panel.on_paste(|s: &mut Workspace, text: &str, _: &mut rune::Tx| {
             if let Some(term) = s.panel.console.as_mut() {
@@ -849,7 +834,7 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         && f.pending
             .is_some_and(|(_, stage)| stage == actions::Stage::Read)
     {
-        chat(f, p)
+        chat_view::body(f, p)
     } else if let Some((_, stage)) = f.pending {
         fill().center().child(label(
             match stage {
@@ -865,6 +850,7 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         ))
     } else {
         match f.page {
+            Argo => argo_view::render(s, p, width),
             Edit | Create => editor::render(s, p, width, height, docked),
             Actions => actions_menu(f, p),
             Bulk => selection_view::review(f, p),
@@ -876,9 +862,10 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
             Metrics => metrics(f, p),
             Events => events(f, p),
             Catalog => catalog(f, p),
-            Chat => chat(f, p),
+            Chat => chat_view::body(f, p),
             Settings | Appearance | Spaces => settings(s, p),
-            Certificates | Helm | Issues | Audit | Changes | Incidents | Upgrade | Access
+            Helm => helm_view::render(f, p, width, height),
+            Certificates | Issues | Audit | Changes | Incidents | Upgrade | Access
             | Rightsizing | FinOps => reports::render(f, p),
             Terminal | Shell => terminal_view::render(s, p),
             Closed => el(),
@@ -1072,201 +1059,8 @@ fn catalog(f: &Panel, p: P) -> El {
     )
 }
 
-fn chat(f: &Panel, p: P) -> El {
-    let conversation = &f.data["chat"];
-    let running = conversation["running"] == true;
-    let mut history = col().w_full().gap(5.);
-    for entry in list(&f.data, "chats") {
-        let id = val(entry, "id").to_owned();
-        let title = val(entry, "title");
-        history = history.child(
-            area(format!("history-{id}"), title, p)
-                .h(33.)
-                .w_full()
-                .px(7.)
-                .fill(if id == f.focus { p.ctrl } else { p.card })
-                .child(
-                    label(title, 12., 500., p.fg)
-                        .grow(1.)
-                        .min_w(0.)
-                        .help(title.to_owned()),
-                )
-                .on_press(move |s: &mut Workspace| {
-                    if s.panel.pending.is_none() {
-                        s.panel.focus = id.clone();
-                        s.panel.history = false;
-                        s.panel.first = TextEdit::default();
-                        s.panel.data["chat"] = Value::Null;
-                        s.panel.target = Value::Null;
-                        s.panel_load()
-                    }
-                }),
-        )
-    }
-    if f.history {
-        return fill()
-            .gap(8.)
-            .child(label("Chat history", 14., 600., p.fg))
-            .child(
-                fill()
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .child(history),
-            );
-    }
-    let mut toolbar = bar();
-    if f.focus.is_empty() {
-        toolbar = toolbar.child(label("Choose an agent", 13., 500., p.sub));
-        for a in list(&f.data, "agents")
-            .iter()
-            .filter(|v| v["available"] == true)
-        {
-            let id = val(a, "id").to_owned();
-            toolbar = toolbar.child(
-                button(&format!("agent-{id}"), val(a, "name"), p)
-                    .help(format!("{}    {}", val(a, "path"), val(a, "version")))
-                    .fill(if f.agent == id {
-                        p.blue.alpha(0.35)
-                    } else {
-                        p.ctrl
-                    })
-                    .on_press(move |s: &mut Workspace| s.panel.agent = id.clone()),
-            )
-        }
-    } else {
-        toolbar = toolbar
-            .child(label(val(conversation, "agent"), 13., 600., p.fg))
-            .child(space());
-        toolbar = if running {
-            toolbar.child(
-                button("cancel-chat", "Stop", p)
-                    .on_press(|s: &mut Workspace| s.chat_request("cancel")),
-            )
-        } else {
-            toolbar.child(
-                button("delete-chat", "Delete chat", p)
-                    .on_press(|s: &mut Workspace| s.panel.confirm = Some(Confirm::DeleteChat)),
-            )
-        }
-    }
-    let mut transcript = col().w_full().gap(9.);
-    if f.focus.is_empty() {
-        let notice = if !list(&f.data, "agents")
-            .iter()
-            .any(|a| a["available"] == true)
-        {
-            "An installed, signed-in Codex or Claude Code CLI is required to send a question."
-        } else {
-            "Ask about Kubernetes. The selected CLI uses your account. Chats are stored locally."
-        };
-        transcript = transcript
-            .child(
-                row().w_full().center().child(
-                    el().size(44., 44.)
-                        .radius(14.)
-                        .center()
-                        .fill(p.blue)
-                        .child(pic(&i::AI, 23., WHITE)),
-                ),
-            )
-            .child(
-                row()
-                    .w_full()
-                    .center()
-                    .child(label("Ask about this cluster", 15., 600., p.fg)),
-            )
-            .child(
-                text(notice)
-                    .wrap()
-                    .font(TextStyle::new(13., 400.))
-                    .color(p.sub)
-                    .w_full(),
-            )
-    }
-    for message in list(conversation, "messages") {
-        let user = message["role"] == "user";
-        let mut turn = col()
-            .w_full()
-            .gap(5.)
-            .padding(10.)
-            .radius(8.)
-            .fill(if user { p.ctrl } else { p.win })
-            .child(label(
-                if user {
-                    "You"
-                } else {
-                    val(conversation, "agent")
-                },
-                12.,
-                600.,
-                p.sub,
-            ));
-        for chip in list(message, "context") {
-            turn = turn.child(label(val(chip, "label"), 12., 500., p.sub))
-        }
-        for field in ["text", "error", "status"] {
-            let value = val(message, field);
-            if value.is_empty() || (field == "status" && value == "done") {
-                continue;
-            }
-            turn = turn.child(
-                text(value.to_owned())
-                    .wrap()
-                    .w_full()
-                    .font(TextStyle::new(13., 400.))
-                    .color(match field {
-                        "error" => p.red,
-                        "status" => p.sub,
-                        _ => p.fg,
-                    }),
-            )
-        }
-        transcript = transcript.child(turn)
-    }
-    let thread = if f.focus.is_empty() && list(conversation, "messages").is_empty() {
-        fill().center().child(transcript.w(320.))
-    } else {
-        fill()
-            .scroll(ScrollSpec { stick_bottom: true })
-            .child(transcript)
-    };
-    let mut right = fill().min_w(0.).gap(7.).child(toolbar).child(thread);
-    if !f.target.is_null() {
-        right = right.child(
-            bar()
-                .child(label(
-                    format!("{}   {}", f.kind(), f.key()),
-                    12.,
-                    500.,
-                    p.fg,
-                ))
-                .child(
-                    button("detach", "Remove", p)
-                        .on_press(|s: &mut Workspace| s.panel.target = Value::Null),
-                ),
-        )
-    }
-    right=right.child(text(format!("Send shares your text, context name ({}) and any attached identifiers with the agent. Kanivet MCP is off.",f.cluster)).wrap()
-        .w_full().font(TextStyle::new(11.5,400.)).color(p.sub));
-    if !running {
-        right = right.child(
-            bar()
-                .child(input(&f.first, "question", "Ask a question", p))
-                .child(
-                    primary("send-chat", "Send", p, false)
-                        .on_press(|s: &mut Workspace| s.chat_request("send")),
-                ),
-        )
-    }
-    row()
-        .w_full()
-        .grow(1.)
-        .min_h(0.)
-        .shrink()
-        .gap(14.)
-        .child(right)
-}
+#[path = "chat_view.rs"]
+mod chat_view;
 
 fn settings(s: &Workspace, p: P) -> El {
     let f = &s.panel;
@@ -1298,63 +1092,7 @@ fn settings(s: &Workspace, p: P) -> El {
         ));
     }
     if f.page == Spaces {
-        if f.console.is_some() {
-            return body
-                .child(
-                    button("detach-space", "Detach", p).on_press(|s: &mut Workspace| {
-                        s.panel.console = None;
-                        s.panel_load()
-                    }),
-                )
-                .child(terminal_view::render(s, p));
-        }
-        if !f.first.text.is_empty() {
-            body = body.child(
-                bar()
-                    .child(label("Log review", 13., 600., p.fg))
-                    .child(label(&f.first.text, 12., 400., p.sub).grow(1.))
-                    .child(button("copy-review", "Copy prompt", p).on_press(
-                        |s: &mut Workspace, tx: &mut rune::Tx| tx.copy(s.panel.first.text.clone()),
-                    )),
-            )
-        }
-        body = body.child(
-            bar()
-                .child(
-                    field(&f.second, "space-name", "Space name", p, 30.)
-                        .grow(1.)
-                        .on_edit(|s: &mut Workspace| &mut s.panel.second),
-                )
-                .child(
-                    primary("new-space", "New space", p, false).on_press(Workspace::create_space),
-                ),
-        );
-        let mut rows = col().w_full().gap(6.);
-        for t in list(&f.data, "terminals") {
-            let addr = val(t, "address").to_string();
-            rows = rows.child(
-                area(format!("attach-{addr}"), "Attach to terminal", p)
-                    .w_full()
-                    .h(42.)
-                    .px(8.)
-                    .gap(12.)
-                    .child(label(val(t, "space"), 13., 600., p.fg))
-                    .child(label(val(t, "title"), 13., 500., p.fg))
-                    .child(label(val(t, "cwd"), 12., 400., p.sub).grow(1.))
-                    .child(label(&addr, 12., 500., p.blue))
-                    .on_press(move |s: &mut Workspace| s.begin_terminal(addr.clone())),
-            )
-        }
-        if list(&f.data, "terminals").is_empty() && f.error.is_empty() {
-            rows = rows.child(label("No terminals", 13., 400., p.sub))
-        }
-        return body.child(
-            fill()
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(rows),
-        );
+        return spaces::render(s, p, body);
     }
     body.child(label("Metrics", 15., 600., p.fg))
         .child(label("Mimir tenant", 12., 500., p.sub))
@@ -1386,3 +1124,6 @@ fn settings(s: &Workspace, p: P) -> El {
                 ),
         )
 }
+
+#[path = "spaces.rs"]
+mod spaces;

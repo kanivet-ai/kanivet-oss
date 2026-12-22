@@ -374,13 +374,47 @@ mod palette;
 pub(super) use palette::commands;
 fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
     let d = &s.desk;
-    let group = |name: &str| {
-        row()
+    let group = |id: &'static str, name: &str, closed: bool| {
+        area(format!("section-{id}"), name, p)
+            .w_full()
             .h(32.)
-            .pt(12.)
+            .pt(10.)
             .pl(10.)
-            .center_y()
-            .child(label(name, 11., 600., p.dim))
+            .pr(6.)
+            .hover(CLEAR)
+            .press(CLEAR)
+            .hover_group()
+            .child(
+                label(name, 11., 600., p.dim)
+                    .font(TextStyle::new(11., 600.).lh(13.))
+                    .grow(1.),
+            )
+            .child(
+                pic(
+                    if closed { &i::RIGHT } else { &i::DOWN },
+                    15.,
+                    if closed { p.dim } else { CLEAR },
+                )
+                .group_color(p.dim),
+            )
+            .on_press(move |s: &mut Workspace| {
+                if !s.closed_sections.remove(id) {
+                    s.closed_sections.insert(id.into());
+                }
+            })
+    };
+    let pinnable = |item: El, key: &'static str| {
+        item.on_secondary_press(move |s: &mut Workspace, pos, _| {
+            s.menu = Some((Menu::Sidebar(key), pos.x, pos.y))
+        })
+    };
+    let mut sections: [Vec<El>; 7] = Default::default();
+    let dest = |key: &str, base: usize| {
+        if base != 6 && s.sidebar_pins.contains(key) {
+            0
+        } else {
+            base
+        }
     };
     let leaf = |key: &str, title: &str, svg: &'static Icon, depth: usize, active: bool| {
         let fg = if active { WHITE } else { p.fg };
@@ -455,7 +489,6 @@ fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
             b.on_press(|s: &mut Workspace| s.open_panel(Page::Issues))
         });
     }
-    tree = tree.child(group("Resources"));
     for ((cat, title), svg) in counts::CATEGORIES.into_iter().zip([
         &i::WORKLOADS,
         &i::NET,
@@ -471,8 +504,9 @@ fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
             continue;
         }
         let open = side.expanded.contains(cat) || filtering;
-        tree = tree.child(
-            leaf(cat, title, svg, if open { 3 } else { 1 }, false)
+        let members = &mut sections[dest(cat, 1)];
+        members.push(
+            pinnable(leaf(cat, title, svg, if open { 3 } else { 1 }, false), cat)
                 .on_press(move |s: &mut Workspace| s.toggle_category(cat)),
         );
         if !open {
@@ -517,12 +551,12 @@ fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
             );
             let Some(k) = kind else {
                 let target = r.clone();
-                tree = tree.child(b.on_press(move |s: &mut Workspace| {
+                members.push(b.on_press(move |s: &mut Workspace| {
                     s.open_target(Page::Catalog, target.clone())
                 }));
                 continue;
             };
-            tree = tree.child(
+            members.push(
                 b.on_press(move |s: &mut Workspace| s.category(k))
                     .on_double_press(move |s: &mut Workspace| {
                         let id = s.open_list(k);
@@ -561,10 +595,40 @@ fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
             )
         }
     }
+    let has_argo = s
+        .grid
+        .sidebar
+        .entries("argocd")
+        .any(|r| r["name"] == "applications");
+    if (has_argo || !q.is_empty()) && matches("Argo CD Apps Overview applications") {
+        let open = !q.is_empty() || s.grid.sidebar.expanded.contains("argocd");
+        let argo = &actions::argo::ICON;
+        let members = &mut sections[dest("argocd", 1)];
+        members.push(
+            pinnable(
+                leaf("argocd", "Argo CD", argo, if open { 3 } else { 1 }, false),
+                "argocd",
+            )
+            .on_press(|s: &mut Workspace| s.toggle_category("argocd")),
+        );
+        if open {
+            members.push(
+                leaf(
+                    "Apps Overview",
+                    "Apps Overview",
+                    argo,
+                    2,
+                    s.panel.page == Page::Argo,
+                )
+                .on_press(|s: &mut Workspace| s.open_panel(Page::Argo)),
+            );
+        }
+    }
     for (name, svg) in [("Custom Resources", &i::CUSTOM), ("Events", &i::EVENTS)] {
         if matches(name) {
             let item = leaf(name, name, svg, if name == "Events" { 0 } else { 1 }, false);
-            tree = tree.child(if name == "Events" {
+            let item = pinnable(item, name);
+            sections[dest(name, 1)].push(if name == "Events" {
                 item.on_press(|s: &mut Workspace| s.open_panel(Page::Events))
             } else {
                 item.on_press(move |s: &mut Workspace| {
@@ -573,61 +637,85 @@ fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
             })
         }
     }
-    for (name, svg) in [
-        ("Investigate", None),
-        ("Changes", Some(&i::CHANGES)),
-        ("Incident Timeline", Some(&i::INCIDENT)),
-        ("Topology", Some(&i::TOPO)),
-        ("Network", Some(&i::NETWORK)),
-        ("Assurance", None),
-        ("Audit", Some(&i::AUDIT)),
-        ("Access", Some(&i::PEOPLE)),
-        ("Certificates", Some(&i::CERT)),
-        ("Upgrade readiness", Some(&i::UPGRADE)),
-        ("Cost", None),
-        ("FinOps", Some(&i::FINOPS)),
-        ("Rightsizing", Some(&i::SIZE)),
-        ("Integrations", None),
-        ("Helm Releases", Some(&i::HELM)),
-        ("Cluster settings", Some(&i::SETTINGS)),
+    for (base, name, icon) in [
+        (2, "Changes", &i::CHANGES),
+        (2, "Incident Timeline", &i::INCIDENT),
+        (2, "Topology", &i::TOPO),
+        (2, "Network", &i::NETWORK),
+        (3, "Audit", &i::AUDIT),
+        (3, "Access", &i::PEOPLE),
+        (3, "Certificates", &i::CERT),
+        (3, "Upgrade readiness", &i::UPGRADE),
+        (4, "FinOps", &i::FINOPS),
+        (4, "Rightsizing", &i::SIZE),
+        (5, "Helm Releases", &i::HELM),
+        (6, "Cluster settings", &i::SETTINGS),
     ] {
-        if let Some(icon) = svg {
-            if matches(name) {
-                let item = leaf(
-                    name,
-                    name,
-                    icon,
-                    0,
-                    name == "Topology" && s.panel.page == Page::Topology,
-                );
-                tree = tree.child(match name {
-                    "Topology" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Topology)),
-                    "Network" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Network)),
-                    "Changes" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Changes)),
-                    "Incident Timeline" => {
-                        item.on_press(|s: &mut Workspace| s.open_panel(Page::Incidents))
-                    }
-                    "Audit" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Audit)),
-                    "Upgrade readiness" => {
-                        item.on_press(|s: &mut Workspace| s.open_panel(Page::Upgrade))
-                    }
-                    "Certificates" => {
-                        item.on_press(|s: &mut Workspace| s.open_panel(Page::Certificates))
-                    }
-                    "Helm Releases" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Helm)),
-                    "Access" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Access)),
-                    "FinOps" => item.on_press(|s: &mut Workspace| s.open_panel(Page::FinOps)),
-                    "Rightsizing" => {
-                        item.on_press(|s: &mut Workspace| s.open_panel(Page::Rightsizing))
-                    }
-                    "Cluster settings" => {
-                        item.on_press(|s: &mut Workspace| s.open_panel(Page::Settings))
-                    }
-                    _ => unreachable!("unknown sidebar item"),
-                })
+        if matches(name) {
+            let item = leaf(
+                name,
+                name,
+                icon,
+                0,
+                name == "Topology" && s.panel.page == Page::Topology,
+            );
+            let item = if base == 6 {
+                item
+            } else {
+                pinnable(item, name)
+            };
+            sections[dest(name, base)].push(match name {
+                "Topology" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Topology)),
+                "Network" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Network)),
+                "Changes" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Changes)),
+                "Incident Timeline" => {
+                    item.on_press(|s: &mut Workspace| s.open_panel(Page::Incidents))
+                }
+                "Audit" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Audit)),
+                "Upgrade readiness" => {
+                    item.on_press(|s: &mut Workspace| s.open_panel(Page::Upgrade))
+                }
+                "Certificates" => {
+                    item.on_press(|s: &mut Workspace| s.open_panel(Page::Certificates))
+                }
+                "Helm Releases" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Helm)),
+                "Access" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Access)),
+                "FinOps" => item.on_press(|s: &mut Workspace| s.open_panel(Page::FinOps)),
+                "Rightsizing" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Rightsizing)),
+                "Cluster settings" => {
+                    item.on_press(|s: &mut Workspace| s.open_panel(Page::Settings))
+                }
+                _ => unreachable!("unknown sidebar item"),
+            })
+        }
+    }
+    for ((id, name), entries) in [
+        ("pinned", "Pinned"),
+        ("resources", "Resources"),
+        ("insights", "Investigate"),
+        ("assurance", "Assurance"),
+        ("cost", "Cost"),
+        ("integrations", "Integrations"),
+        ("bottom", ""),
+    ]
+    .into_iter()
+    .zip(sections)
+    {
+        if entries.is_empty() {
+            continue;
+        }
+        if id == "bottom" {
+            tree = tree.child(el().h(10.));
+        }
+        if !name.is_empty() {
+            let closed = q.is_empty() && s.closed_sections.contains(id);
+            tree = tree.child(group(id, name, closed));
+            if closed {
+                continue;
             }
-        } else if q.is_empty() {
-            tree = tree.child(group(name))
+        }
+        for item in entries {
+            tree = tree.child(item);
         }
     }
     rail.child(
@@ -789,10 +877,11 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
                 s.choose(choice)
             }
         });
-    let mut sheet = col()
-        .key("picker")
+    // Keep the drop shadow outside the clip used for opaque tab content.
+    let radius = if compact { 0. } else { 12. };
+    let frame = col()
         .size(mw, mh)
-        .radius(if mw == width { 0. } else { 12. })
+        .radius(radius)
         .fill(p.win)
         .box_shadow(rune::Shadow {
             y: 30.,
@@ -810,7 +899,11 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
                 Color::BLACK.alpha(0.18)
             },
             ..Default::default()
-        })
+        });
+    let mut sheet = col()
+        .key("picker")
+        .size(mw, mh)
+        .clip_rounded(radius)
         .role("dialog")
         .label("Cluster selector")
         .modal(true, |s: &mut Workspace| s.close_picker())
@@ -826,6 +919,24 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
                     false,
                 );
                 return true;
+            }
+            if s.picker_page == 2 && s.manager.role_choice.is_some() {
+                return picker::role_key(s, e, tx);
+            }
+            if s.picker_page == 2 && s.manager.importing.is_some() && e.key == Key::Escape {
+                s.manager.importing = None;
+                return true;
+            }
+            if s.picker_page == 2 && s.manager.provider == 0 && s.manager.portal_menu.is_some() {
+                if e.key == Key::Escape {
+                    s.manager.portal_menu = None;
+                    s.manager.portal_confirm = None;
+                    return true;
+                }
+                if tx.focused() == Some("portal-label") && e.key == Key::Enter {
+                    s.portal_action("save");
+                    return true;
+                }
             }
             if s.picker_page == 2 && s.manager.add_sso && s.manager.provider == 0 {
                 if let Some(idx) = s.manager.region_choice {
@@ -950,7 +1061,7 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
         .fill(Color::BLACK.alpha(if p.dark { 0.38 } else { 0.18 }))
         .center()
         .on_background_press(|s: &mut Workspace| s.close_picker())
-        .child(sheet)
+        .child(frame.child(sheet))
 }
 fn grip(key: &str, w: f32, h: f32, p: P) -> El {
     el().key(key.to_string())

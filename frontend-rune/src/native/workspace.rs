@@ -16,6 +16,7 @@ mod panes;
 use panes::{Bounds, DropTarget, Grid, Id, Zone};
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Menu {
+    Sidebar(&'static str),
     Cluster(usize),
     Bulk(Id),
     Environment(usize),
@@ -73,6 +74,8 @@ struct Workspace {
     demo: bool,
     dark: Option<bool>,
     sidebar: Option<f32>,
+    closed_sections: std::collections::BTreeSet<String>,
+    sidebar_pins: std::collections::BTreeSet<String>,
     inspector: Option<f32>,
     dock: Option<f32>,
     query: TextEdit,
@@ -560,6 +563,7 @@ fn main() {
                     w.receive(batch);
                     if checkpoint {
                         w.poll_topology();
+                        w.poll_argo();
                         w.compare_query();
                         w.poll_chat();
                         w.poll_manager()

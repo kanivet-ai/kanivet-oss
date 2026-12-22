@@ -26,7 +26,7 @@ fn section(name: &str, key: &'static str, selected: &str, p: P) -> El {
             s.panel.section = key.into();
             s.panel.filter = TextEdit::default();
             s.panel.second = TextEdit::default();
-            if matches!(s.panel.page, Helm | Access | FinOps) {
+            if matches!(s.panel.page, Access | FinOps) {
                 s.panel.data = Value::Null;
                 s.panel_load()
             }
@@ -284,60 +284,6 @@ pub(super) fn render(f: &Panel, p: P) -> El {
             "checks"
         }
         Certificates => "certificates",
-        Helm if f.focus.is_empty() => "",
-        Helm => {
-            body = body
-                .child(
-                    bar()
-                        .child(
-                            button("all-releases", "All releases", p)
-                                .on_press(|s: &mut Workspace| s.open_panel(Helm)),
-                        )
-                        .child(label(
-                            format!("{}/{}", f.namespace, f.focus),
-                            13.,
-                            600.,
-                            p.fg,
-                        )),
-                )
-                .child(choose(
-                    f,
-                    p,
-                    &[
-                        ("History", "history"),
-                        ("Values", "values"),
-                        ("Manifest", "manifest"),
-                    ],
-                ));
-            if f.section != "history" {
-                let contents = if f.section == "manifest" {
-                    val(data, "manifest").to_owned()
-                } else {
-                    serde_json::to_string_pretty(data).unwrap_or_default()
-                };
-                return body
-                    .child(label(
-                        "Release configuration may contain sensitive values.",
-                        12.,
-                        500.,
-                        p.orange,
-                    ))
-                    .child(
-                        fill()
-                            .scroll(ScrollSpec {
-                                stick_bottom: false,
-                            })
-                            .child(
-                                text(contents)
-                                    .wrap()
-                                    .w_full()
-                                    .font(TextStyle::new(12.5, 400.).mono())
-                                    .color(p.fg),
-                            ),
-                    );
-            }
-            "entries"
-        }
         Incidents => {
             body = body.child(label(
                 "Opening this timeline starts local event history for the selected cluster.",
@@ -349,7 +295,7 @@ pub(super) fn render(f: &Panel, p: P) -> El {
         }
         _ => "entries",
     };
-    let section = if f.section.is_empty() || f.page == Helm {
+    let section = if f.section.is_empty() {
         default
     } else {
         &f.section
@@ -451,18 +397,6 @@ pub(super) fn render(f: &Panel, p: P) -> El {
                     side = "Price unavailable".into()
                 }
             }
-            Helm => {
-                let rev = inventory::num(v, "revision");
-                if !f.focus.is_empty() {
-                    title = format!("Revision {rev}")
-                }
-                subtitle = format!(
-                    "{}    {} {}    ·    revision {rev}",
-                    val(v, "namespace"),
-                    val(v, "chart"),
-                    val(v, "chartVersion")
-                );
-            }
             Audit if section == "checks" => {
                 side = format!(
                     "{} failed    {} passed",
@@ -527,17 +461,6 @@ pub(super) fn render(f: &Panel, p: P) -> El {
             item = item.on_press(move |s: &mut Workspace| {
                 s.panel.section = "subject".into();
                 s.panel.target = target.clone();
-                s.panel_load()
-            })
-        } else if f.page == Helm && f.focus.is_empty() {
-            let ns = val(v, "namespace").to_owned();
-            let name = val(v, "name").to_owned();
-            item = item.on_press(move |s: &mut Workspace| {
-                s.panel.focus = name.clone();
-                s.panel.namespace = ns.clone();
-                s.panel.section = "history".into();
-                s.panel.filter = TextEdit::default();
-                s.panel.data = Value::Null;
                 s.panel_load()
             })
         } else {

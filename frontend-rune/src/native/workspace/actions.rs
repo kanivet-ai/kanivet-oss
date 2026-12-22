@@ -5,6 +5,10 @@ use engine::{Request, Response, enc};
 use inventory::{list, val};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
+#[path = "argo.rs"]
+pub mod argo;
+#[path = "helm.rs"]
+pub mod helm;
 #[path = "topology.rs"]
 pub mod topology;
 #[path = "yaml.rs"]
@@ -33,6 +37,7 @@ pub enum Page {
     Catalog,
     Chat,
     Certificates,
+    Argo,
     Helm,
     Issues,
     Audit,
@@ -70,6 +75,7 @@ impl Page {
             Catalog => "API resources",
             Chat => "Ask AI",
             Certificates => "Certificates",
+            Argo => "Apps Overview",
             Helm => "Helm Releases",
             Issues => "Issues",
             Audit => "Audit",
@@ -118,7 +124,22 @@ pub enum Confirm {
     DeleteChat,
 }
 #[derive(Default)]
+pub struct SpaceForm {
+    pub group: String,
+    pub machine: String,
+    pub select_machine: bool,
+    pub program: String,
+    pub programs: Value,
+    pub chooser: bool,
+    pub recovery_off: bool,
+    pub rename: Option<String>,
+    pub title: TextEdit,
+}
+#[derive(Default)]
 pub struct Panel {
+    pub argo: argo::State,
+    pub helm: helm::State,
+    pub space: SpaceForm,
     pub comparison: selection::Comparison,
     pub console: Option<console::Terminal>,
     pub page: Page,
@@ -142,6 +163,10 @@ pub struct Panel {
     pub section: String,
     pub history: bool,
     pub agent: String,
+    pub chat_preview: bool,
+    pub chat_rename: String,
+    pub chat_delete: String,
+    pub chat_hide_cluster: bool,
     pub pages: Vec<String>,
     pub zoom: f32,
     pub expand_neighbors: bool,
@@ -152,7 +177,8 @@ pub struct Panel {
 }
 impl Panel {
     pub fn dirty(&self) -> bool {
-        self.page.editor() && self.doc.text != self.original
+        (self.page.editor() || (self.page == Helm && self.section == "edit"))
+            && self.doc.text != self.original
     }
     pub fn kind(&self) -> &str {
         val(&self.target, "kind")
@@ -165,6 +191,13 @@ impl Panel {
     }
     pub fn key(&self) -> String {
         format!("{}/{}", self.ns(), self.name())
+    }
+    pub fn chat_resource(&self) -> String {
+        if self.ns().is_empty() {
+            format!("{} {}", self.kind(), self.name())
+        } else {
+            format!("{} {}", self.kind(), self.key())
+        }
     }
     pub fn live_forwards(&self) -> VecDeque<String> {
         list(&self.data, "portForwards")
@@ -307,6 +340,7 @@ impl Workspace {
                 | Catalog
                 | Chat
                 | Certificates
+                | Argo
                 | Helm
                 | Issues
                 | Audit
@@ -333,6 +367,10 @@ impl Workspace {
         self.open_panel(Actions);
         if self.panel.page == Actions {
             self.panel.page = Chat;
+            let resource = self.panel.chat_resource();
+            self.panel.first = TextEdit::new(format!(
+                "Tell me about {resource}: is it healthy, and is anything worth my attention?"
+            ));
             self.panel_load()
         }
     }
@@ -345,11 +383,26 @@ impl Workspace {
             self.panel.error = "Select an agent and enter your question.".into();
             return;
         }
-        let mut body = json!({"op":op,"cluster":f.cluster,"id":f.focus});
+        let id = match op {
+            "rename" => {
+                if f.chat_rename.is_empty() || f.second.text.trim().is_empty() {
+                    self.panel.error = "Enter a chat title.".into();
+                    return;
+                }
+                &f.chat_rename
+            }
+            "delete" if f.history => &f.chat_delete,
+            _ => &f.focus,
+        };
+        let mut body = json!({"op":op,"cluster":f.cluster,"id":id});
+        if op == "rename" {
+            body["title"] = json!(f.second.text.trim());
+        }
         if op == "send" {
             body["agent"] = json!(f.agent);
             body["text"] = json!(f.first.text);
             body["target"] = f.target.clone();
+            body["includeCluster"] = json!(f.focus.is_empty() && !f.chat_hide_cluster);
         }
         self.dispatch(
             if op == "read" {
@@ -399,8 +452,16 @@ impl Workspace {
         self.panel.error.clear();
         if self.demo {
             if stage == Stage::Read {
+                if self.panel.page == Argo {
+                    let result = argo::demo(&self.panel);
+                    self.argo_response(stage, Ok(result));
+                    return;
+                }
                 self.panel.data = demo(self);
-                if self.panel.page == Edit && self.panel.loaded {
+                if self.panel.page == Helm && !self.panel.focus.is_empty() {
+                    let data = self.panel.data.take();
+                    self.helm_result(Stage::Read, data);
+                } else if self.panel.page == Edit && self.panel.loaded {
                     self.panel.doc = TextEdit::new(&self.panel.original);
                     self.panel.doc.set_caret(0);
                     self.panel.yaml = yaml::State::default();
@@ -423,6 +484,10 @@ impl Workspace {
             .send(Request::Operation(self.operation_id, path, body));
     }
     pub fn panel_load(&mut self) {
+        if self.panel.page == Argo {
+            self.panel.argo.poll = None;
+            self.panel.argo.refreshed = Some(std::time::Instant::now());
+        }
         if self.panel.page == Topology {
             self.panel.graph.refreshed = std::time::Instant::now();
         }
@@ -443,18 +508,11 @@ impl Workspace {
             ),
             Chat => return self.chat_request("read"),
             Certificates => (format!("certs{suffix}&refresh=1"), None),
+            Argo => f.argo_request(),
             Helm if f.focus.is_empty() => {
                 (format!("helm/releases{suffix}&allNamespaces=true"), None)
             }
-            Helm => (
-                format!(
-                    "helm/releases/{}/{}/{}{suffix}&limit=100",
-                    enc(&f.namespace),
-                    enc(&f.focus),
-                    enc(&f.section)
-                ),
-                None,
-            ),
+            Helm => f.helm_load(),
             Issues => (format!("cluster-health/issues{suffix}&refresh=1"), None),
             Settings => (format!("metrics/settings{suffix}"), None),
             Spaces => ("workspace/spaces".into(), None),
@@ -589,14 +647,40 @@ impl Workspace {
         self.dispatch(Stage::Read, path, body)
     }
     pub fn create_space(&mut self) {
-        let name = self.panel.second.text.trim();
-        if self.panel.page == Spaces && !name.is_empty() && self.panel.pending.is_none() {
-            self.dispatch(
-                Stage::Commit,
-                "workspace/spaces".into(),
-                Some(json!({"name":name})),
-            )
+        let f = &self.panel;
+        if f.page != Spaces || f.pending.is_some() {
+            return;
         }
+        let name = f.second.text.trim();
+        if name.is_empty() {
+            self.panel.error = "Enter a space name.".into();
+            return;
+        }
+        let form = &f.space;
+        self.change_space(json!({
+            "action":"run", "name":name, "spaceId":form.group, "machine":form.machine,
+            "program":form.program, "keep":!form.recovery_off, "cwd":f.doc.text.trim()
+        }));
+    }
+    pub fn change_space(&mut self, body: Value) {
+        if self.panel.page == Spaces && self.panel.pending.is_none() {
+            self.dispatch(Stage::Commit, "workspace/spaces".into(), Some(body));
+        }
+    }
+    pub fn space_programs(&mut self) {
+        if self.panel.page != Spaces || self.panel.pending.is_some() {
+            return;
+        }
+        if self.demo {
+            self.panel.error = "Offline demo. Open the live app to find installed agents.".into();
+            return;
+        }
+        let machine = enc(&self.panel.space.machine);
+        self.dispatch(
+            Stage::Read,
+            format!("workspace/spaces/programs?machine={machine}"),
+            None,
+        );
     }
     pub fn save_metrics(&mut self) {
         let f = &self.panel;
@@ -629,6 +713,13 @@ impl Workspace {
         }) {
             return;
         }
+        if self.panel.page == Argo && self.panel.argo.review.take().is_some() {
+            return;
+        }
+        if self.panel.page == Helm && !self.panel.helm.preview.is_null() {
+            self.helm_cancel();
+            return;
+        }
         if self.panel.confirm.take().is_some() {
             self.panel.validated = None;
             return;
@@ -640,6 +731,12 @@ impl Workspace {
         }
     }
     pub fn panel_refresh(&mut self) {
+        if self.panel.page == Argo && self.panel.argo.review.is_some() {
+            return;
+        }
+        if self.panel.page == Helm && !self.panel.helm.preview.is_null() {
+            return;
+        }
         if self.panel.pending.is_some() {
             return;
         }
@@ -780,6 +877,10 @@ impl Workspace {
         }
     }
     pub fn panel_response(&mut self, id: u64, res: Response) {
+        if self.panel.page == Argo && self.panel.argo.poll == Some(id) {
+            self.argo_background_result(res);
+            return;
+        }
         let Some((token, stage)) = self.panel.pending else {
             return;
         };
@@ -789,6 +890,10 @@ impl Workspace {
         self.panel.pending = None;
         if self.desk.current().cluster != self.panel.cluster {
             self.panel = Panel::default();
+            return;
+        }
+        if self.panel.page == Argo {
+            self.argo_response(stage, res);
             return;
         }
         if self.panel.page == Create && stage == Stage::Read {
@@ -804,8 +909,15 @@ impl Workspace {
             Ok(v) => v,
         };
         match stage {
+            _ if self.panel.page == Helm => self.helm_result(stage, v),
             _ if self.panel.page == Bulk => self.bulk_response(stage, v),
             _ if self.panel.page == Compare => self.compare_response(v),
+            Stage::Read if self.panel.page == Spaces && v["programs"].is_array() => {
+                self.panel.space.programs = v;
+                self.panel.space.chooser = true;
+                self.panel.space.select_machine = false;
+                self.panel.space.program.clear();
+            }
             Stage::Read if self.panel.page == Settings => {
                 self.panel.first = TextEdit::new(val(&v, "mimirTenant"));
                 self.panel.second = TextEdit::new(val(&v, "mimirNamespace"));
@@ -827,14 +939,47 @@ impl Workspace {
                 self.panel.loaded = true
             }
             Stage::Read | Stage::Conversation if self.panel.page == Chat => {
+                let f = &mut self.panel;
+                if stage == Stage::Conversation && f.history {
+                    // A change to another history entry must leave the open draft intact.
+                    f.data["chats"] = v["chats"].clone();
+                    let id = if v["chat"].is_null() {
+                        &f.chat_delete
+                    } else {
+                        &f.chat_rename
+                    };
+                    if !id.is_empty() && *id == f.focus {
+                        f.data["chat"] = v["chat"].clone();
+                        if v["chat"].is_null() {
+                            f.focus.clear();
+                            f.first = TextEdit::default();
+                        }
+                    }
+                    f.chat_delete.clear();
+                    f.chat_rename.clear();
+                    f.error.clear();
+                    return;
+                }
                 if stage == Stage::Conversation {
-                    self.panel.first = TextEdit::default();
-                    self.panel.focus = val(&v["chat"], "id").into();
+                    f.first = TextEdit::default();
+                    f.focus = val(&v["chat"], "id").into();
+                    f.target = Value::Null;
+                    f.chat_preview = false;
+                    f.chat_hide_cluster = false;
                 }
                 if let Some(agent) = v["chat"]["agentId"].as_str() {
-                    self.panel.agent = agent.into();
+                    f.agent = agent.into();
+                } else if !list(&v, "agents")
+                    .iter()
+                    .any(|a| a["available"] == true && a["id"] == f.agent)
+                {
+                    f.agent = list(&v, "agents")
+                        .iter()
+                        .find(|a| a["available"] == true)
+                        .map(|a| val(a, "id").to_owned())
+                        .unwrap_or_default();
                 }
-                self.panel.data = v
+                f.data = v
             }
             Stage::Conversation => (),
             Stage::Read
@@ -855,7 +1000,14 @@ impl Workspace {
                 self.panel.confirm = Some(Confirm::Apply)
             }
             Stage::Commit if self.panel.page == Spaces => {
-                self.panel.second = TextEdit::default();
+                if v["created"] == true {
+                    self.panel.second = TextEdit::default();
+                    self.panel.doc = TextEdit::default();
+                    self.panel.filter = TextEdit::default();
+                    self.panel.space = SpaceForm::default();
+                }
+                self.panel.space.rename = None;
+                self.panel.space.title = TextEdit::default();
                 self.panel_load();
             }
             Stage::Commit => {
@@ -893,6 +1045,10 @@ impl Workspace {
             return true;
         }
         if self.panel.confirm.is_some() {
+            return true;
+        }
+        if e.is_command('s') && self.panel.page == Helm && self.panel.section == "edit" {
+            self.helm_review("upgrade", 0);
             return true;
         }
         if e.is_command('s') && self.panel.page.editor() {
@@ -958,6 +1114,9 @@ fn demo(s: &Workspace) -> Value {
         Helm if s.panel.focus.is_empty() => {
             json!([{"name":"checkout","namespace":"shop","chart":"shop-chart","chartVersion":"1.0.0","revision":2,"status":"deployed"}])
         }
+        Helm if s.panel.section == "edit" => json!({"yaml":"replicas: 2\n"}),
+        Helm if s.panel.section == "detail" => s.panel.helm.release.clone(),
+        Helm if s.panel.section == "values" => json!({"replicas":2}),
         Helm => {
             json!({"entries":[{"revision":2,"status":"deployed","chart":"shop-chart"},{"revision":1,"status":"superseded","chart":"shop-chart"}],"manifest":"# Offline demo","replicas":2})
         }

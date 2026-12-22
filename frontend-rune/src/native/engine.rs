@@ -211,7 +211,11 @@ impl Api {
             .header("Content-Type", "application/json")
             .config()
             .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(32)))
+            .timeout_global(Some(Duration::from_secs(if path == "workspace/helm" {
+                360
+            } else {
+                32
+            })))
             .build()
             .send(serde_json::to_vec(&body).map_err(|_| "Could not encode the request")?),
             Method::Get | Method::Delete => (if method == Method::Get {

@@ -25,8 +25,9 @@ func chatRoutes(v *gin.RouterGroup) {
 	})
 	v.POST("/workspace/chat", func(c *gin.Context) {
 		var req struct {
-			Cluster, Op, ID, Agent, Text string
-			Target                       reference
+			Cluster, Op, ID, Agent, Text, Title string
+			IncludeCluster                      bool
+			Target                              reference
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
 		if c.ShouldBindJSON(&req) != nil || req.Cluster == "" {
@@ -79,7 +80,14 @@ func chatRoutes(v *gin.RouterGroup) {
 			}
 			var chips []investigate.ContextChip
 			if t := req.Target; t.Kind != "" && t.Name != "" {
-				chips = []investigate.ContextChip{{Type: "resource", Cluster: req.Cluster, Label: t.Kind + " " + t.Namespace + "/" + t.Name, Kind: t.Kind, APIVersion: t.APIVersion, Namespace: t.Namespace, Name: t.Name}}
+				name := t.Name
+				if t.Namespace != "" {
+					name = t.Namespace + "/" + name
+				}
+				chips = []investigate.ContextChip{{Type: "resource", Cluster: req.Cluster, Label: t.Kind + " " + name, Kind: t.Kind, APIVersion: t.APIVersion, Namespace: t.Namespace, Name: t.Name}}
+			}
+			if req.IncludeCluster && chat == nil {
+				chips = append(chips, investigate.ContextChip{Type: "cluster", Cluster: req.Cluster, Label: req.Cluster})
 			}
 			if chat == nil {
 				if req.Agent != "codex" && req.Agent != "claude" {
@@ -99,6 +107,16 @@ func chatRoutes(v *gin.RouterGroup) {
 				return
 			}
 			err = m.Cancel(req.ID)
+			if err == nil {
+				chat, err = get()
+			}
+		case "rename":
+			title := strings.TrimSpace(req.Title)
+			if chat == nil || title == "" {
+				c.JSON(400, gin.H{"error": "Select a conversation and enter a title."})
+				return
+			}
+			err = m.Rename(req.ID, title)
 			if err == nil {
 				chat, err = get()
 			}

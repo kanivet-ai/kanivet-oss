@@ -48,6 +48,8 @@ func reports(r *gin.Engine, client *k8s.Client, h *api.Handler, watches *watcher
 	v.GET("/compare/baselines", diff.Baselines)
 	helmAPI := helm.NewHandler(hs)
 	v.GET("/helm/releases", helmAPI.ListReleases)
+	v.GET("/helm/releases/:namespace/:name", helmAPI.GetRelease)
+	v.POST("/workspace/helm", helmActions(hs))
 	v.GET("/helm/releases/:namespace/:name/history", helmAPI.GetReleaseHistory)
 	v.GET("/helm/releases/:namespace/:name/values", helmAPI.GetReleaseValues)
 	v.GET("/helm/releases/:namespace/:name/manifest", helmAPI.GetReleaseManifest)

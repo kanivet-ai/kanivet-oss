@@ -23,6 +23,10 @@ cases.update({
     'objects':(['Custom Resources','api-core/v1-pods'],'object-0'),
     'events':(['Events'],'panel-filter'),
     'certificates':(['Certificates','report-row-0'],'panel-filter'),
+    'argo':(['Apps Overview'],'argo-search'),
+    'argo-detail':(['Apps Overview','argo-open-argocd/checkout'],'argo-tab-Resources'),
+    'helm-editor':(['Helm Releases','report-row-0','helm-edit'],'helm-preview'),
+    'helm-list':(['Helm Releases'],'report-row-0'),
     'helm':(['Helm Releases','report-row-0'],'report-values'),
     'issues':(['issues','report-row-0'],'panel-filter'),
 })
@@ -32,7 +36,7 @@ for compact,size in [(False,'1440x900'),(True,'900x560')]:
         script=out/(key+'-script.json')
         actions=[]
         t=.25
-        if name in ['events','certificates','helm','catalog','objects','access','finops','rightsizing','cluster-settings']:
+        if name.startswith(('argo','helm')) or name in ['events','certificates','catalog','objects','access','finops','rightsizing','cluster-settings']:
             actions=[dict(t=.1,type='click',key='tree-search'),dict(t=.25,type='type',text=keys[0][:5])]
             t=1.35
         actions.extend(dict(t=t+i*.25,type='click',key=k) for i,k in enumerate(keys))
@@ -53,15 +57,19 @@ for compact,size in [(False,'1440x900'),(True,'900x560')]:
         if name=='add-sso':
             url, region, login = [items[item]['rect'] for item in ('portal-url','portal-region','login-portal')]
             assert url[1] < region[1] < login[1] and url[2]==region[2]==login[2], (key,url,region,login)
-        if name=='aws-folded':
+        if name in ('aws-folded','aws-collapse-selected'):
             assert 'source-aws-demo-east' not in items
+            assert items['discover']['fill'].endswith('ff')==(name=='aws-collapse-selected')
         elif required.startswith('source-'):
             selected=name in ('aws-selected','aws-all','gcp','azure')
             assert items['discover']['fill'].endswith('ff')==selected, (key, 'discover state')
-            assert items[required]['fill'].endswith('2e')==selected, (key, 'source selection')
+            assert items[required]['fill'].endswith('1f' if compact else '2e')==selected, (key, 'source selection')
         if sidebar:
             assert required in items
-            assert ('sidebar-count-pods' in items)==(name!='folded')
+            assert ('sidebar-count-pods' in items)==(name not in ('folded','resources-closed','insights-closed'))
+            if name in ('resources-closed','insights-closed'):
+                assert 'workloads' not in items
+                assert ('Changes' in items)==(name=='resources-closed')
             print('Passed',key,size,required)
             continue
         close='cancel' if picker else 'panel-close'

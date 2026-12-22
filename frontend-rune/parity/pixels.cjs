@@ -78,7 +78,8 @@ function diff(name, ref, native, action, repeat) {
     path.join(folder, name + '-diff.png'),
     nativeImage.createFromBitmap(diff, { width: w, height: h }).toPNG(),
   );
-  const src = read(ref + '.json').elements,
+  const reference = read(ref + '.json');
+  const src = reference.elements,
     target = read(native + '.json').elements;
   const components = [];
   if (/^(aws|gcp|azure)(-|$)/.test(name)) {
@@ -89,9 +90,14 @@ function diff(name, ref, native, action, repeat) {
     const selected = choices.map((e) => e.key.endsWith(' selected'));
     const checked = nativeChoices.map((e) => e.fill.endsWith('2e'));
     const discover = target.find((e) => e.key === 'discover');
+    // A folded group has no rows. Compare the actual command state even
+    // when the checked inputs have been unmounted by both renderers.
+    const expected = reference.controls.find(
+      (e) => e.role === 'button' && e.name === 'Discover Clusters',
+    );
     if (
       JSON.stringify(selected) !== JSON.stringify(checked) ||
-      discover?.fill.endsWith('ff') !== selected.some(Boolean)
+      !discover || !expected || discover.fill.endsWith('ff') !== !expected.disabled
     ) {
       throw Error(
         'Source selection mismatch ' +

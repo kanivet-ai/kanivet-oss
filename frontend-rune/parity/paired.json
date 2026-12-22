@@ -306,5 +306,107 @@
       ]
     ],
     "required": "compare-diff"
+  },
+  "chat-history": {
+    "scene": "detail",
+    "steps": [
+      [
+        "ask",
+        ".ai-investigate-action"
+      ],
+      [
+        "history-chats",
+        "[aria-label=\"Past chats\"]"
+      ]
+    ],
+    "required": "history-chats"
+  },
+  "chat-context": {
+    "scene": "detail",
+    "steps": [
+      [
+        "ask",
+        ".ai-investigate-action"
+      ],
+      [
+        "review-context",
+        ".ai-composer summary"
+      ]
+    ],
+    "required": "question"
+  },
+  "chat-detach": {
+    "scene": "detail",
+    "steps": [
+      [
+        "ask",
+        ".ai-investigate-action"
+      ],
+      [
+        "detach",
+        ".ai-ctx-chip.is-resource .ai-ctx-x"
+      ]
+    ],
+    "required": "question"
+  },
+  "aws-clear": {
+    "scene": "picker",
+    "steps": [
+      [
+        "picker-tab-2",
+        ".cluster-selector-modal-tab:nth-child(3)"
+      ],
+      [
+        "select-config",
+        ".cloud-profile-group-header input"
+      ],
+      [
+        "select-config",
+        ".cloud-profile-group-header input"
+      ]
+    ],
+    "required": "source-aws-demo-east"
+  },
+  "aws-collapse-selected": {
+    "scene": "picker",
+    "steps": [
+      [
+        "picker-tab-2",
+        ".cluster-selector-modal-tab:nth-child(3)"
+      ],
+      [
+        "select-config",
+        ".cloud-profile-group-header input"
+      ],
+      [
+        "source-config",
+        ".cloud-profile-group-header"
+      ]
+    ],
+    "required": "source-config"
+  },
+  "resources-closed": {
+    "scene": "pods",
+    "steps": [
+      [
+        "section-resources",
+        ".tree-section-resources .tree-section-header"
+      ]
+    ],
+    "required": "section-insights"
+  },
+  "insights-closed": {
+    "scene": "pods",
+    "steps": [
+      [
+        "section-resources",
+        ".tree-section-resources .tree-section-header"
+      ],
+      [
+        "section-insights",
+        ".tree-section-insights .tree-section-header"
+      ]
+    ],
+    "required": "section-assurance"
   }
 }

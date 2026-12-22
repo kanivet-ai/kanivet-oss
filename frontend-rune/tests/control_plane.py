@@ -151,14 +151,33 @@ current-context: kanivet-test
         kube('create','-f','-',obj=dict(apiVersion='v1',kind='Secret',type='kubernetes.io/tls',
             metadata={'name':'test-certificate','namespace':'shop'},
             stringData={'tls.crt':(home/'server.pem').read_text(),'tls.key':'fixture-only'}))
-        # Match Helm v3's compressed release storage format for list and history reads.
+        # A self-contained v3 chart. Its only managed resource needs no controller.
+        template = """apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo
+  namespace: shop
+  labels:
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    meta.helm.sh/release-name: demo
+    meta.helm.sh/release-namespace: shop
+data:
+  replicas: "{{ .Values.replicas }}"
+"""
+        kube('create','-f','-',obj=dict(apiVersion='v1',kind='ConfigMap',
+            metadata={'name':'demo','namespace':'shop','labels':{'app.kubernetes.io/managed-by':'Helm'},
+                      'annotations':{'meta.helm.sh/release-name':'demo','meta.helm.sh/release-namespace':'shop'}},
+            data={'replicas':'2'}))
         for revision in (1,2):
             status='deployed' if revision==2 else 'superseded'
             now=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())
             release=dict(name='demo',namespace='shop',version=revision,
-                chart={'metadata':{'name':'shop-chart','version':'1.0.0','appVersion':'1.0'}},
+                chart={'metadata':{'name':'shop-chart','version':'1.0.0','appVersion':'1.0','apiVersion':'v2'},
+                       'values':{'replicas':1,'defaultColor':'blue'},
+                       'templates':[{'name':'templates/demo.yaml','data':base64.b64encode(template.encode()).decode()}]},
                 info={'status':status,'first_deployed':now,'last_deployed':now,'description':'Test release'},
-                config={'replicas':revision},manifest='apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\n')
+                config={'replicas':revision},manifest=template.replace('{{ .Values.replicas }}',str(revision)))
             encoded=base64.b64encode(gzip.compress(json.dumps(release).encode())).decode()
             kube('create','-f','-',obj=dict(apiVersion='v1',kind='Secret',type='helm.sh/release.v1',
                  metadata={'name':f'sh.helm.release.v1.demo.v{revision}','namespace':'shop',
@@ -172,6 +191,21 @@ current-context: kanivet-test
         kube('wait','--for=condition=Established','crd/policies.preview.example.org','--timeout=12s')
         kube('create','-f','-',obj=dict(apiVersion='preview.example.org/v1alpha1',kind='PreviewPolicy',
              metadata={'name':'preview-rule','namespace':'shop'}))
+        # Application status fixtures only. No Argo controller, credentials or repository.
+        kube('create','-f','-',obj=dict(apiVersion='apiextensions.k8s.io/v1',kind='CustomResourceDefinition',
+            metadata={'name':'applications.argoproj.io'},spec={
+            'group':'argoproj.io','names':{'kind':'Application','plural':'applications','singular':'application'},
+            'scope':'Namespaced','versions':[{'name':'v1alpha1','served':True,'storage':True,
+            'schema':{'openAPIV3Schema':{'type':'object','x-kubernetes-preserve-unknown-fields':True}}}]}))
+        kube('wait','--for=condition=Established','crd/applications.argoproj.io','--timeout=12s')
+        for app,health,sync in [('store-app','Degraded','OutOfSync'),('metrics-app','Healthy','Synced')]:
+            kube('create','-f','-',obj=dict(apiVersion='argoproj.io/v1alpha1',kind='Application',
+                metadata={'name':app,'namespace':'shop'},
+                spec={'project':app,'source':{'repoURL':f'https://example.invalid/{app}.git','path':'deploy','targetRevision':'main'},
+                      'destination':{'namespace':'shop','name':'in-cluster'}},
+                status={'sync':{'status':sync,'revision':'abcd1234'},'health':{'status':health},
+                        'resources':[{'kind':'ConfigMap','name':'fixture','namespace':'shop','status':sync,'health':{'status':health}}],
+                        'history':[{'id':1,'revision':'old'},{'id':2,'revision':'abcd1234'}]}))
         echo=server(root/'target/workspace/fixture-kubelet')
         for _ in range(60):
             if (home/'kubelet-port').exists():break

@@ -283,6 +283,8 @@ fn live() {
         rt.state.panel.data["terminals"][0]["space"],
         "Persistent fixture"
     );
+    assert_eq!(rt.state.panel.data["terminals"][0]["cwd"], "/fixture");
+    assert_eq!(rt.state.panel.data["terminals"][0]["title"], "zsh");
     for _ in 0..2 {
         click(&mut rt, "attach-t1");
         console_wait(&mut rt, "Space ready");
@@ -292,9 +294,56 @@ fn live() {
         click(&mut rt, "spaces");
         success(&mut rt);
     }
+    click(&mut rt, "space-pin-t1");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.data["terminals"][0]["pinned"], true);
+    click(&mut rt, "space-keep-t1");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.data["terminals"][0]["keep"], false);
+    click(&mut rt, "space-rename-t1");
+    rt.update(|s, _| s.panel.space.title = TextEdit::default());
+    input(&mut rt, "space-title", "My session");
+    click(&mut rt, "space-save-title");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.data["terminals"][0]["title"], "My session");
+    click(&mut rt, "space-add-t1");
+    assert_eq!(rt.state.panel.doc.text, "/fixture");
+    click(&mut rt, "space-agents");
+    success(&mut rt);
+    assert!(rt.find("space-agent-claude").is_none());
+    click(&mut rt, "space-agent-codex");
+    click(&mut rt, "space-recovery");
+    click(&mut rt, "new-space");
+    success(&mut rt);
+    let rows = inventory::list(&rt.state.panel.data, "terminals");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["spaceId"], rows[1]["spaceId"]);
+    assert_eq!(rows[1]["program"], "codex");
+    assert_eq!(rows[1]["keep"], false);
+    assert_eq!(rows[1]["pinned"], false);
+    input(&mut rt, "panel-filter", "WORKING");
+    assert!(rt.find("attach-t1").is_none() && rt.find("attach-t2").is_some());
+    click(&mut rt, "space-agents");
+    success(&mut rt);
+    assert!(rt.find("space-agent-cursor").is_some());
+    assert!(rt.find("space-agent-claude").is_none());
+    click(&mut rt, "space-shell");
+    input(&mut rt, "space-name", "Remote fixture");
+    input(&mut rt, "space-cwd", "/local-only");
+    click(&mut rt, "space-machine");
+    click(&mut rt, "space-host-fixture-remote");
+    assert!(rt.state.panel.doc.text.is_empty());
+    assert!(rt.state.panel.space.programs.is_null());
+    click(&mut rt, "new-space");
+    success(&mut rt);
+    assert_eq!(
+        rt.state.panel.data["terminals"][2]["machine"],
+        "fixture-remote"
+    );
+    assert_eq!(rt.state.panel.data["terminals"][2]["cwd"], "/remote");
     click(&mut rt, "panel-close");
     println!(
-        "Passed Spaces create, framed attach, early data, resize, credit, input, detach and reattach with a local peer"
+        "Passed Spaces local and remote home, PATH and fallback, grouped agent tab, rename, recovery, pin, filter, framed attach, early data, resize, credit, input, detach and reattach with a local peer"
     );
     click(&mut rt, "ask");
     success(&mut rt);
@@ -618,6 +667,48 @@ fn live() {
     click(&mut rt, "panel-close");
     println!("Passed access summary, risks, metrics settings save and reload");
 
+    report(&mut rt, "Apps Overview");
+    assert_eq!(inventory::list(&rt.state.panel.data, "items").len(), 2);
+    click(&mut rt, "argo-filter-OutOfSync");
+    assert!(rt.find("argo-open-shop/metrics-app").is_none());
+    input(&mut rt, "argo-search", "STORE-APP.GIT");
+    click(&mut rt, "argo-open-shop/store-app");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.target["health"], "Degraded");
+    assert_eq!(rt.state.panel.target["syncStatus"], "OutOfSync");
+    click(&mut rt, "argo-tab-Resources");
+    assert_eq!(rt.state.panel.target["resources"][0]["kind"], "ConfigMap");
+    input(&mut rt, "argo-resource-search", "fixture");
+    click(&mut rt, "panel-refresh");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.target["resources"][0]["name"], "fixture");
+    click(&mut rt, "argo-sync");
+    click(&mut rt, "argo-option-dry-run");
+    click(&mut rt, "argo-scope-0");
+    let payload = rt.state.panel.argo_commit_payload().unwrap();
+    assert_eq!(payload["target"]["name"], "store-app");
+    assert_eq!(payload["options"]["resources"][0]["name"], "fixture");
+    assert_eq!(payload["options"]["dryRun"], true);
+    click(&mut rt, "argo-cancel");
+    click(&mut rt, "argo-tab-History");
+    click(&mut rt, "argo-rollback-1");
+    click(&mut rt, "argo-cancel");
+    click(&mut rt, "argo-tab-Diff");
+    complete(&mut rt);
+    assert!(
+        rt.state
+            .panel
+            .error
+            .contains("Could not verify an Argo CD API server")
+    );
+    click(&mut rt, "argo-back");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.filter.text, "STORE-APP.GIT");
+    click(&mut rt, "panel-close");
+    println!(
+        "Passed Argo CD Apps Overview, filters, inspector, resources, reload, sync and rollback cancellation and missing server handling"
+    );
+
     report(&mut rt, "Certificates");
     let certs = inventory::list(&rt.state.panel.data["data"], "certificates");
     assert!(
@@ -637,13 +728,108 @@ fn live() {
     click(&mut rt, "report-values");
     success(&mut rt);
     assert_eq!(rt.state.panel.data["replicas"], 2);
+    assert!(rt.state.panel.data["defaultColor"].is_null());
+    click(&mut rt, "helm-computed");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.data["defaultColor"], "blue");
     click(&mut rt, "report-manifest");
     success(&mut rt);
     assert!(inventory::val(&rt.state.panel.data, "manifest").contains("ConfigMap"));
+    click(&mut rt, "report-detail");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.data["chartMetadata"]["name"], "shop-chart");
+    assert_eq!(rt.state.panel.data["resources"][0]["kind"], "ConfigMap");
     click(&mut rt, "all-releases");
     success(&mut rt);
+    click(&mut rt, "report-row-0");
+    success(&mut rt);
+    println!(
+        "Passed Helm discovery, two revisions, user and computed values, manifest and managed resources"
+    );
+    click(&mut rt, "helm-edit");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.doc.text.trim(), "replicas: 2");
+    for invalid in ["replicas: 3\nreplicas: 4\n", "a: 1\n---\nb: 2", "[1,2]"] {
+        rt.update(|s, _| s.panel.doc = TextEdit::new(invalid));
+        settle(&mut rt);
+        click(&mut rt, "helm-preview");
+        complete(&mut rt);
+        assert!(
+            rt.state.panel.error.contains("YAML"),
+            "{}",
+            rt.state.panel.error
+        );
+        assert!(rt.state.panel.helm.preview.is_null());
+    }
+    rt.update(|s, _| s.panel.doc = TextEdit::new("replicas: 3\n"));
+    settle(&mut rt);
+    click(&mut rt, "helm-preview");
+    success(&mut rt);
+    assert!(inventory::val(&rt.state.panel.helm.preview, "manifest").contains("replicas: \"3\""));
+    click(&mut rt, "helm-cancel");
+    assert!(rt.state.panel.dirty());
+    assert_eq!(rt.state.panel.doc.text.trim(), "replicas: 3");
+    let source = rt.state.panel.helm.source.clone();
+    rt.update(|s, _| s.panel.helm.source = "another-release".into());
+    click(&mut rt, "helm-preview");
+    complete(&mut rt);
+    assert!(rt.state.panel.error.contains("changed"));
+    rt.update(|s, _| s.panel.helm.source = source);
+    click(&mut rt, "helm-preview");
+    success(&mut rt);
+    let mut stale = rt.state.panel.helm_request("upgrade");
+    stale["ticket"] = rt.state.panel.helm.preview["ticket"].clone();
+    stale["yaml"] = serde_json::json!("replicas: 8");
+    rt.update(|s, _| {
+        s.helm_cancel();
+        s.dispatch(actions::Stage::Commit, "workspace/helm".into(), Some(stale));
+    });
+    complete(&mut rt);
+    assert!(rt.state.panel.error.contains("request changed"));
+    println!(
+        "Passed Helm invalid YAML, dry run, cancellation, stale editor and changed payload rejection"
+    );
+    click(&mut rt, "helm-preview");
+    success(&mut rt);
+    click(&mut rt, "helm-confirm");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.data["entries"][0]["revision"], 3);
+    click(&mut rt, "report-values");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.data["replicas"], 3);
+    click(&mut rt, "report-history");
+    success(&mut rt);
+    click(&mut rt, "helm-rollback-2");
+    success(&mut rt);
+    click(&mut rt, "helm-cancel");
+    assert_eq!(rt.state.panel.helm.revision, 3);
+    click(&mut rt, "helm-rollback-2");
+    success(&mut rt);
+    click(&mut rt, "helm-confirm");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.data["entries"][0]["revision"], 4);
+    click(&mut rt, "report-values");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.data["replicas"], 2);
+    println!("Passed Helm upgrade to revision 3 and rollback to revision 2 as revision 4");
+    click(&mut rt, "helm-uninstall");
+    success(&mut rt);
+    click(&mut rt, "helm-cancel");
+    assert_eq!(rt.state.panel.helm.revision, 4);
+    click(&mut rt, "helm-uninstall");
+    success(&mut rt);
+    click(&mut rt, "helm-confirm");
+    success(&mut rt);
+    assert!(rt.state.panel.focus.is_empty());
+    assert!(
+        rt.state
+            .panel
+            .data
+            .as_array()
+            .is_none_or(|rows| rows.is_empty())
+    );
     click(&mut rt, "panel-close");
-    println!("Passed Helm discovery, two revisions, values, manifest and back");
+    println!("Passed Helm uninstall cancellation, confirmation and release removal");
     report(&mut rt, "Changes");
     assert!(rt.state.panel.data["collected"].is_string());
     click(&mut rt, "panel-close");
@@ -1119,10 +1305,16 @@ fn providers() {
     done(&mut rt);
     click(&mut rt, "accounts-0");
     done(&mut rt);
+    let selected = |s: &Workspace| s.manager.chosen.values().any(|ids| ids.contains("123"));
+    assert!(selected(&rt.state));
     click(&mut rt, "account-0-123");
+    assert!(!selected(&rt.state));
+    click(&mut rt, "account-0-123");
+    assert!(selected(&rt.state));
     click(&mut rt, "discover");
     done(&mut rt);
     assert_eq!(rt.state.manager.results.len(), 2);
+    click(&mut rt, "role-select-0");
     click(&mut rt, "role-0-operator");
     click(&mut rt, "import-all");
     click(&mut rt, "confirm-import");

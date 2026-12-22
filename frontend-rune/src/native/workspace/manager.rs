@@ -55,6 +55,7 @@ pub struct Manager {
     pub sources: [Vec<Value>; 3],
     pub selected: [BTreeSet<String>; 3],
     pub folded_profiles: BTreeSet<String>,
+    pub expanded_sessions: BTreeSet<String>,
     pub accounts: BTreeMap<String, Vec<Value>>,
     pub chosen: BTreeMap<String, BTreeSet<String>>,
     pub add_sso: bool,
@@ -69,9 +70,12 @@ pub struct Manager {
     pub discovered_at: Option<u64>,
     pub cache: Value,
     pub roles: BTreeMap<String, String>,
+    pub role_choice: Option<(usize, usize)>,
     pub imported: BTreeSet<String>,
     pub importing: Option<Vec<Value>>,
     pub batch: String,
+    pub import_ids: BTreeSet<String>,
+    pub batch_completed: usize,
     pub message: String,
     pub error: String,
     running: BTreeMap<u64, Value>,
@@ -293,6 +297,64 @@ impl Manager {
         self.cache_results(at);
     }
 
+    pub fn session_usable(session: &Value) -> bool {
+        match val(session, "state") {
+            "active" | "refreshable" => true,
+            "expired" | "signed_out" => false,
+            _ => session["isValid"] == true,
+        }
+    }
+
+    pub fn session_status(session: &Value) -> String {
+        match val(session, "state") {
+            "refreshable" => "Renewing…".into(),
+            "expired" => "Expired · sign in".into(),
+            _ if !Self::session_usable(session) => "Not signed in".into(),
+            _ if session["refreshable"] == true => "renews automatically".into(),
+            _ => {
+                let Some(exp) = session["expiresAt"].as_u64() else {
+                    return "Signed in".into();
+                };
+                let seconds = (exp / 1000).saturating_sub(Self::now());
+                let hours = seconds / 3600;
+                let minutes = seconds / 60 % 60;
+                match seconds {
+                    0 => "expired".into(),
+                    1..3600 => format!("{}m left", minutes.max(1)),
+                    3600..86400 => format!("{hours}h {minutes}m left"),
+                    _ => format!("{}d {}h left", hours / 24, hours % 24),
+                }
+            }
+        }
+    }
+
+    fn valid_portal(auth: &Value, url: &str) -> bool {
+        list(&auth["aws"], "sessions")
+            .iter()
+            .any(|r| r["startUrl"] == url && Self::session_usable(r))
+    }
+
+    pub fn toggle_accounts(&mut self, url: &str) {
+        let Some(accounts) = self.accounts.get(url) else {
+            return;
+        };
+        let selected = self.chosen.entry(url.into()).or_default();
+        if selected.len() == accounts.len() {
+            selected.clear()
+        } else {
+            *selected = accounts
+                .iter()
+                .map(|r| val(r, "accountId").to_owned())
+                .collect();
+        }
+    }
+
+    fn profiles(&mut self, source: &Value) {
+        self.sources[0] = list(source, "profiles").to_vec();
+        self.sources[0].sort_by_cached_key(|r| val(r, "name").to_lowercase());
+        self.refresh_scopes(0)
+    }
+
     fn refresh_scopes(&mut self, provider: usize) {
         let key = if provider == 0 { "name" } else { "id" };
         let rows = &self.sources[provider];
@@ -323,6 +385,8 @@ impl Manager {
         self.kubeconfigs.clear();
         self.job = None;
         self.batch.clear();
+        self.import_ids.clear();
+        self.role_choice = None;
         self.importing = None;
     }
     pub fn busy(&self) -> bool {
@@ -359,6 +423,64 @@ impl Manager {
     pub fn importable(&self, r: &Value) -> bool {
         !self.imported(r) && !(r["accessChecked"] == true && r["hasAccess"] == false)
     }
+    pub fn role<'a>(&'a self, row: &'a Value) -> Option<&'a str> {
+        let options = list(row, "availableRoles");
+        self.roles
+            .get(val(row, "id"))
+            .map(String::as_str)
+            .filter(|role| options.iter().any(|r| r.as_str() == Some(role)))
+            .or_else(|| options.first()?.as_str())
+    }
+
+    pub fn choose_role(&mut self, index: usize, choice: usize) {
+        self.role_choice = None;
+        let Some(row) = self.results.get(index) else {
+            return;
+        };
+        if self.imported(row) || self.busy() {
+            return;
+        }
+        if let Some(role) = row["availableRoles"][choice].as_str() {
+            self.roles.insert(val(row, "id").into(), role.into());
+        }
+    }
+
+    fn import_progress(&mut self, job: &Value) {
+        self.batch_completed = job["completed"].as_u64().unwrap_or_default() as usize;
+        if job["inProgress"] == true {
+            return;
+        }
+        let mut successful = BTreeSet::new();
+        let mut errors = Vec::new();
+        for r in list(job, "results") {
+            if r["success"] == true {
+                successful.insert(val(r, "clusterId"));
+            } else {
+                errors.push(format!("{} · {}", val(r, "name"), val(r, "error")));
+            }
+        }
+        let failed = job["failed"].as_u64().unwrap_or_default();
+        let count = job["successful"]
+            .as_u64()
+            .unwrap_or(successful.len() as u64);
+        for row in &mut self.results {
+            let id = val(row, "id");
+            if self.import_ids.contains(id) && (failed == 0 || successful.contains(id)) {
+                row["isImported"] = json!(true);
+            }
+        }
+        self.batch.clear();
+        self.import_ids.clear();
+        self.message = format!("Successfully imported {count} cluster(s)");
+        if failed > 0 {
+            self.error = if errors.is_empty() {
+                format!("{failed} cluster(s) failed")
+            } else {
+                errors.join("\n")
+            };
+        }
+    }
+
     fn import_request(&self, r: &Value) -> Value {
         let mut req = json!({"clusterId":r["id"]});
         for k in [
@@ -375,12 +497,7 @@ impl Manager {
                 req[k] = json!(v)
             }
         }
-        if let Some(role) = self
-            .roles
-            .get(val(r, "id"))
-            .map(String::as_str)
-            .or_else(|| r["availableRoles"][0].as_str())
-        {
+        if let Some(role) = self.role(r) {
             req["ssoRoleName"] = json!(role)
         }
         req
@@ -472,13 +589,39 @@ impl Workspace {
         self.desk.picker = None;
         self.picker_page = 0;
         self.manager.importing = None;
+        self.manager.role_choice = None;
         self.manager.portal_confirm = None;
         self.manager.portal_menu = None;
     }
     pub fn picker_tab(&mut self, page: usize) {
         self.manager.region_choice = None;
+        self.manager.role_choice = None;
         if self.picker_page != page {
             self.stop_discovery();
+        }
+        if page == 2 && self.picker_page != page {
+            // CloudDiscovery remounts on tab entry. Preserve cached results and
+            // pending browser logins, never carry scope choices across visits.
+            let m = &mut self.manager;
+            m.provider = 0;
+            m.selected = Default::default();
+            m.folded_profiles.clear();
+            m.accounts.clear();
+            m.expanded_sessions.clear();
+            m.chosen.clear();
+            m.roles.clear();
+            if !m.busy() {
+                m.message.clear()
+            }
+            m.pending
+                .retain(|_, t| !matches!(t, Accounts(_) | Projects | Subscriptions));
+            if !m.busy() {
+                m.add_sso = false;
+                m.portal = TextEdit::default();
+                m.region = TextEdit::new(REGIONS[0].1);
+                m.portal_menu = None;
+                m.portal_confirm = None;
+            }
         }
         self.picker_page = page;
         self.manager.error.clear();
@@ -618,9 +761,9 @@ impl Workspace {
         if self.demo {
             let f = &fixture::DATA["cloud"];
             self.manager.auth = f["auth"].clone();
-            self.manager.sources =
-                ["profiles", "projects", "subscriptions"].map(|k| list(f, k).to_vec());
-            self.manager.sources[0].sort_by(|a, b| val(a, "name").cmp(val(b, "name")));
+            self.manager.profiles(f);
+            self.manager.sources[1] = list(f, "projects").to_vec();
+            self.manager.sources[2] = list(f, "subscriptions").to_vec();
             return;
         }
         self.read_picker(Auth, "cloud/auth?force=1");
@@ -629,6 +772,7 @@ impl Workspace {
     }
     pub fn provider(&mut self, i: usize) {
         self.manager.region_choice = None;
+        self.manager.role_choice = None;
         if self.manager.provider != i {
             self.stop_discovery();
             self.manager.importing = None;
@@ -716,7 +860,10 @@ impl Workspace {
             "save" => (
                 Method::Put,
                 "cloud/aws/sso/session/label".to_owned(),
-                json!({"startUrl":url,"label":self.manager.portal_label.text.trim()}),
+                json!({"startUrl":url,"label":match self.manager.portal_label.text.trim() {
+                    ""=>url.trim_start_matches("https://").split(['.',':','/']).next().unwrap_or_default(),
+                    label=>label
+                }}),
             ),
             "refresh" => (
                 Method::Post,
@@ -742,13 +889,16 @@ impl Workspace {
         self.manage(SavePortal, method, &path, body)
     }
     pub fn accounts(&mut self, url: &str) {
-        if self.manager.accounts.remove(url).is_none() {
+        let m = &mut self.manager;
+        if !Manager::valid_portal(&m.auth, url) || m.expanded_sessions.remove(url) {
+            return;
+        }
+        m.expanded_sessions.insert(url.into());
+        if !m.accounts.contains_key(url) {
             self.read_picker(
                 Accounts(url.into()),
                 &format!("cloud/aws/sso/accounts?startUrl={}", enc(url)),
             );
-        } else {
-            self.manager.chosen.remove(url);
         }
     }
     pub fn poll_manager(&mut self) {
@@ -792,6 +942,7 @@ impl Workspace {
             .map(|(_, r)| self.manager.import_request(r))
             .collect();
         if !rows.is_empty() {
+            self.manager.role_choice = None;
             self.manager.importing = Some(rows)
         }
     }
@@ -802,6 +953,13 @@ impl Workspace {
         let Some(rows) = self.manager.importing.take() else {
             return;
         };
+        self.manager.error.clear();
+        self.manager.message.clear();
+        self.manager.import_ids = rows
+            .iter()
+            .map(|r| val(r, "clusterId").to_owned())
+            .collect();
+        self.manager.batch_completed = 0;
         if rows.len() == 1 {
             self.manage(Import, Method::Post, "cloud/import", rows[0].clone())
         } else {
@@ -811,6 +969,9 @@ impl Workspace {
                 "cloud/import/batch",
                 json!({"clusters":rows}),
             )
+        }
+        if !self.manager.busy() {
+            self.manager.import_ids.clear();
         }
     }
     fn imported(&mut self) {
@@ -831,8 +992,9 @@ impl Workspace {
                 if matches!(t, Login(_) | Cancel) {
                     m.job = None
                 }
-                if t == Progress {
-                    m.batch.clear()
+                if matches!(t, Import | Batch | Progress) {
+                    m.batch.clear();
+                    m.import_ids.clear();
                 }
                 m.error = e;
                 return;
@@ -895,11 +1057,7 @@ impl Workspace {
                     .retain(|_, a| !matches!(a, Groups | Assignments | Aliases));
                 self.load_groups();
             }
-            Profiles => {
-                m.sources[0] = list(&v, "profiles").to_vec();
-                m.sources[0].sort_by(|a, b| val(a, "name").cmp(val(b, "name")));
-                m.refresh_scopes(0)
-            }
+            Profiles => m.profiles(&v),
             Projects => {
                 m.sources[1] = list(&v, "projects").to_vec();
                 m.refresh_scopes(1)
@@ -909,7 +1067,22 @@ impl Workspace {
                 m.refresh_scopes(2)
             }
             Accounts(url) => {
-                m.accounts.insert(url, list(&v, "accounts").to_vec());
+                // A response may race sign-out or removal of its portal.
+                if !Manager::valid_portal(&m.auth, &url) {
+                    return;
+                }
+                let mut accounts = list(&v, "accounts").to_vec();
+                accounts.retain(|a| !val(a, "accountId").is_empty());
+                accounts.sort_by_cached_key(|a| val(a, "accountName").to_lowercase());
+                let ids: BTreeSet<_> = accounts
+                    .iter()
+                    .map(|r| val(r, "accountId").to_owned())
+                    .collect();
+                m.chosen
+                    .entry(url.clone())
+                    .and_modify(|chosen| chosen.retain(|id| ids.contains(id)))
+                    .or_insert(ids);
+                m.accounts.insert(url, accounts);
             }
             Imported => {
                 m.imported = list(&v, "clusters")
@@ -926,13 +1099,19 @@ impl Workspace {
                         m.selected[idx].clear();
                     }
                 }
-                let valid = |url: &String| {
-                    list(&v["aws"], "sessions")
-                        .iter()
-                        .any(|r| r["startUrl"] == *url && r["isValid"] == true)
-                };
+                let valid = |url: &String| Manager::valid_portal(&v, url);
+                m.expanded_sessions.retain(valid);
                 m.accounts.retain(|url, _| valid(url));
                 m.chosen.retain(|url, _| valid(url));
+                // Drop pending responses for previous identities before starting a new lookup.
+                m.pending.retain(|_, task| match task {
+                    Accounts(url) => valid(url),
+                    Projects | Subscriptions => {
+                        let key = if *task == Projects { "gcp" } else { "azure" };
+                        v[key]["signedIn"] == true && v[key]["identity"] == m.auth[key]["identity"]
+                    }
+                    _ => true,
+                });
                 m.auth = v;
                 let i = m.provider;
                 self.provider(i)
@@ -942,9 +1121,14 @@ impl Workspace {
                 "succeeded" | "authorized" => {
                     m.job = None;
                     m.error.clear();
-                    m.accounts.clear();
-                    m.chosen.clear();
-                    m.selected = Default::default();
+                    if sso {
+                        let url = val(&v, "startUrl");
+                        m.expanded_sessions.remove(url);
+                        m.accounts.remove(url);
+                        m.chosen.remove(url);
+                        m.pending
+                            .retain(|_, task| !matches!(task,Accounts(u) if u==url));
+                    }
                     self.grid.sidebar.refresh();
                     if sso && m.add_sso {
                         m.add_sso = false;
@@ -965,30 +1149,34 @@ impl Workspace {
                 }
             },
             SavePortal | Cancel => {
-                if let Some(url) = m.portal_menu.take() {
-                    m.chosen.remove(&url);
-                    m.accounts.remove(&url);
+                if m.portal_menu.take().is_some() {
+                    // Preserve selections on rename. Auth removes invalidated sessions.
                     m.portal_confirm = None;
                 }
                 m.job = None;
                 self.cloud_load()
             }
             Import => {
+                for row in &mut m.results {
+                    if m.import_ids.contains(val(row, "id")) {
+                        row["isImported"] = json!(true)
+                    }
+                }
+                m.import_ids.clear();
                 m.message = "Cluster imported".into();
                 self.imported()
             }
-            Batch => m.batch = val(&v, "jobId").to_string(),
+            Batch => {
+                m.batch = val(&v, "jobId").to_owned();
+                if m.batch.is_empty() {
+                    m.import_ids.clear();
+                    m.error = "Missing batch import job ID".into();
+                }
+            }
             Progress => {
-                m.message = format!("Imported {} of {}", v["successful"], v["total"]);
+                m.import_progress(&v);
                 if v["inProgress"] != true {
-                    m.batch.clear();
                     if v["failed"].as_u64().unwrap_or_default() > 0 {
-                        m.error = list(&v, "results")
-                            .iter()
-                            .filter(|r| r["success"] == false)
-                            .map(|r| format!("{} · {}", val(r, "name"), val(r, "error")))
-                            .collect::<Vec<_>>()
-                            .join("\n");
                         self.read_picker(Contexts, "clusters");
                         self.read_picker(Imported, "cloud/imported");
                     } else {
@@ -1015,6 +1203,7 @@ impl Workspace {
         let i = m.provider;
         m.message.clear();
         m.roles.clear();
+        m.role_choice = None;
         m.error.clear();
         m.importing = None;
         for id in &m.selected[i] {
@@ -1026,7 +1215,7 @@ impl Workspace {
         }
         if i == 0 {
             for (url, ids) in &m.chosen {
-                if !ids.is_empty() {
+                if !ids.is_empty() && Manager::valid_portal(&m.auth, url) {
                     m.queue.push_back(json!({"provider":"aws","ssoStartUrl":url,"accountIds":ids,"allRegions":true}));
                 }
             }
@@ -1045,9 +1234,11 @@ impl Workspace {
                 row["name"] = json!(name);
                 row["region"] = json!("demo");
                 row["status"] = json!("ACTIVE");
+                // Offline samples have no stream that could finish an access check.
+                row["accessChecked"] = json!(true);
+                row["hasAccess"] = json!(true);
                 m.results.push(row)
             }
-            m.message = "Offline sample clusters".into();
             return;
         }
         if !self.desk.ready {
@@ -1131,7 +1322,7 @@ impl Workspace {
         m.running.remove(&id);
         self.desk.send(Request::Discover(id, None));
         if !m.discovering() {
-            m.message = format!("{} clusters discovered", m.results.len());
+            m.message.clear();
             if !self.demo && m.error.is_empty() {
                 m.cache_results(Manager::now());
             }
@@ -1145,6 +1336,257 @@ mod quick_tests {
     use super::*;
     use crate::tests::{click, input, settle};
     use rune::{Env, KeyEvent, Runtime};
+
+    #[test]
+    fn cloud_result_roles_and_review_use_the_selected_cluster_and_scope() {
+        for (size, dark) in [((1440., 900.), true), ((900., 560.), false)] {
+            let mut s = Workspace::default();
+            fixture::open(&mut s, "picker", true);
+            s.picker_tab(2);
+            s.manager.results = vec![
+                json!({"provider":"aws","name":"north","id":"n","region":"eu-west-1","version":"1.33",
+                    "accountId":"123456789012","accessChecked":true,"hasAccess":true,"status":"ACTIVE",
+                    "availableRoles":["viewer","operator"]}),
+                json!({"provider":"aws","name":"south","id":"s","region":"us-east-1",
+                    "accessChecked":true,"hasAccess":true,"status":"ACTIVE","availableRoles":["viewer"]}),
+            ];
+            let mut rt = Runtime::new(s, view::render, size, Env::new(dark, 1.));
+            rt.frame(0.);
+            settle(&mut rt);
+            assert!(rt.find("discovery-count").is_some());
+            assert!(rt.find("role-0-operator").is_none());
+            click(&mut rt, "role-select-1");
+            assert!(rt.state.manager.role_choice.is_none());
+            click(&mut rt, "role-select-0");
+            assert!(rt.find("role-0-operator").is_some());
+            rt.key(KeyEvent::from(Key::Down));
+            rt.key(KeyEvent::from(Key::Escape));
+            settle(&mut rt);
+            assert!(rt.state.manager.roles.is_empty());
+            assert_eq!(rt.state.picker_page, 2);
+            click(&mut rt, "role-select-0");
+            click(&mut rt, "role-0-operator");
+            assert_eq!(rt.state.manager.roles["n"], "operator");
+            click(&mut rt, "import-all");
+            let requests = rt.state.manager.importing.as_ref().unwrap();
+            assert_eq!(requests.len(), 2);
+            assert_eq!(requests[0]["ssoRoleName"], "operator");
+            assert_eq!(requests[0]["accountId"], "123456789012");
+            assert_eq!(requests[1]["ssoRoleName"], "viewer");
+            rt.key(KeyEvent::from(Key::Escape));
+            settle(&mut rt);
+            assert!(rt.state.manager.importing.is_none());
+            click(&mut rt, "role-select-0");
+            rt.key(KeyEvent::from(Key::Home));
+            rt.key(KeyEvent::from(Key::Enter));
+            settle(&mut rt);
+            assert_eq!(rt.state.manager.roles["n"], "viewer");
+            click(&mut rt, "import-0");
+            click(&mut rt, "cancel-import");
+            assert_eq!(rt.state.operation_id, 0);
+        }
+    }
+
+    #[test]
+    fn cloud_batch_progress_marks_only_successes_and_keeps_failures_retryable() {
+        let mut m = Manager::default();
+        m.batch = "job".into();
+        m.results = vec![
+            json!({"id":"one","name":"alpha"}),
+            json!({"id":"two","name":"beta"}),
+        ];
+        m.import_ids = BTreeSet::from(["one".into(), "two".into()]);
+        m.import_progress(&json!({"inProgress":true,"completed":1,"total":2}));
+        assert_eq!(m.batch_completed, 1);
+        assert!(m.busy());
+        m.import_progress(&json!({"inProgress":false,"completed":2,"total":2,"failed":1,"successful":1,
+            "results":[{"clusterId":"one","success":true},{"clusterId":"two","name":"beta","success":false,"error":"denied"}]}));
+        assert!(m.imported(&m.results[0]));
+        assert!(m.importable(&m.results[1]));
+        assert!(m.error.contains("beta") && m.error.contains("denied"));
+        assert!(!m.busy() && m.import_ids.is_empty());
+    }
+
+    #[test]
+    fn cloud_portal_rename_keyboard_and_direct_remove_are_scoped() {
+        let mut rt = crate::tests::setup("picker");
+        click(&mut rt, "picker-tab-2");
+        let url = "https://test.invalid/start";
+        rt.update(|s,_|{
+            s.manager.auth["aws"]["sessions"]=json!([
+                {"startUrl":url,"label":"A","state":"active","managed":true},
+                {"startUrl":"https://other.invalid/start","label":"Z","state":"active","source":"config"}
+            ]);
+        });
+        settle(&mut rt);
+        assert!(rt.find("remove-sso-1").is_none());
+        click(&mut rt, "remove-sso-0");
+        assert_eq!(rt.state.manager.portal_menu.as_deref(), Some(url));
+        assert_eq!(rt.state.manager.portal_confirm, Some(true));
+        click(&mut rt, "cancel-sso-action");
+        assert!(rt.state.manager.portal_menu.is_none());
+        click(&mut rt, "manage-sso-0");
+        assert!(rt.find("portal-label").is_some());
+        rt.key(KeyEvent::from(Key::Escape));
+        settle(&mut rt);
+        assert!(rt.state.manager.portal_menu.is_none());
+        assert!(rt.state.manager.error.is_empty());
+        click(&mut rt, "manage-sso-0");
+        click(&mut rt, "portal-label");
+        rt.key(KeyEvent::from(Key::Enter));
+        settle(&mut rt);
+        assert!(rt.state.manager.error.contains("Offline"));
+        assert_eq!(rt.state.operation_id, 0);
+    }
+
+    #[test]
+    fn cloud_sso_selection_is_scoped_and_survives_collapsing() {
+        let mut rt = crate::tests::setup("picker");
+        click(&mut rt, "picker-tab-2");
+        let url = "https://example.invalid/start";
+        rt.update(|s, _| {
+            s.manager.auth["aws"]["sessions"] =
+                json!([{"startUrl":url,"state":"refreshable","isValid":false}]);
+            s.managed(
+                Accounts(url.into()),
+                Ok(json!({"accounts":[
+                    {"accountName":"Zulu","accountId":"456"},
+                    {"accountName":"alpha","accountId":"123"}
+                ]})),
+            );
+        });
+        settle(&mut rt);
+        assert_eq!(rt.state.manager.accounts[url][0]["accountId"], "123");
+        assert_eq!(rt.state.manager.chosen[url].len(), 2);
+        click(&mut rt, "accounts-0");
+        click(&mut rt, "account-0-123");
+        click(&mut rt, "accounts-0");
+        assert!(rt.find("account-0-123").is_none());
+        click(&mut rt, "discover");
+        assert_eq!(rt.state.manager.results[0]["accountIds"], json!(["456"]));
+        click(&mut rt, "accounts-0");
+        assert_eq!(rt.state.manager.chosen[url].len(), 1);
+        click(&mut rt, "select-accounts-0");
+        assert_eq!(rt.state.manager.chosen[url].len(), 2);
+        click(&mut rt, "select-accounts-0");
+        assert!(rt.state.manager.chosen[url].is_empty());
+        click(&mut rt, "discover");
+        assert!(rt.state.manager.error.is_empty());
+        assert_eq!(rt.state.manager.results[0]["accountIds"], json!(["456"]));
+        click(&mut rt, "manage-sso-0");
+        rt.key(KeyEvent::from(Key::Escape));
+        settle(&mut rt);
+        assert_eq!(rt.state.picker_page, 2);
+        assert!(rt.state.manager.portal_menu.is_none());
+        rt.update(|s, _| {
+            s.managed(
+                Auth,
+                Ok(json!({"aws":{"sessions":[{"startUrl":url,"state":"expired","isValid":true}]}})),
+            );
+            s.managed(
+                Accounts(url.into()),
+                Ok(json!({"accounts":[{"accountId":"late"}]})),
+            );
+        });
+        settle(&mut rt);
+        assert!(rt.state.manager.accounts.is_empty());
+        assert!(rt.state.manager.chosen.is_empty());
+        assert!(rt.find("account-0-123").is_none());
+        assert!(rt.find("sso-0").is_some());
+    }
+
+    #[test]
+    fn cloud_cli_sign_in_and_switch_account_invalidate_old_scope_requests() {
+        for (index, provider, task) in [(1, "gcp", Projects), (2, "azure", Subscriptions)] {
+            let mut rt = crate::tests::setup("picker");
+            click(&mut rt, "picker-tab-2");
+            click(&mut rt, provider);
+            rt.update(|s, _| {
+                s.manager.auth[provider] = json!({
+                    "state":"active","identity":"previous","signedIn":true,"cliInstalled":true
+                });
+            });
+            settle(&mut rt);
+            click(&mut rt, "provider-login");
+            assert!(rt.state.manager.error.contains("Offline"));
+            rt.update(|s, _| {
+                s.manager.pending.insert(47, task.clone());
+                let state = json!({"state":"unavailable","signedIn":false,
+                        "cliInstalled":false,"cliInstallHint":"Install the CLI"});
+                s.managed(Auth, Ok(json!({(provider):state})));
+            });
+            settle(&mut rt);
+            assert!(rt.find("provider-login").is_none());
+            assert!(rt.state.manager.sources[index].is_empty());
+            assert!(rt.state.manager.selected[index].is_empty());
+            assert!(!rt.state.manager.pending.contains_key(&47));
+            rt.update(|s, _| {
+                s.manager.auth[provider] =
+                    json!({"state":"signed_out","signedIn":false,"cliInstalled":true});
+            });
+            settle(&mut rt);
+            assert!(rt.find("provider-login").is_some());
+            assert_eq!(rt.state.operation_id, 0);
+        }
+    }
+
+    #[test]
+    fn cloud_account_switch_dispatches_and_cancels_the_right_cli_job() {
+        for (index, provider) in [(1, "gcp"), (2, "azure")] {
+            let mut s = Workspace::default();
+            let (tx, rx) = std::sync::mpsc::channel();
+            s.desk.tx = Some(tx);
+            s.desk.ready = true;
+            s.manager.loaded = true;
+            s.manager.provider = index;
+            s.sign_in(None);
+            let Request::Manage(token, Method::Post, path, _) = rx.try_recv().unwrap() else {
+                panic!()
+            };
+            assert_eq!(path, format!("cloud/{provider}/login"));
+            s.receive(vec![engine::Update::Operation(
+                token,
+                Ok(json!({"state":"running","id":"login-42"})),
+            )]);
+            s.poll_login(false);
+            let Request::Manage(stale, Method::Get, path, _) = rx.try_iter()
+                .find(|r| matches!(r,Request::Manage(_,Method::Get,path,_) if path.starts_with("cloud/"))).unwrap() else {
+                panic!()
+            };
+            assert_eq!(path, "cloud/login-jobs/login%2D42");
+            s.poll_login(true);
+            let Request::Manage(_, Method::Delete, cancel, _) = rx.try_recv().unwrap() else {
+                panic!()
+            };
+            assert_eq!(cancel, path);
+            assert!(!s.manager.pending.contains_key(&stale));
+            s.receive(vec![engine::Update::Operation(
+                stale,
+                Ok(json!({"state":"succeeded"})),
+            )]);
+            assert!(
+                !rx.try_iter()
+                    .any(|r| matches!(r,Request::Manage(_,_,path,_) if path.starts_with("cloud/")))
+            );
+            assert!(s.manager.job.is_some());
+        }
+    }
+
+    #[test]
+    fn cloud_tab_remount_preserves_results_and_resets_discovery_scope() {
+        let mut rt = crate::tests::setup("picker");
+        click(&mut rt, "picker-tab-2");
+        click(&mut rt, "select-config");
+        click(&mut rt, "source-config");
+        click(&mut rt, "gcp");
+        click(&mut rt, "discover");
+        click(&mut rt, "picker-tab-1");
+        click(&mut rt, "picker-tab-2");
+        assert_eq!(rt.state.manager.provider, 0);
+        assert!(rt.state.manager.selected.iter().all(|ids| ids.is_empty()));
+        assert!(rt.find("source-aws-demo-east").is_some());
+        assert_eq!(rt.state.manager.results[0]["provider"], "gcp");
+    }
 
     #[test]
     fn choose_sso_region_and_cancel_with_keyboard() {

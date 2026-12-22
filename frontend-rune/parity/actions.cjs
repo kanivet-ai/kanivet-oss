@@ -12,7 +12,103 @@ app.disableHardwareAcceleration();
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function inspect() {
   const nodes = [...document.querySelectorAll('body *')];
+  // Static evidence for controls.cjs. Keep separate from the geometry export.
+  // Read only. Do not focus controls, dispatch events, or record input values.
+  const controls = [];
+  const selector =
+    'button,input:not([type=hidden]),textarea,select,summary,a[href],[contenteditable=true]';
+  const actionRole =
+    /^(button|link|checkbox|radio|switch|tab|textbox|searchbox|combobox|menuitem|menuitemcheckbox|menuitemradio|option|spinbutton|slider|treeitem)$/;
+  const compact = (value) => (value || '').trim().replace(/\s+/g, ' ').slice(0, 160);
+  const scope =
+    '[role=dialog],[role=alertdialog],[aria-modal=true],.ai-chat-panel,.cluster-selector-modal,.command-palette-overlay';
+  const roles = {
+    BUTTON: 'button',
+    SELECT: 'combobox',
+    TEXTAREA: 'textbox',
+    A: 'link',
+    SUMMARY: 'button',
+  };
+  const inputRoles = {
+    checkbox: 'checkbox',
+    radio: 'radio',
+    search: 'searchbox',
+    range: 'slider',
+    number: 'spinbutton',
+    button: 'button',
+    submit: 'button',
+    reset: 'button',
+  };
+  nodes.forEach((n, index) => {
+    if (!(n instanceof HTMLElement)) return;
+    const role = n.getAttribute('role');
+    let source = n.matches(selector) ? 'html' : actionRole.test(role) ? 'role' : '';
+    if (!source && n.tabIndex >= 0) source = 'tabindex';
+    if (
+      !source &&
+      !n.parentElement?.closest(selector) &&
+      getComputedStyle(n).cursor === 'pointer' &&
+      getComputedStyle(n.parentElement).cursor !== 'pointer'
+    )
+      source = 'cursor';
+    if (!source) return;
+    const { x, y, width, height } = n.getBoundingClientRect();
+    if (
+      width <= 0 ||
+      height <= 0 ||
+      x >= innerWidth ||
+      y >= innerHeight ||
+      x + width <= 0 ||
+      y + height <= 0
+    )
+      return;
+    if (!n.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return;
+    const labelled = (n.getAttribute('aria-labelledby') || '')
+      .split(/\s+/)
+      .map((id) => document.getElementById(id)?.innerText)
+      .join(' ')
+      .trim();
+    const label = Array.from(n.labels || [], (e) => e.innerText)
+      .join(' ')
+      .trim();
+    const isField = n.matches('input,textarea,select,[contenteditable=true]');
+    const text = isField ? '' : compact(n.innerText);
+    const name = compact(
+      labelled ||
+        n.getAttribute('aria-label') ||
+        label ||
+        text ||
+        n.title ||
+        n.getAttribute('placeholder'),
+    );
+    const root = n.closest(scope);
+    const hit = document.elementFromPoint(
+      (Math.max(0, x) + Math.min(innerWidth, x + width)) / 2,
+      (Math.max(0, y) + Math.min(innerHeight, y + height)) / 2,
+    );
+    controls.push({
+      index,
+      tag: n.tagName,
+      key: compact(n.className),
+      source,
+      role: actionRole.test(role)
+        ? role
+        : roles[n.tagName] ||
+          (n.tagName === 'INPUT' ? inputRoles[n.type] || 'textbox' : role || 'unknown'),
+      name,
+      text,
+      title: compact(n.title),
+      placeholder: compact(n.getAttribute('placeholder')),
+      rect: [x, y, width, height],
+      scope: root ? compact(root.className || root.tagName) : '',
+      disabled: n.matches(':disabled,[aria-disabled=true]'),
+      hidden: !!n.closest('[inert],[aria-hidden=true]'),
+      centerHit: !!hit && n.contains(hit),
+    });
+  });
   return {
+    controls,
+    viewport: [innerWidth, innerHeight],
     text: document.body.innerText,
     theme: document.documentElement.dataset.theme,
     active: document.activeElement?.className,

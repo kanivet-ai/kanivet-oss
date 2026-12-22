@@ -6,7 +6,7 @@ fn file() -> Option<PathBuf> {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
     Some(PathBuf::from(home).join(".kanivet-workspace-actions").join(
         if std::env::args().any(|a| a == "--picker") {
-            "picker-layout-v2.json"
+            "picker-layout-v3.json"
         } else {
             "layout-v1.json"
         },
@@ -30,6 +30,19 @@ fn apply(s: &mut Workspace, v: &Value) {
         })
         .collect();
     s.manager.restore_results(&v["discovery"]);
+    let names = |key: &str| {
+        v[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|id| id.len() <= 64)
+            .take(64)
+            .map(str::to_owned)
+            .collect()
+    };
+    s.closed_sections = names("closedSections");
+    s.sidebar_pins = names("sidebarPins");
     s.sidebar = dimension(&v["sidebar"]);
     s.inspector = dimension(&v["inspector"]);
     s.dock = dimension(&v["dock"]);
@@ -46,14 +59,19 @@ fn apply(s: &mut Workspace, v: &Value) {
     }
 }
 fn snapshot(s: &Workspace) -> Value {
-    json!({"discovery":s.manager.cache,"labels":s.labels,"controls":s.controls_open,"session":super::session::snapshot(s),"sidebar":s.sidebar,"inspector":s.inspector,"dock":s.dock,"wrap":s.wrap,"timestamps":s.timestamps,"dark":s.dark,"columns":s.resize})
+    json!({"closedSections":s.closed_sections,"sidebarPins":s.sidebar_pins,"discovery":s.manager.cache,"labels":s.labels,"controls":s.controls_open,"session":super::session::snapshot(s),"sidebar":s.sidebar,"inspector":s.inspector,"dock":s.dock,"wrap":s.wrap,"timestamps":s.timestamps,"dark":s.dark,"columns":s.resize})
 }
 pub fn restore(s: &mut Workspace) {
     // Seed the new picker profile from the older preview exactly once.
     // Writes always go to the new path, even if both previews are open.
     if let Some(path) = file().map(|path| {
-        if path.ends_with("picker-layout-v2.json") && !path.exists() {
-            path.with_file_name("picker-layout-v1.json")
+        if path.ends_with("picker-layout-v3.json") && !path.exists() {
+            let prior = path.with_file_name("picker-layout-v2.json");
+            if prior.exists() {
+                prior
+            } else {
+                path.with_file_name("picker-layout-v1.json")
+            }
         } else {
             path
         }
@@ -156,4 +174,18 @@ fn discovery_reopens_without_credentials_actions_or_authentication() {
     assert!(
         !other.manager.busy() && !other.manager.discovering() && other.manager.importing.is_none()
     );
+}
+
+#[test]
+fn restores_sidebar_folds_and_pins_without_mixing_them_with_tab_pins() {
+    let mut s = Workspace::default();
+    s.closed_sections.insert("resources".into());
+    s.sidebar_pins.insert("workloads".into());
+    let mut fresh = Workspace::default();
+    apply(&mut fresh, &snapshot(&s));
+    assert_eq!(fresh.closed_sections, s.closed_sections);
+    assert_eq!(fresh.sidebar_pins, s.sidebar_pins);
+    assert!(fresh.grid.pinned.is_empty());
+    apply(&mut fresh, &Value::Null);
+    assert!(fresh.closed_sections.is_empty() && fresh.sidebar_pins.is_empty());
 }

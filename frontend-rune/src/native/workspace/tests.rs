@@ -945,17 +945,24 @@ fn counts_keep_zero_retry_pending_and_reject_stale_contexts() {
     s.choose("team/a");
     let mut epoch = 0;
     let mut id = 0;
+    let mut discovery = 0;
     for r in rx.try_iter() {
         match r {
             Request::Counts(Some((n, _))) => epoch = n,
-            Request::Operation(n, path, _) => {
-                assert_eq!(path, "resources/list?cluster=team%2Fa&category=workloads");
-                id = n
-            }
+            Request::Operation(n, path, _) => match path.as_str() {
+                "resources/list?cluster=team%2Fa&category=argocd" => discovery = n,
+                "resources/list?cluster=team%2Fa&category=workloads" => id = n,
+                _ => panic!("unexpected category request {path}"),
+            },
             _ => {}
         }
     }
-    assert!(epoch > 0 && id > 0);
+    assert!(epoch > 0 && id > 0 && discovery > 0);
+    assert_ne!(id, discovery);
+    s.receive(vec![Update::Operation(
+        discovery,
+        Ok(json!({"resources":[]})),
+    )]);
     let stream = |n| {
         Update::Counts(
             epoch,
@@ -981,4 +988,38 @@ fn counts_keep_zero_retry_pending_and_reject_stale_contexts() {
     assert_eq!(s.count("apps", "deployments"), None);
     s.switch(0);
     assert_eq!(s.count("apps", "deployments"), Some(0));
+}
+
+#[test]
+fn sidebar_folds_search_and_pins_keep_category_counts() {
+    let mut rt = setup("pods");
+    click(&mut rt, "section-resources");
+    assert!(rt.find("pods").is_none());
+    assert!(rt.find("section-insights").is_some());
+    input(&mut rt, "tree-search", "pods");
+    assert!(rt.find("sidebar-count-pods").is_some());
+    rt.update(|s, _| s.query = TextEdit::default());
+    settle(&mut rt);
+    assert!(rt.find("pods").is_none());
+    click(&mut rt, "section-resources");
+    let pin = |rt: &mut Rt| {
+        let (x, y) = rt.find("workloads").expect("visible root");
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        settle(rt);
+        click(rt, "option-0");
+    };
+    pin(&mut rt);
+    assert!(rt.state.sidebar_pins.contains("workloads"));
+    assert!(rt.find("section-pinned").is_some());
+    click(&mut rt, "section-resources");
+    assert!(rt.find("sidebar-count-pods").is_some());
+    click(&mut rt, "section-pinned");
+    assert!(rt.find("sidebar-count-pods").is_none());
+    click(&mut rt, "section-pinned");
+    pin(&mut rt);
+    assert!(rt.find("section-pinned").is_none());
+    assert!(rt.find("workloads").is_none());
+    click(&mut rt, "section-resources");
+    assert!(rt.find("sidebar-count-pods").is_some());
 }

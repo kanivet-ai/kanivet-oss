@@ -65,7 +65,7 @@ pub(super) fn body(s: &Workspace, p: P, w: f32, h: f32, compact: bool) -> El {
     };
     let (width, height) = (w - x * 2., h - 52. - t - b);
     let mut body = fill().fill(p.bg).px(x).pt(t).pb(b);
-    if !s.manager.error.is_empty() {
+    if s.picker_page == 1 && !s.manager.error.is_empty() {
         body = body.child(
             row()
                 .h(32.)
@@ -79,11 +79,16 @@ pub(super) fn body(s: &Workspace, p: P, w: f32, h: f32, compact: bool) -> El {
                 ),
         )
     }
-    body.child(if s.picker_page == 1 {
-        groups(s, p, width, height)
-    } else {
-        cloud(s, p, width, height)
-    })
+    if s.picker_page == 1 {
+        return body.child(groups(s, p, width, height));
+    }
+    body = body.child(cloud(s, p, width, height));
+    if let Some((index, highlight)) = s.manager.role_choice
+        && let Some(cluster) = s.manager.results.get(index)
+    {
+        body = body.child(role_menu(&s.manager, cluster, index, highlight, p));
+    }
+    body
 }
 
 pub(super) fn search_header(input: El, p: P, width: f32) -> El {
@@ -799,25 +804,935 @@ fn title(name: &str, svg: &'static Icon, p: P) -> El {
         .h(24.)
         .center_y()
         .gap(6.)
-        .child(pic(svg, 13., p.sub))
+        .pl(2.)
+        .child(pic(svg, 13., p.dim))
         .child(label(name, 11.5, 600., p.sub))
 }
 fn check(on: bool, p: P) -> El {
+    cloud_check(on, false, p)
+}
+fn cloud_check(on: bool, partial: bool, p: P) -> El {
+    let ink = if p.dark { p.win } else { WHITE };
+    let mark = if partial {
+        el().size(8., 2.).fill(ink)
+    } else {
+        label(if on { "✓" } else { "" }, 12., 700., ink)
+    };
     el().size(14., 14.)
         .radius(3.)
-        .border(1., if on { p.blue } else { p.dim })
-        .fill(if on { p.blue } else { CLEAR })
+        .border(1., if on || partial { p.blue } else { p.dim })
+        .fill(if on || partial { p.blue } else { CLEAR })
         .center()
-        .child(label(if on { "✓" } else { "" }, 11., 600., WHITE))
+        .child(mark)
 }
+fn cloud_card(item: El, selected: bool, p: P) -> El {
+    let edge = if selected {
+        p.blue.alpha(0.5)
+    } else if p.dark {
+        WHITE.alpha(0.14)
+    } else {
+        Color::BLACK.alpha(0.13)
+    };
+    let item = if selected {
+        let selection = p.blue.alpha(if p.dark { 0.18 } else { 0.12 });
+        // Hover is an overlay in Rune. Reapplying the translucent fill
+        // would darken only the most recently clicked selection.
+        item.fill(selection).hover(CLEAR)
+    } else {
+        item.fill(p.card)
+            .shadow(1., 3., Color::BLACK.alpha(if p.dark { 0.30 } else { 0.05 }))
+    };
+    item.radius(7.).box_shadow(rune::Shadow {
+        spread: 0.5,
+        color: edge,
+        ..Default::default()
+    })
+}
+// Radix icons used by CloudDiscovery.tsx, covered by parity/LICENSE-Radix.
+static BOOKMARK: Icon = Icon {
+    name: "kanivet-cloud-BOOKMARK",
+    view: 15.0,
+    body: r###"<g fill="none"><path d="M3 2.5C3 2.22386 3.22386 2 3.5 2H11.5C11.7761 2 12 2.22386 12 2.5V13.5C12 13.6818 11.9014 13.8492 11.7424 13.9373C11.5834 14.0254 11.3891 14.0203 11.235 13.924L7.5 11.5896L3.765 13.924C3.61087 14.0203 3.41659 14.0254 3.25762 13.9373C3.09864 13.8492 3 13.6818 3 13.5V2.5ZM4 3V12.5979L6.97 10.7416C7.29427 10.539 7.70573 10.539 8.03 10.7416L11 12.5979V3H4Z" fill="currentColor" fill-rule="evenodd" clip-rule="evenodd"></path></g>"###,
+};
+static PENCIL: Icon = Icon {
+    name: "kanivet-cloud-PENCIL",
+    view: 15.0,
+    body: r###"<g fill="none"><path d="M11.8536 1.14645C11.6583 0.951184 11.3417 0.951184 11.1465 1.14645L3.71455 8.57836C3.62459 8.66832 3.55263 8.77461 3.50251 8.89155L2.04044 12.303C1.9599 12.491 2.00189 12.709 2.14646 12.8536C2.29103 12.9981 2.50905 13.0401 2.69697 12.9596L6.10847 11.4975C6.2254 11.4474 6.3317 11.3754 6.42166 11.2855L13.8536 3.85355C14.0488 3.65829 14.0488 3.34171 13.8536 3.14645L11.8536 1.14645ZM4.42166 9.28547L11.5 2.20711L12.7929 3.5L5.71455 10.5784L4.21924 11.2192L3.78081 10.7808L4.42166 9.28547Z" fill="currentColor" fill-rule="evenodd" clip-rule="evenodd"></path></g>"###,
+};
+static CHECK: Icon = Icon {
+    name: "kanivet-cloud-CHECK",
+    view: 15.0,
+    body: r###"<g fill="none"><path d="M11.4669 3.72684C11.7558 3.91574 11.8369 4.30308 11.648 4.59198L7.39799 11.092C7.29783 11.2452 7.13556 11.3467 6.95402 11.3699C6.77247 11.3931 6.58989 11.3355 6.45446 11.2124L3.70446 8.71241C3.44905 8.48022 3.43023 8.08494 3.66242 7.82953C3.89461 7.57412 4.28989 7.55529 4.5453 7.78749L6.75292 9.79441L10.6018 3.90792C10.7907 3.61902 11.178 3.53795 11.4669 3.72684Z" fill="currentColor" fill-rule="evenodd" clip-rule="evenodd"></path></g>"###,
+};
+static CHECK_CIRCLED: Icon = Icon {
+    name: "kanivet-cloud-CHECK_CIRCLED",
+    view: 15.0,
+    body: r###"<g fill="none"><path d="M7.49991 0.877045C3.84222 0.877045 0.877075 3.84219 0.877075 7.49988C0.877075 11.1575 3.84222 14.1227 7.49991 14.1227C11.1576 14.1227 14.1227 11.1575 14.1227 7.49988C14.1227 3.84219 11.1576 0.877045 7.49991 0.877045ZM1.82708 7.49988C1.82708 4.36686 4.36689 1.82704 7.49991 1.82704C10.6329 1.82704 13.1727 4.36686 13.1727 7.49988C13.1727 10.6329 10.6329 13.1727 7.49991 13.1727C4.36689 13.1727 1.82708 10.6329 1.82708 7.49988ZM10.1589 5.53774C10.3178 5.31191 10.2636 5.00001 10.0378 4.84109C9.81194 4.68217 9.50004 4.73642 9.34112 4.96225L6.51977 8.97154L5.35681 7.78706C5.16334 7.59002 4.84677 7.58711 4.64973 7.78058C4.45268 7.97404 4.44978 8.29061 4.64325 8.48765L6.22658 10.1003C6.33054 10.2062 6.47617 10.2604 6.62407 10.2483C6.77197 10.2363 6.90686 10.1591 6.99226 10.0377L10.1589 5.53774Z" fill="currentColor" fill-rule="evenodd" clip-rule="evenodd"></path></g>"###,
+};
+
+fn cloud_badge(name: &str, success: bool, p: P) -> El {
+    let (fg, bg) = match (success, p.dark) {
+        (true, true) => (p.green, p.green.alpha(0.16)),
+        (true, false) => (rgb(0x248a3d), p.green.alpha(0.14)),
+        (false, _) => (p.blue, p.blue.alpha(if p.dark { 0.18 } else { 0.12 })),
+    };
+    row()
+        .h(16.)
+        .px(6.)
+        .radius(5.)
+        .center()
+        .fill(bg)
+        .child(label(name, 10., 600., fg))
+}
+fn cloud_hint(message: &str, p: P) -> El {
+    let hint = text(message.to_owned())
+        .wrap()
+        .align(rune::Align::Center)
+        .font(TextStyle::new(12.5, 400.).lh(18.75))
+        .color(p.dim)
+        .w_full()
+        .padding(14.);
+    if let Some(start) = message.find("aws configure sso") {
+        hint.spans(vec![
+            rune::Span::new(start, start + "aws configure sso".len()).mono(),
+        ])
+    } else {
+        hint
+    }
+}
+fn aws_profile(name: &str, region: &str, sso: bool, p: P) -> El {
+    let mut profile = col()
+        .min_w(0.)
+        .grow(1.)
+        .gap(3.)
+        .child(label(name, 12.5, 500., p.fg).font(TextStyle::new(12.5, 500.).lh(18.75)));
+    if sso || !region.is_empty() {
+        let mut meta = row().w_full().h(16.5).center_y().gap(6.);
+        if sso {
+            meta = meta.child(cloud_badge("SSO", false, p))
+        }
+        if !region.is_empty() {
+            meta = meta.child(mono(region, 11., 400., p.dim))
+        }
+        profile = profile.child(meta);
+    }
+    profile
+}
+fn provider_identity(m: &manager::Manager, p: P) -> El {
+    let auth = &m.auth[PROVIDERS[m.provider]];
+    let cli = if m.provider == 1 {
+        "gcloud"
+    } else {
+        "Azure CLI"
+    };
+    let name = auth["cliName"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(cli);
+    let signed = auth["signedIn"] == true;
+    let installed = auth["cliInstalled"] == true;
+    let (state, tint) = match val(auth, "state") {
+        "active" => ("Signed in".into(), p.green),
+        "expired" => ("Sign-in expired".into(), p.orange),
+        "signed_out" => ("Not signed in".into(), p.orange),
+        "unavailable" => (format!("{name} not installed"), p.dim),
+        _ => ("Checking sign-in…".into(), p.dim),
+    };
+    let identity = val(auth, "identity");
+    let detail = val(auth, "detail");
+    let (headline, subtitle) = if identity.is_empty() {
+        (
+            state,
+            if detail.is_empty() {
+                val(auth, "error")
+            } else {
+                detail
+            }
+            .to_owned(),
+        )
+    } else {
+        (
+            identity.to_owned(),
+            if detail.is_empty() {
+                state
+            } else {
+                format!("{state} · {detail}")
+            },
+        )
+    };
+    let mut lines = col()
+        .min_w(0.)
+        .grow(1.)
+        .gap(2.)
+        .child(label(&headline, 12.5, 600., p.fg).font(TextStyle::new(12.5, 600.).lh(18.75)));
+    if subtitle.is_empty() {
+        lines = lines.child(el().h(0.))
+    } else {
+        lines = lines.child(label(&subtitle, 11.5, 400., p.sub).h(17.25).help(subtitle))
+    }
+    let mut status = row()
+        .w_full()
+        .center_y()
+        .gap(9.)
+        .px(10.)
+        .py(8.)
+        .fill(p.card)
+        .radius(6.)
+        .child(dot(8., tint))
+        .child(lines);
+    if installed {
+        let caption = if m.job.is_some() {
+            "Waiting…".to_owned()
+        } else if signed {
+            "Switch account".to_owned()
+        } else {
+            format!("Sign in with {cli}")
+        };
+        let action = area("provider-login", &caption, p)
+            .h(24.)
+            .px(9.)
+            .center()
+            .fill(if signed { p.ctrl } else { p.blue })
+            .child(label(
+                &caption,
+                11.5,
+                500.,
+                if signed { p.fg } else { WHITE },
+            ));
+        status = status.child(if m.busy() {
+            action.opacity(0.5).focusable(false)
+        } else {
+            action.on_press(|s: &mut Workspace| s.sign_in(None))
+        });
+    }
+    let mut identity = col().w_full().gap(8.).child(status);
+    let hint = |message: String| {
+        text(message)
+            .wrap()
+            .w_full()
+            .font(TextStyle::new(12., 400.).lh(18.))
+            .color(p.sub)
+    };
+    if !installed && !val(auth, "cliInstallHint").is_empty() {
+        identity = identity.child(hint(val(auth, "cliInstallHint").to_owned()));
+    }
+    if installed && auth["pluginInstalled"] != true && !val(auth, "pluginInstallHint").is_empty() {
+        identity = identity.child(hint(format!(
+            "Imported clusters authenticate through {}. {}",
+            val(auth, "pluginName"),
+            val(auth, "pluginInstallHint")
+        )));
+    }
+    if auth["state"] == "expired" && !val(auth, "error").is_empty() {
+        identity = identity.child(hint(val(auth, "error").to_owned()));
+    }
+    identity
+}
+fn portal_accounts(m: &manager::Manager, url: &str, index: usize, p: P) -> El {
+    let mut rows = col().w_full().pl(32.).pr(2.).py(4.).gap(4.);
+    if m.pending
+        .values()
+        .any(|t| matches!(t,Task::Accounts(u) if u==url))
+    {
+        return rows.child(cloud_hint("Loading accounts...", p));
+    }
+    let Some(accounts) = m.accounts.get(url).filter(|a| !a.is_empty()) else {
+        return rows.child(cloud_hint("No accounts found", p));
+    };
+    for a in accounts {
+        let account = val(a, "accountId").to_owned();
+        let src = url.to_owned();
+        let on = m.chosen.get(url).is_some_and(|ids| ids.contains(&account));
+        let item = area(
+            format!("account-{index}-{account}"),
+            val(a, "accountName"),
+            p,
+        )
+        .w_full()
+        .h(48.25)
+        .gap(10.)
+        .px(10.)
+        .child(check(on, p))
+        .child(aws_profile(val(a, "accountName"), &account, true, p))
+        .on_press(move |s: &mut Workspace| {
+            let set = s.manager.chosen.entry(src.clone()).or_default();
+            if !set.remove(&account) {
+                set.insert(account.clone());
+            }
+        });
+        rows = rows.child(cloud_card(item, on, p))
+    }
+    rows
+}
+fn portal_session(m: &manager::Manager, session: &Value, index: usize, p: P) -> El {
+    let url = val(session, "startUrl");
+    let title = val(session, "label");
+    let usable = manager::Manager::session_usable(session);
+    let managed = session["managed"] == true;
+    let expanded = m.expanded_sessions.contains(url);
+    let managing = m.portal_menu.as_deref() == Some(url);
+    let editing = managing && m.portal_confirm.is_none();
+    let mut bar = row()
+        .w_full()
+        .min_h(36.)
+        .py(5.)
+        .center_y()
+        .pl(6.)
+        .pr(8.)
+        .gap(4.);
+    let mut count = None;
+    if usable && let Some(accounts) = m.accounts.get(url).filter(|a| !a.is_empty()) {
+        let n = m.chosen.get(url).map_or(0, |ids| ids.len());
+        let all = n == accounts.len();
+        let key = url.to_owned();
+        let label = if all {
+            "Deselect all accounts"
+        } else {
+            "Select all accounts"
+        };
+        bar = bar.child(
+            area(format!("select-accounts-{index}"), label, p)
+                .size(22., 22.)
+                .center()
+                .child(cloud_check(all, n > 0 && !all, p))
+                .on_press(move |s: &mut Workspace| s.manager.toggle_accounts(&key)),
+        );
+        count = Some(format!("{n}/{} accounts", accounts.len()));
+    }
+    let display = if title.is_empty() { "AWS SSO" } else { title };
+    let mut fold = area(format!("accounts-{index}"), display, p)
+        .min_w(0.)
+        .grow(1.)
+        .gap(8.)
+        .min_h(24.)
+        .hover(CLEAR)
+        .child(el().size(20., 20.).center().child(pic(
+            if expanded { &i::DOWN } else { &i::RIGHT },
+            12.,
+            p.dim,
+        )));
+    let mut info = row().grow(1.).min_w(0.).center_y().flex_wrap().gap(6.);
+    if editing {
+        let original = title.to_owned();
+        let key = url.to_owned();
+        let input = field(&m.portal_label, "portal-label", "Session alias", p, 22.)
+            .px(8.)
+            .no_focus_ring()
+            .font(TextStyle::new(12., 500.))
+            .on_edit(|s: &mut Workspace| &mut s.manager.portal_label)
+            .on_mount_any(|tx| tx.focus("portal-label", false))
+            .on_focus_change(move |s: &mut Workspace, focused, tx: &mut rune::Tx| {
+                if !focused
+                    && s.manager.portal_menu.as_ref() == Some(&key)
+                    && s.manager.portal_confirm.is_none()
+                    && s.manager.portal_label.text != original
+                    && !matches!(
+                        tx.focused(),
+                        Some(
+                            "refresh-portal"
+                                | "signout-portal"
+                                | "remove-portal"
+                                | "save-portal-label"
+                        )
+                    )
+                {
+                    s.portal_action("save")
+                }
+            });
+        info = info.child(
+            row()
+                .size(140., 22.)
+                .radius(6.)
+                .fill(p.ctrl)
+                .focus_ring_for("portal-label", 3., 0., p.blue.alpha(0.35))
+                .focus_ring_always()
+                .child(input),
+        );
+    } else {
+        info = info.child(label(display, 12.5, 500., p.fg).help(url.to_owned()));
+    }
+    let color = if usable { p.sub } else { p.orange };
+    info = info.child(
+        row()
+            .center_y()
+            .gap(5.)
+            .child(pic(&i::CLOCK, 11., color))
+            .child(label(
+                manager::Manager::session_status(session),
+                11.5,
+                400.,
+                color,
+            )),
+    );
+    if session["source"] == "config" {
+        info = info.child(cloud_badge("~/.aws/config", false, p))
+    }
+    if let Some(count) = count {
+        info = info.child(label(count, 11.5, 400., p.dim))
+    }
+    fold = fold.child(info);
+    let key = url.to_owned();
+    bar = bar.child(if usable && !editing {
+        fold.on_press(move |s: &mut Workspace| s.accounts(&key))
+    } else {
+        fold.focusable(false)
+    });
+
+    let login = if usable {
+        glyph(format!("sso-{index}"), "Sign in again", &i::BULK_REFRESH, p)
+            .size(26., 26.)
+            .help("Sign in again")
+    } else {
+        area(format!("sso-{index}"), "Sign in", p)
+            .h(24.)
+            .px(9.)
+            .center()
+            .fill(p.blue)
+            .child(label("Sign in", 11.5, 500., WHITE))
+    };
+    let connect = url.to_owned();
+    let region = val(session, "region").to_owned();
+    let login = if m.busy() {
+        login.focusable(false).opacity(0.45)
+    } else {
+        login.on_press(move |s: &mut Workspace| {
+            s.manager.add_sso = false;
+            s.sso(&connect, &region)
+        })
+    };
+    let mut actions = row().center_y().gap(2.);
+    let key = url.to_owned();
+    let original = title.to_owned();
+    actions = actions.child(if editing {
+        glyph("save-portal-label", "Save", &CHECK, p)
+            .size(26., 26.)
+            .help("Save")
+            .on_press(|s: &mut Workspace| s.portal_action("save"))
+    } else {
+        glyph(format!("manage-sso-{index}"), "Rename", &PENCIL, p)
+            .size(26., 26.)
+            .help("Rename")
+            .on_press(move |s: &mut Workspace| {
+                s.manager.portal_confirm = None;
+                s.manager.portal_label = TextEdit::new(original.clone());
+                s.manager.portal_menu = Some(key.clone());
+            })
+    });
+    actions = if usable {
+        actions.child(login)
+    } else {
+        row().center_y().gap(2.).child(login).child(actions)
+    };
+    if managed {
+        let key = url.to_owned();
+        actions = actions.child(
+            glyph(
+                format!("remove-sso-{index}"),
+                "Remove from Kanivet",
+                &i::BULK_DELETE,
+                p,
+            )
+            .size(26., 26.)
+            .help("Remove from Kanivet")
+            .on_press(move |s: &mut Workspace| {
+                s.manager.portal_menu = Some(key.clone());
+                s.manager.portal_confirm = Some(true)
+            }),
+        );
+    }
+    let mut card = cloud_card(bar.child(actions), false, p).radius(8.);
+    if !usable {
+        card = card.fill(p.red.alpha(0.16)).opacity(0.6)
+    }
+    let mut section = col().w_full().pr(2.).gap(6.).child(card);
+    if managing {
+        if let Some(remove) = m.portal_confirm {
+            let prompt = if remove {
+                "Remove this portal?"
+            } else {
+                "Sign out of this AWS portal?"
+            };
+            section = section.child(
+                row()
+                    .w_full()
+                    .h(32.)
+                    .center_y()
+                    .gap(6.)
+                    .child(label(prompt, 12., 500., p.fg).grow(1.))
+                    .child(
+                        btn("cancel-sso-action", "Cancel", p).on_press(|s: &mut Workspace| {
+                            s.manager.portal_confirm = None;
+                            s.manager.portal_menu = None;
+                        }),
+                    )
+                    .child(
+                        btn("confirm-sso-action", "Confirm", p)
+                            .on_press(|s: &mut Workspace| s.portal_action("confirm")),
+                    ),
+            );
+        } else {
+            let mut tools = row()
+                .h(32.)
+                .gap(6.)
+                .center_y()
+                .child(
+                    btn("refresh-portal", "Refresh", p)
+                        .on_press(|s: &mut Workspace| s.portal_action("refresh")),
+                )
+                .child(
+                    btn("signout-portal", "Sign out", p)
+                        .on_press(|s: &mut Workspace| s.manager.portal_confirm = Some(false)),
+                );
+            if managed {
+                tools = tools.child(
+                    btn("remove-portal", "Remove", p)
+                        .on_press(|s: &mut Workspace| s.manager.portal_confirm = Some(true)),
+                )
+            }
+            section = section.child(tools);
+        }
+    }
+    if expanded && usable {
+        section = section.child(portal_accounts(m, url, index, p))
+    }
+    section
+}
+
+pub(super) fn role_key(s: &mut Workspace, e: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    let m = &mut s.manager;
+    let Some((index, highlight)) = m.role_choice else {
+        return false;
+    };
+    let Some(row) = m.results.get(index) else {
+        m.role_choice = None;
+        return false;
+    };
+    let options = list(row, "availableRoles");
+    let last = options.len().saturating_sub(1);
+    let next = match e.key {
+        Key::Up => highlight.saturating_sub(1),
+        Key::Down => (highlight + 1).min(last),
+        Key::Home => 0,
+        Key::End => last,
+        Key::Enter | Key::Escape => {
+            if e.key == Key::Enter {
+                m.choose_role(index, highlight)
+            } else {
+                m.role_choice = None
+            }
+            tx.focus(format!("role-select-{index}"), false);
+            return true;
+        }
+        Key::Tab => {
+            m.role_choice = None;
+            return false;
+        }
+        _ => return false,
+    };
+    m.role_choice = Some((index, next));
+    if let Some(name) = options.get(next).and_then(Value::as_str) {
+        tx.scroll_into_view(format!("role-{index}-{name}"));
+    }
+    true
+}
+
+fn role_menu(m: &manager::Manager, cluster: &Value, index: usize, highlight: usize, p: P) -> El {
+    let options = list(cluster, "availableRoles");
+    let mut list_box = col().w_full().padding(4.);
+    for (n, name) in options.iter().filter_map(Value::as_str).enumerate() {
+        let active = highlight == n;
+        let fg = if active { WHITE } else { p.fg };
+        let mark = if m.role(cluster) == Some(name) {
+            pic(&CHECK, 13., fg)
+        } else {
+            el().w(13.)
+        };
+        list_box = list_box.child(
+            area(format!("role-{index}-{name}"), name, p)
+                .role("option")
+                .h(25.)
+                .w_full()
+                .px(7.)
+                .gap(5.)
+                .fill(if active { p.blue } else { CLEAR })
+                .hover(if active { p.blue } else { p.hover })
+                .child(mark)
+                .child(label(name, 12.5, 400., fg))
+                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                    s.manager.choose_role(index, n);
+                    tx.focus(format!("role-select-{index}"), false);
+                }),
+        );
+    }
+    el().absolute(0., 0.)
+        .w_full()
+        .h_full()
+        .on_background_press(|s: &mut Workspace| s.manager.role_choice = None)
+        .child(
+            col()
+                .key("role-menu")
+                .role("listbox")
+                .label("SSO role")
+                .anchored_fit(
+                    format!("role-select-{index}"),
+                    rune::Side::Bottom,
+                    rune::Align::Start,
+                    3.,
+                )
+                .anchored_in("picker")
+                .w(220.)
+                .h((options.len() as f32 * 25. + 8.).min(208.))
+                .fill(p.card)
+                .border(1., p.line)
+                .radius(9.)
+                .shadow(4., 12., Color::BLACK.alpha(0.25))
+                .child(scroll("role-options", list_box)),
+        )
+}
+
+fn role_select(m: &manager::Manager, r: &Value, index: usize, role: &str, p: P) -> El {
+    let choices = list(r, "availableRoles");
+    let current = choices
+        .iter()
+        .position(|v| v.as_str() == Some(role))
+        .unwrap_or_default();
+    let select = area(format!("role-select-{index}"), "SSO role", p)
+        .role("combobox")
+        .help(role.to_owned())
+        .w(120.)
+        .h(26.)
+        .pl(9.)
+        .pr(5.)
+        .gap(5.)
+        .fill(p.card)
+        .shadow(1., 2., Color::BLACK.alpha(0.08))
+        .box_shadow(rune::Shadow {
+            spread: 0.5,
+            color: if p.dark {
+                WHITE.alpha(0.14)
+            } else {
+                Color::BLACK.alpha(0.13)
+            },
+            ..Default::default()
+        })
+        .child(label(role, 11.5, 500., p.fg).grow(1.))
+        .child(
+            el().size(16., 16.)
+                .radius(4.)
+                .center()
+                .fill(p.blue)
+                .child(pic(&i::DOWN, 12., WHITE)),
+        );
+    if choices.len() <= 1 || m.busy() {
+        return select.focusable(false).opacity(0.45);
+    }
+    let key = format!("role-{index}-{role}");
+    select.on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+        s.manager.region_choice = None;
+        s.manager.role_choice = Some((index, current));
+        tx.scroll_into_view(key.clone());
+    })
+}
+
+fn provider_tile(provider: &str, p: P) -> El {
+    let (svg, tint) = match provider {
+        "aws" => (&i::AWS, rgb(0xff9900)),
+        "gcp" => (&i::GCP, rgb(0x4285f4)),
+        "azure" => (&i::AZURE, rgb(0x0078d4)),
+        _ => (&i::CLOUD_EMPTY, p.sub),
+    };
+    el().size(36., 36.)
+        .radius(8.)
+        .center()
+        .fill(tint.alpha(0.1))
+        .child(pic(svg, 20., tint))
+}
+
+fn cluster_meta(r: &Value, p: P) -> El {
+    let region = val(r, "region");
+    let version = val(r, "version");
+    let account = val(r, "accountId");
+    let mut chips = row().w_full().flex_wrap().gap(6.).center_y();
+    let chip = || {
+        row()
+            .h(18.)
+            .center_y()
+            .gap(4.)
+            .px(6.)
+            .radius(5.)
+            .fill(rgb(0x787880).alpha(if p.dark { 0.26 } else { 0.12 }))
+    };
+    if !region.is_empty() {
+        chips = chips.child(
+            chip()
+                .child(pic(&i::PIN, 11., p.dim))
+                .child(label(region, 11.5, 400., p.sub)),
+        );
+    }
+    if !version.is_empty() {
+        chips = chips.child(chip().child(pic(&BOOKMARK, 11., p.dim)).child(label(
+            format!("v{version}"),
+            11.5,
+            400.,
+            p.sub,
+        )));
+    }
+    if !account.is_empty() {
+        chips = chips.child(chip().child(mono(account, 10.5, 400., p.sub)));
+    }
+    chips
+}
+
+fn import_button(m: &manager::Manager, r: &Value, index: usize, p: P) -> El {
+    let imported = m.imported(r);
+    let busy = m.import_ids.contains(val(r, "id"));
+    let enabled = m.importable(r) && !m.busy() && !m.discovering();
+    let caption = if imported {
+        "Imported"
+    } else if busy {
+        "Importing..."
+    } else {
+        "Import"
+    };
+    let fg = if imported {
+        if p.dark { p.green } else { rgb(0x248a3d) }
+    } else {
+        WHITE
+    };
+    let mut action = area(format!("import-{index}"), caption, p)
+        .h(24.)
+        .center()
+        .gap(5.)
+        .px(9.)
+        .fill(if imported {
+            p.green.alpha(if p.dark { 0.16 } else { 0.14 })
+        } else {
+            p.blue
+        });
+    if !busy {
+        action = action.child(pic(if imported { &CHECK } else { &i::SAVE }, 13., fg))
+    }
+    action = action.child(label(caption, 11.5, 500., fg));
+    if enabled {
+        action
+            .shadow(1., 2., Color::BLACK.alpha(0.14))
+            .hover(if p.dark { rgb(0x3395ff) } else { rgb(0x006be0) })
+            .on_press(move |s: &mut Workspace| s.review_import(Some(index)))
+    } else {
+        action
+            .focusable(false)
+            .hover(CLEAR)
+            .opacity(if imported { 1. } else { 0.45 })
+    }
+}
+
+fn result_card(m: &manager::Manager, r: &Value, index: usize, width: f32, p: P) -> El {
+    let name = val(r, "name");
+    let status = val(r, "status");
+    let denied = r["accessChecked"] == true && r["hasAccess"] == false;
+    let warning = p.orange.alpha(if p.dark { 0.16 } else { 0.14 });
+    let mut title = row()
+        .w_full()
+        .center_y()
+        .gap(8.)
+        .h(19.5)
+        .child(label(name, 13., 600., p.fg).help(name.to_owned()));
+    if denied {
+        let ink = if p.dark { p.orange } else { rgb(0xc93400) };
+        let error = val(r, "accessError");
+        title = title.child(
+            row()
+                .key(format!("no-access-{index}"))
+                .center_y()
+                .h(18.)
+                .gap(4.)
+                .px(7.)
+                .radius(5.)
+                .fill(warning)
+                .help(if error.is_empty() { "No access" } else { error }.to_owned())
+                .child(pic(&i::BUG, 12., ink))
+                .child(label("No access", 11., 600., ink)),
+        );
+    } else if r["accessChecked"] != true {
+        title = title.child(
+            row()
+                .key(format!("checking-access-{index}"))
+                .h(18.)
+                .px(7.)
+                .gap(5.)
+                .fill(p.ctrl)
+                .radius(5.)
+                .center_y()
+                .child(pic(&i::BULK_REFRESH, 10., p.sub))
+                .child(label("Checking...", 11., 500., p.sub)),
+        );
+    }
+    let tint = match status.to_ascii_lowercase().as_str() {
+        "active" | "running" | "succeeded" => {
+            if p.dark {
+                p.green
+            } else {
+                rgb(0x248a3d)
+            }
+        }
+        "creating" | "updating" | "provisioning" => p.blue,
+        "error" | "failed" => {
+            if p.dark {
+                p.red
+            } else {
+                rgb(0xd70015)
+            }
+        }
+        _ => p.sub,
+    };
+    let status = row()
+        .gap(6.)
+        .center_y()
+        .child(dot(7., tint))
+        .child(label(status, 12., 500., tint));
+    let role = m.role(r).filter(|_| !m.imported(r));
+    let stacked = width < 420. || (role.is_some() && width < 495.);
+    let mut header = row()
+        .w_full()
+        .gap(12.)
+        .center_y()
+        .child(provider_tile(val(r, "provider"), p))
+        .child(
+            col()
+                .min_w(0.)
+                .grow(1.)
+                .gap(4.)
+                .child(title)
+                .child(cluster_meta(r, p)),
+        );
+    let mut actions = row().center_y().gap(12.);
+    if stacked {
+        actions = actions.w_full().child(space())
+    }
+    if let Some(value) = role {
+        actions = actions.child(role_select(m, r, index, value, p))
+    }
+    actions = actions.child(status).child(import_button(m, r, index, p));
+    let card = col()
+        .key(format!("cloud-cluster-{index}"))
+        .w_full()
+        .gap(8.)
+        .px(12.)
+        .py(10.)
+        .group_fill(if p.dark { rgb(0x383839) } else { rgb(0xf4f4f4) });
+    let mut card = cloud_card(card, false, p).radius(10.);
+    if denied {
+        card = card.fill(warning).group_fill(warning)
+    }
+    if stacked {
+        card = card.child(header).child(actions)
+    } else {
+        if role.is_none() {
+            header = header.pr(12.)
+        }
+        card = card.child(header.child(actions))
+    }
+    col().w_full().hover_group_pointer().child(card)
+}
+
+fn import_review(rows: &[Value], demo: bool, p: P) -> El {
+    let mut review = col().w_full().gap(8.).px(16.).py(12.).child(label(
+        if demo {
+            "Offline sample clusters"
+        } else {
+            "Import into your kubeconfig?"
+        },
+        14.,
+        600.,
+        p.fg,
+    ));
+    for r in rows {
+        let scope = [
+            "region",
+            "accountId",
+            "projectId",
+            "resourceGroup",
+            "profile",
+            "ssoRoleName",
+        ]
+        .into_iter()
+        .map(|k| val(r, k))
+        .filter(|v| !v.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+        let info = col()
+            .min_w(0.)
+            .grow(1.)
+            .gap(4.)
+            .child(label(val(r, "name"), 13., 600., p.fg))
+            .child(
+                text(scope)
+                    .w_full()
+                    .wrap()
+                    .font(TextStyle::new(11.5, 400.).lh(17.25))
+                    .color(p.sub),
+            );
+        let card = row()
+            .w_full()
+            .center_y()
+            .gap(12.)
+            .px(12.)
+            .py(10.)
+            .child(provider_tile(val(r, "provider"), p))
+            .child(info);
+        review = review.child(cloud_card(card, false, p).radius(10.));
+    }
+    review
+}
+
+fn cloud_message(m: &manager::Manager, p: P) -> El {
+    let error = !m.error.is_empty();
+    let (color, bg, icon, copy) = if error {
+        (
+            if p.dark { p.red } else { rgb(0xd70015) },
+            p.red.alpha(if p.dark { 0.16 } else { 0.12 }),
+            &i::BUG,
+            &m.error,
+        )
+    } else {
+        (
+            if p.dark { p.green } else { rgb(0x248a3d) },
+            p.green.alpha(if p.dark { 0.16 } else { 0.14 }),
+            &CHECK_CIRCLED,
+            &m.message,
+        )
+    };
+    let mut message = row()
+        .w_full()
+        .gap(8.)
+        .center_y()
+        .px(10.)
+        .py(8.)
+        .radius(8.)
+        .fill(bg)
+        .child(pic(icon, 15., color))
+        .child(if error {
+            label(copy, 12.5, 400., color).grow(1.).help(copy.clone())
+        } else {
+            label(copy, 12.5, 400., color).grow(1.)
+        });
+    if error {
+        message = message.child(
+            glyph("dismiss-picker-error", "Dismiss", &i::X, p)
+                .on_press(|s: &mut Workspace| s.manager.error.clear()),
+        )
+    }
+    col().w_full().pt(12.).px(16.).child(message)
+}
+
 fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
     let m = &s.manager;
     let active = m.provider;
     let mut tabs = row().w_full().h(39.).px(12.).gap(4.).center_y().fill(p.win);
     for (n, (name, svg, w)) in [
-        ("AWS", &i::AWS, 68.),
-        ("GCP", &i::GCP, 66.),
-        ("Azure", &i::AZURE, 75.),
+        ("AWS", &i::AWS, 68.289),
+        ("GCP", &i::GCP, 66.469),
+        ("Azure", &i::AZURE, 74.867),
     ]
     .into_iter()
     .enumerate()
@@ -861,7 +1776,7 @@ fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
                 .position(|v| v.1 == code)
                 .unwrap_or_default();
             let caption = format!("{} ({})", code, manager::REGIONS[index].2);
-            let mut form = col()
+            let mut form = cloud_card(col(), false, p)
                 .key("add-sso-form")
                 .w_full()
                 .radius(10.)
@@ -872,8 +1787,8 @@ fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
                     row()
                         .w_full()
                         .h(28.)
-                        .radius(6.)
-                        .fill(p.ctrl)
+                        .radius(7.)
+                        .fill(rgb(0x787880).alpha(if p.dark { 0.26 } else { 0.12 }))
                         .center_y()
                         .child(
                             field(
@@ -883,7 +1798,7 @@ fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
                                 p,
                                 28.,
                             )
-                            .px(10.)
+                            .px(9.)
                             .on_edit(|s: &mut Workspace| {
                                 s.manager.region_choice = None;
                                 &mut s.manager.portal
@@ -896,7 +1811,18 @@ fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
                         .h(28.)
                         .pl(11.)
                         .pr(5.)
-                        .border(1., p.line)
+                        .radius(7.)
+                        .fill(p.card)
+                        .shadow(1., 2., Color::BLACK.alpha(0.08))
+                        .box_shadow(rune::Shadow {
+                            spread: 0.5,
+                            color: if p.dark {
+                                WHITE.alpha(0.14)
+                            } else {
+                                Color::BLACK.alpha(0.13)
+                            },
+                            ..Default::default()
+                        })
                         .child(label(caption, 12.5, 500., p.fg).grow(1.))
                         .child(
                             el().size(18., 18.)
@@ -984,159 +1910,26 @@ fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
             left = left.child(el().h(8.)).child(form.child(if enabled {
                 login.on_press(Workspace::login_new_portal)
             } else {
-                login.opacity(0.5).focusable(false)
+                login.opacity(0.45).focusable(false).hover(CLEAR)
             }))
         }
         let sessions = list(&m.auth["aws"], "sessions");
         if sessions.is_empty() {
-            left=left.child(el().h(if m.add_sso {10.}else{8.})).child(text("No AWS access portals yet. Add one with +, or run aws configure sso in a terminal. Portals in ~/.aws/config appear here automatically.").wrap().font(TextStyle::new(12.5,400.).lh(18.75)).color(p.dim).w_full().h(66.).px(8.).py(14.))
+            let hint = "No AWS access portals yet. Add one with +, or run aws configure sso in a terminal; portals in ~/.aws/config appear here automatically.";
+            left = left
+                .child(el().h(if m.add_sso { 10. } else { 8. }))
+                .child(el().w_full().pr(2.).child(cloud_hint(hint, p)));
         }
-        for (index, session) in sessions.iter().enumerate() {
-            let url = val(session, "startUrl").to_owned();
-            let region = val(session, "region").to_owned();
-            let u = url.clone();
-            let menu = url.clone();
-            let current_label = val(session, "label").to_owned();
-            let connect = url.clone();
-            let title = if val(session, "label").is_empty() {
-                &url
-            } else {
-                val(session, "label")
-            };
-            left = left.child(
-                row()
-                    .w_full()
-                    .center_y()
-                    .h(38.)
-                    .gap(6.)
-                    .child(
-                        btn(format!("accounts-{index}"), title, p)
-                            .grow(1.)
-                            .on_press(move |s: &mut Workspace| s.accounts(&u)),
-                    )
-                    .child(
-                        btn(
-                            format!("sso-{index}"),
-                            if session["isValid"] == true {
-                                "Reconnect"
-                            } else {
-                                "Sign in"
-                            },
-                            p,
-                        )
-                        .on_press(move |s: &mut Workspace| {
-                            s.manager.add_sso = false;
-                            s.sso(&connect, &region)
-                        }),
-                    )
-                    .child(
-                        glyph(format!("manage-sso-{index}"), "Manage portal", &i::MORE, p)
-                            .on_press(move |s: &mut Workspace| {
-                                s.manager.portal_confirm = None;
-                                s.manager.portal_label = TextEdit::new(current_label.clone());
-                                s.manager.portal_menu =
-                                    if s.manager.portal_menu.as_ref() == Some(&menu) {
-                                        None
-                                    } else {
-                                        Some(menu.clone())
-                                    }
-                            }),
-                    ),
-            );
-            if m.portal_menu.as_ref() == Some(&url) {
-                if let Some(remove) = m.portal_confirm {
-                    left = left.child(
-                        row()
-                            .w_full()
-                            .h(38.)
-                            .center_y()
-                            .gap(6.)
-                            .child(
-                                label(
-                                    if remove {
-                                        "Remove this portal?"
-                                    } else {
-                                        "Sign out of this AWS portal?"
-                                    },
-                                    12.,
-                                    500.,
-                                    p.fg,
-                                )
-                                .grow(1.),
-                            )
-                            .child(
-                                btn("cancel-sso-action", "Cancel", p)
-                                    .on_press(|s: &mut Workspace| s.manager.portal_confirm = None),
-                            )
-                            .child(
-                                btn("confirm-sso-action", "Confirm", p)
-                                    .on_press(|s: &mut Workspace| s.portal_action("confirm")),
-                            ),
-                    );
+        let mut portals = sessions.iter().collect::<Vec<_>>();
+        portals.sort_by_cached_key(|r| val(r, "label").to_lowercase());
+        for (index, session) in portals.into_iter().enumerate() {
+            left = left
+                .child(el().h(if index == 0 {
+                    if m.add_sso { 10. } else { 8. }
                 } else {
-                    left = left.child(
-                        row()
-                            .w_full()
-                            .h(36.)
-                            .gap(6.)
-                            .center_y()
-                            .child(
-                                field(&m.portal_label, "portal-label", "Portal label", p, 28.)
-                                    .grow(1.)
-                                    .on_edit(|s: &mut Workspace| &mut s.manager.portal_label),
-                            )
-                            .child(
-                                btn("save-portal-label", "Save", p)
-                                    .on_press(|s: &mut Workspace| s.portal_action("save")),
-                            ),
-                    );
-                    let mut bar =
-                        row()
-                            .h(32.)
-                            .gap(6.)
-                            .center_y()
-                            .child(
-                                btn("refresh-portal", "Refresh", p)
-                                    .on_press(|s: &mut Workspace| s.portal_action("refresh")),
-                            )
-                            .child(btn("signout-portal", "Sign out", p).on_press(
-                                |s: &mut Workspace| s.manager.portal_confirm = Some(false),
-                            ));
-                    if session["managed"] == true {
-                        bar =
-                            bar.child(btn("remove-portal", "Remove", p).on_press(
-                                |s: &mut Workspace| s.manager.portal_confirm = Some(true),
-                            ))
-                    }
-                    left = left.child(bar);
-                }
-            }
-            if let Some(accounts) = m.accounts.get(&url) {
-                for a in accounts {
-                    let account = val(a, "accountId").to_owned();
-                    let src = url.clone();
-                    let selected = m.chosen.get(&url).is_some_and(|ids| ids.contains(&account));
-                    left = left.child(
-                        area(format!("account-{index}-{account}"), "Choose account", p)
-                            .w_full()
-                            .h(28.)
-                            .gap(6.)
-                            .child(check(selected, p))
-                            .child(label(
-                                format!("{}  {account}", val(a, "accountName")),
-                                12.,
-                                400.,
-                                p.fg,
-                            ))
-                            .on_press(move |s: &mut Workspace| {
-                                let set = s.manager.chosen.entry(src.clone()).or_default();
-                                if !set.remove(&account) {
-                                    set.insert(account.clone());
-                                }
-                            }),
-                    )
-                }
-            }
+                    6.
+                }))
+                .child(portal_session(m, session, index, p));
         }
         left = left
             .child(el().h(12.))
@@ -1148,32 +1941,6 @@ fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
         let auth = &m.auth[PROVIDERS[active]];
         let signed = auth["signedIn"] == true;
         let svg = if active == 1 { &i::GCP } else { &i::AZURE };
-        let state = match val(auth, "state") {
-            "active" => "Signed in",
-            "expired" => "Sign-in expired",
-            "signed_out" => "Not signed in",
-            "unavailable" => "CLI not installed",
-            _ => "Checking sign-in…",
-        };
-        let mut status = row()
-            .w_full()
-            .h(37.)
-            .center_y()
-            .gap(9.)
-            .px(10.)
-            .fill(p.card)
-            .radius(6.)
-            .child(dot(8., if signed { p.green } else { p.orange }))
-            .child(label(state, 12.5, 500., p.fg))
-            .child(space());
-        if signed && !val(auth, "identity").is_empty() {
-            status = status.child(label(val(auth, "identity"), 12., 400., p.sub));
-        }
-        if !signed {
-            status = status.child(
-                btn("provider-login", "Sign in", p).on_press(|s: &mut Workspace| s.sign_in(None)),
-            )
-        }
         left = left
             .child(title(
                 if active == 1 { "Google Cloud" } else { "Azure" },
@@ -1181,13 +1948,10 @@ fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
                 p,
             ))
             .child(el().h(8.))
-            .child(status)
+            .child(provider_identity(m, p))
             .child(el().h(12.))
             .child(hline(p))
             .child(el().h(12.));
-        if !signed && !val(auth, "cliInstallHint").is_empty() {
-            left = left.child(label(val(auth, "cliInstallHint"), 12., 400., p.sub));
-        }
         if signed {
             left = left
                 .child(title(
@@ -1203,12 +1967,11 @@ fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
         }
     }
     if let Some((_, job)) = &m.job {
-        let link = if val(job, "url").is_empty() {
-            val(job, "verificationUrl")
-        } else {
-            val(job, "url")
-        };
-        if link.starts_with("https://") {
+        if let Some(link) = ["verificationUrlComplete", "url", "verificationUrl"]
+            .iter()
+            .map(|k| val(job, k))
+            .find(|url| url.starts_with("https://"))
+        {
             let link = link.to_string();
             left = left.child(
                 btn("open-login", "Open sign-in page", p)
@@ -1245,8 +2008,26 @@ fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
         )
     }
     let sources = &m.sources[active];
-    if active == 0 && sources.is_empty() {
-        left = left.child(label("No AWS profiles found", 12., 400., p.sub))
+    if sources.is_empty() {
+        if active == 0 {
+            left = left.child(cloud_hint(
+                if m.pending.values().any(|t| *t == Task::Profiles) {
+                    "Loading profiles..."
+                } else {
+                    "No AWS profiles found"
+                },
+                p,
+            ))
+        } else if m.auth[PROVIDERS[active]]["signedIn"] == true {
+            left = left.child(cloud_hint(
+                if active == 1 {
+                    "No projects visible to this account."
+                } else {
+                    "No subscriptions visible to this account."
+                },
+                p,
+            ))
+        }
     }
     let mut origins = Vec::new();
     for r in sources {
@@ -1271,57 +2052,63 @@ fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
             let all = chosen == ids.len();
             let folder = origin.to_owned();
             let folded = m.folded_profiles.contains(origin);
+            let hover = if p.dark { rgb(0x383839) } else { rgb(0xf4f4f4) };
+            let header = row()
+                .w_full()
+                .center_y()
+                .h(32.)
+                .px(6.)
+                .gap(4.)
+                .group_fill(hover)
+                .child(
+                    area(
+                        format!("select-{origin}"),
+                        if all {
+                            "Deselect all profiles"
+                        } else {
+                            "Select all profiles"
+                        },
+                        p,
+                    )
+                    .size(22., 22.)
+                    .center()
+                    .hover(CLEAR)
+                    .child(cloud_check(all, chosen > 0 && !all, p))
+                    .on_press(move |s: &mut Workspace| {
+                        for id in &ids {
+                            if all {
+                                s.manager.selected[0].remove(id);
+                            } else {
+                                s.manager.selected[0].insert(id.clone());
+                            }
+                        }
+                    }),
+                )
+                .child(
+                    area(format!("source-{origin}"), "Toggle profile group", p)
+                        .hover(CLEAR)
+                        .grow(1.)
+                        .h(32.)
+                        .gap(8.)
+                        .pr(4.)
+                        .child(el().size(20., 20.).center().child(pic(
+                            if folded { &i::RIGHT } else { &i::DOWN },
+                            12.,
+                            p.sub,
+                        )))
+                        .child(mono(format!("~/.aws/{origin}"), 11.5, 500., p.fg).grow(1.))
+                        .child(label(format!("{chosen}/{}", rows.len()), 11.5, 400., p.dim))
+                        .on_press(move |s: &mut Workspace| {
+                            if !s.manager.folded_profiles.remove(&folder) {
+                                s.manager.folded_profiles.insert(folder.clone());
+                            }
+                        }),
+                );
             group = group.child(
                 row()
                     .w_full()
-                    .center_y()
-                    .h(32.)
-                    .px(6.)
-                    .gap(4.)
-                    .fill(p.card)
-                    .radius(7.)
-                    .child(
-                        area(format!("select-{origin}"), "Select all profiles", p)
-                            .size(22., 22.)
-                            .center()
-                            .child(if chosen > 0 && !all {
-                                el().size(14., 14.)
-                                    .radius(3.)
-                                    .fill(p.dim)
-                                    .center()
-                                    .child(el().size(8., 2.).fill(p.card))
-                            } else {
-                                check(all, p)
-                            })
-                            .on_press(move |s: &mut Workspace| {
-                                for id in &ids {
-                                    if all {
-                                        s.manager.selected[0].remove(id);
-                                    } else {
-                                        s.manager.selected[0].insert(id.clone());
-                                    }
-                                }
-                            }),
-                    )
-                    .child(
-                        area(format!("source-{origin}"), "Toggle profile group", p)
-                            .grow(1.)
-                            .h(32.)
-                            .gap(8.)
-                            .pr(4.)
-                            .child(el().size(22., 22.).center().child(pic(
-                                if folded { &i::RIGHT } else { &i::DOWN },
-                                12.,
-                                p.sub,
-                            )))
-                            .child(mono(format!("~/.aws/{origin}"), 11.5, 500., p.fg).grow(1.))
-                            .child(label(format!("{chosen}/{}", rows.len()), 11.5, 400., p.dim))
-                            .on_press(move |s: &mut Workspace| {
-                                if !s.manager.folded_profiles.remove(&folder) {
-                                    s.manager.folded_profiles.insert(folder.clone());
-                                }
-                            }),
-                    ),
+                    .hover_group_pointer()
+                    .child(cloud_card(header, false, p)),
             );
             if folded {
                 left = left.child(group);
@@ -1336,41 +2123,37 @@ fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
             let name = val(src, "name");
             let id = if active == 0 { name } else { val(src, "id") }.to_owned();
             let on = m.selected[active].contains(&id);
-            let mut item = area(format!("source-{}-{id}", PROVIDERS[active]), name, p)
+            let region = val(src, "region");
+            let sso = src["isSso"] == true || !val(src, "ssoStartUrl").is_empty();
+            let item = area(format!("source-{}-{id}", PROVIDERS[active]), name, p)
                 .w_full()
-                .h(if active == 0 { 48. } else { 32. })
+                .h(if active == 0 && (sso || !region.is_empty()) {
+                    48.25
+                } else {
+                    32.
+                })
                 .gap(10.)
-                .pl(10.)
-                .pr(8.)
-                .radius(7.)
-                .fill(if on { p.blue.alpha(0.18) } else { p.card })
-                .hover(if on { p.blue.alpha(0.18) } else { p.card })
+                .px(10.)
+                .hover(if p.dark { rgb(0x383839) } else { rgb(0xf4f4f4) })
                 .child(check(on, p));
+            let mut item = cloud_card(item, on, p);
             if active == 0 {
                 let profile = id.clone();
-                item = item.child(
-                    col()
-                        .grow(1.)
-                        .child(label(name, 12.5, 500., p.fg))
-                        .child(label(val(src, "region"), 11., 400., p.sub)),
-                );
-                if src["isSso"] == true || src["ssoStartUrl"].is_string() {
+                item = item.child(aws_profile(name, region, sso, p));
+                if sso {
                     item = item.child(
                         btn(format!("login-{id}"), "Sign in", p)
                             .on_press(move |s: &mut Workspace| s.sign_in(Some(&profile))),
                     )
                 }
             } else {
-                item = item.child(label(name, 12.5, 500., p.fg)).child(label(
-                    if active == 1 {
-                        val(src, "id")
+                item = item
+                    .child(label(name, 12.5, 500., p.fg))
+                    .child(if active == 1 {
+                        mono(val(src, "id"), 11., 400., p.dim)
                     } else {
-                        val(src, "state")
-                    },
-                    11.,
-                    400.,
-                    if active == 1 { p.sub } else { p.green },
-                ))
+                        cloud_badge(val(src, "state"), src["state"] == "Enabled", p)
+                    })
             }
             items = items.child(item.on_press(move |s: &mut Workspace| {
                 let set = &mut s.manager.selected[active];
@@ -1381,194 +2164,194 @@ fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
         }
         left = left.child(group.child(items))
     }
-    let ready = !m.selected[active].is_empty()
-        || (active == 0 && m.chosen.values().any(|ids| !ids.is_empty()));
-    let mut discover = area("discover", "Discover Clusters", p)
-        .w(150.)
+    let ready = (!m.selected[active].is_empty()
+        || (active == 0 && m.chosen.values().any(|ids| !ids.is_empty())))
+        && !m.busy()
+        && !m.discovering()
+        && m.importing.is_none();
+    let button_ink = if ready || !p.dark {
+        WHITE
+    } else {
+        rgb(0x838385)
+    };
+    let caption = if m.discovering() {
+        "Discovering..."
+    } else {
+        "Discover Clusters"
+    };
+    let mut discover = area("discover", caption, p)
+        .w(149.546875)
         .h(28.)
         .gap(6.)
         .center()
+        .focusable(ready)
+        .hover(if ready { p.blue } else { CLEAR })
         .fill(p.blue.alpha(if ready { 1. } else { 0.45 }))
-        .child(pic(&i::CLOUD_SEARCH, 14., WHITE))
-        .child(label("Discover Clusters", 12.5, 500., WHITE));
+        .child(pic(&i::CLOUD_SEARCH, 14., button_ink))
+        .child(label(caption, 12.5, 500., button_ink));
     if ready {
         discover = discover.on_press(Workspace::discover)
     }
-    let mut buttons = row().w_full().h(48.).center_y().px(16.).gap(7.);
-    if m.discovering() {
-        buttons = buttons
-            .child(btn("stop-discovery", "Stop discovery", p).on_press(Workspace::stop_discovery))
-    } else {
-        buttons = buttons.child(discover)
-    }
-    if m.results.iter().any(|v| m.importable(v)) && !m.discovering() {
-        buttons = buttons.child(
-            btn(
-                "import-all",
-                &format!(
-                    "Import All ({})",
-                    m.results.iter().filter(|v| m.importable(v)).count()
-                ),
-                p,
-            )
-            .on_press(|s: &mut Workspace| s.review_import(None)),
-        )
-    }
-    let mut right = fill()
-        .min_w(0.)
-        .child(
-            row()
-                .w_full()
-                .h(43.)
-                .px(16.)
-                .gap(7.)
-                .center_y()
-                .child(pic(&i::CLOUD_EMPTY, 16., p.blue))
-                .child(label("Discovered Clusters", 15., 600., p.fg))
-                .child(space())
-                .child(label(&m.message, 11.5, 400., p.sub)),
-        )
-        .child(hline(p));
-    if let Some(last) = m.last_discovered() {
-        right = right.child(
-            row()
+    let mut buttons = row()
+        .w_full()
+        .h(48.)
+        .center_y()
+        .px(16.)
+        .gap(8.)
+        .child(discover);
+    let batch = m.import_ids.len() > 1;
+    if !m.results.is_empty() {
+        let count = m.results.iter().filter(|v| m.importable(v)).count();
+        let caption = if batch {
+            format!("Importing ({}/{})", m.batch_completed, m.import_ids.len())
+        } else {
+            format!("Import All ({count})")
+        };
+        let import = cloud_card(
+            area("import-all", &caption, p)
                 .h(28.)
-                .w_full()
-                .center_y()
-                .px(16.)
-                .child(label(format!("Last discovered {last}"), 11.5, 400., p.sub))
-                .child(space())
-                .child(label(m.results.len().to_string(), 11.5, 500., p.sub)),
+                .gap(6.)
+                .px(12.)
+                .center()
+                .child(pic(&i::SAVE, 14., p.blue))
+                .child(label(&caption, 12.5, 500., p.blue)),
+            false,
+            p,
+        );
+        buttons = buttons.child(
+            if count > 0 && !m.discovering() && !m.busy() && m.importing.is_none() {
+                import.on_press(|s: &mut Workspace| s.review_import(None))
+            } else {
+                import.focusable(false).hover(CLEAR).opacity(0.45)
+            },
         );
     }
-    right = right.child(buttons).child(hline(p));
-    if let Some(rows) = &m.importing {
-        let mut review = col().w_full().gap(8.).padding(14.).child(label(
-            "Import into your kubeconfig?",
-            14.,
-            600.,
-            p.fg,
-        ));
-        for req in rows {
-            review = review.child(label(
-                format!(
-                    "{} · {} · {}",
-                    val(req, "provider"),
-                    val(req, "name"),
-                    val(req, "region")
-                ),
-                12.,
-                400.,
-                p.fg,
-            ))
-        }
-        right = right.child(scroll("review-import", review)).child(
+    let mut heading = row()
+        .w_full()
+        .h(43.)
+        .px(16.)
+        .gap(8.)
+        .center_y()
+        .child(pic(&i::CLOUD_EMPTY, 16., p.blue))
+        .child(label("Discovered Clusters", 15., 600., p.fg))
+        .child(space());
+    if !m.results.is_empty() {
+        heading = heading.child(
             row()
-                .h(44.)
-                .gap(8.)
-                .child(
-                    btn("cancel-import", "Cancel", p)
-                        .on_press(|s: &mut Workspace| s.manager.importing = None),
-                )
-                .child(btn("confirm-import", "Import", p).on_press(Workspace::confirm_import)),
-        )
-    } else if m.results.is_empty() {
+                .key("discovery-count")
+                .help(if s.demo {
+                    "Offline sample clusters"
+                } else {
+                    "Discovered clusters"
+                })
+                .min_w(18.)
+                .h(18.)
+                .px(7.)
+                .center()
+                .fill(p.blue)
+                .radius(5.)
+                .child(label(m.results.len().to_string(), 11., 600., WHITE)),
+        );
+    }
+    let mut right = fill().min_w(0.).child(heading).child(thin_line(hair(p)));
+    if let Some(last) = m.last_discovered() {
+        right = right
+            .child(
+                row()
+                    .h(29.25)
+                    .w_full()
+                    .gap(6.)
+                    .px(16.)
+                    .center_y()
+                    .fill(p.win)
+                    .child(pic(&i::CLOCK, 12., p.dim))
+                    .child(label(format!("Last discovered {last}"), 11.5, 400., p.dim)),
+            )
+            .child(hline(p));
+    }
+    if !m.error.is_empty() || !m.message.is_empty() && !m.discovering() && !batch {
+        right = right.child(cloud_message(m, p));
+    }
+    right = right.child(buttons).child(thin_line(hair(p)));
+    if m.discovering() || batch {
+        let message = if batch {
+            "Importing clusters..."
+        } else if m.message.is_empty() {
+            "Starting discovery..."
+        } else {
+            &m.message
+        };
+        let mut progress = row()
+            .w_full()
+            .px(16.)
+            .h(58.75)
+            .center()
+            .gap(10.)
+            .child(pic(&i::BULK_REFRESH, 16., p.blue))
+            .child(label(message, 12.5, 400., p.sub));
+        if m.discovering() {
+            progress = progress.child(
+                glyph("stop-discovery", "Stop discovery", &i::X, p)
+                    .on_press(Workspace::stop_discovery),
+            )
+        }
+        right = right.child(progress);
+    }
+    if let Some(rows) = &m.importing {
+        right = right
+            .child(scroll("review-import", import_review(rows, s.demo, p)))
+            .child(
+                row()
+                    .h(48.)
+                    .w_full()
+                    .center_y()
+                    .gap(8.)
+                    .px(16.)
+                    .child(space())
+                    .child(
+                        btn("cancel-import", "Cancel", p)
+                            .on_press(|s: &mut Workspace| s.manager.importing = None),
+                    )
+                    .child(
+                        area("confirm-import", "Import", p)
+                            .h(26.)
+                            .gap(6.)
+                            .px(10.)
+                            .center()
+                            .fill(p.blue)
+                            .child(pic(&i::SAVE, 13., WHITE))
+                            .child(label("Import", 12., 500., WHITE))
+                            .on_press(Workspace::confirm_import),
+                    ),
+            );
+    } else if m.results.is_empty() && !m.discovering() {
         right = right.child(
             fill()
                 .center()
-                .child(pic(&i::CLOUD_EMPTY, 40., p.dim.alpha(0.5)))
-                .child(el().h(12.))
-                .child(label(
-                    if m.discovering() {
-                        "Discovering clusters…"
+                .child(pic(
+                    &i::CLOUD_EMPTY,
+                    40.,
+                    if p.dark {
+                        rgb(0xebebf5).alpha(0.20)
                     } else {
-                        "No clusters discovered yet"
+                        rgb(0x3c3c43).alpha(0.22)
                     },
-                    13.,
-                    500.,
-                    p.sub,
                 ))
+                .child(el().h(14.))
+                .child(
+                    label("No clusters discovered yet", 13., 500., p.sub)
+                        .font(TextStyle::new(13., 500.).lh(19.5)),
+                )
                 .child(el().h(4.))
-                .child(label(
-                    "Select accounts and click Discover",
-                    12.,
-                    400.,
-                    p.dim,
-                )),
+                .child(
+                    label("Select accounts and click Discover", 12., 400., p.dim)
+                        .font(TextStyle::new(12., 400.).lh(18.)),
+                ),
         )
     } else {
-        let mut rows = col().w_full().padding(10.).gap(7.);
+        let mut rows = col().w_full().px(16.).py(12.).gap(8.);
         for (index, r) in m.results.iter().enumerate() {
-            let mut heading = row()
-                .w_full()
-                .h(34.)
-                .center_y()
-                .gap(6.)
-                .child(label(val(r, "name"), 13., 600., p.fg).grow(1.));
-            if m.importable(r) {
-                heading = heading.child(
-                    btn(format!("import-{index}"), "Import", p)
-                        .on_press(move |s: &mut Workspace| s.review_import(Some(index))),
-                )
-            } else {
-                heading = heading.child(label(
-                    if m.imported(r) {
-                        "Imported"
-                    } else {
-                        "Access denied"
-                    },
-                    12.,
-                    500.,
-                    p.sub,
-                ))
-            }
-            let mut card = col()
-                .w_full()
-                .fill(p.card)
-                .padding(10.)
-                .radius(8.)
-                .child(heading)
-                .child(label(
-                    [
-                        "provider",
-                        "region",
-                        "projectId",
-                        "accountId",
-                        "resourceGroup",
-                        "version",
-                        "status",
-                        "accessError",
-                    ]
-                    .into_iter()
-                    .map(|k| val(r, k))
-                    .filter(|v| !v.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" · "),
-                    11.5,
-                    400.,
-                    p.sub,
-                ));
-            for role in list(r, "availableRoles").iter().filter_map(Value::as_str) {
-                let id = val(r, "id").to_owned();
-                let role = role.to_owned();
-                let selected = m
-                    .roles
-                    .get(&id)
-                    .map(String::as_str)
-                    .or_else(|| r["availableRoles"][0].as_str())
-                    == Some(&role);
-                card = card.child(
-                    area(format!("role-{index}-{role}"), &role, p)
-                        .h(26.)
-                        .gap(6.)
-                        .child(check(selected, p))
-                        .child(label(&role, 12., 400., p.fg))
-                        .on_press(move |s: &mut Workspace| {
-                            s.manager.roles.insert(id.clone(), role.clone());
-                        }),
-                )
-            }
-            rows = rows.child(card)
+            rows = rows.child(result_card(m, r, index, width / 2., p));
         }
         right = right.child(scroll("discovered", rows))
     }
@@ -1585,7 +2368,11 @@ fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
                     .fill(p.win)
                     .child(scroll("cloud-sources", left)),
             )
-            .child(el().w(1.).h_full().fill(p.line))
+            .child(
+                el().w(1.)
+                    .h_full()
+                    .fill(if p.dark { rgb(0x464649) } else { rgb(0xd5d5d7) }),
+            )
             .child(right),
     )
 }

@@ -439,6 +439,14 @@ pub(super) fn limit(n: usize) -> String {
 pub(super) fn menu(s: &Workspace, p: P, kind: Menu, x: f32, y: f32, w: f32, h: f32) -> El {
     let mut entries: Vec<(String, bool)> = vec![];
     match kind {
+        Menu::Sidebar(key) => {
+            let name = if s.sidebar_pins.contains(key) {
+                "Unpin from sidebar"
+            } else {
+                "Pin to sidebar"
+            };
+            entries.push((name.into(), false));
+        }
         Menu::Bulk(id) => {
             entries = s
                 .bulk_menu(id)
@@ -552,6 +560,12 @@ pub(super) fn menu(s: &Workspace, p: P, kind: Menu, x: f32, y: f32, w: f32, h: f
         rows = rows.child(item.on_press(move |s: &mut Workspace| {
             s.menu = None;
             match kind {
+                Menu::Sidebar(key) => {
+                    if !s.sidebar_pins.remove(key) {
+                        s.sidebar_pins.insert(key.into());
+                        s.closed_sections.remove("pinned");
+                    }
+                }
                 Menu::Bulk(id) => s.open_selection(id, &name),
                 Menu::Cluster(idx) => {
                     if idx >= s.desk.tabs.len() {

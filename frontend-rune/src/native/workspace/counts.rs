@@ -154,8 +154,9 @@ impl Workspace {
         }
         let query = self.query.text.trim().to_ascii_lowercase();
         let now = Instant::now();
-        for (cat, title) in CATEGORIES {
-            if !side.expanded.contains(cat)
+        for (cat, title) in CATEGORIES.into_iter().chain([("argocd", "Argo CD")]) {
+            if cat != "argocd"
+                && !side.expanded.contains(cat)
                 && (query.is_empty()
                     || !side.entries(cat).any(|r| {
                         format!("{title} {}", val(r, "name"))
