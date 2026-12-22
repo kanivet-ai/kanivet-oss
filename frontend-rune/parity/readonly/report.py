@@ -32,6 +32,9 @@ for f in HERE.glob('*.md'):
     shutil.copyfile(f, DEST/f.name)
 shutil.copyfile(HERE/'native.json', DEST/'routes.json')
 captures = {r['id']: r for r in electron['results'] if r['status'] == 'passed'}
+paired_ids = {f['id'] for f in frames}
+if len(frames) != len(paired_ids) or paired_ids != {k for k, row in captures.items() if row.get('frame')}:
+    raise SystemExit('Each successful Electron screenshot must have exactly one native comparison.')
 for side in ('electron', 'native', 'delta'):
     folder = side + '-shots'
     (DEST/folder).mkdir(exist_ok=True)
@@ -207,7 +210,7 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <h2>How to read the counts</h2>
 <p>Rune replayed {len(rr)//2} cases at 1440 × 900 in dark mode and 900 × 560 in light mode. {len(passes)} distinct keys passed in at least one route. Fixtures, widths and repeated rows contribute separate checks. Keys can repeat on different screens. Each transition starts from a fresh workspace, uses actual pointer events and verifies the state change.</p>
 <p>Electron replayed {ref['confirmedClicks']} clicks and {ref['confirmedPointerDownOnly']} pointer-down activations at 1440 × 900. Its isolated renderer blocked {safety['blockedReads']} reads, {safety['blockedContextSync']} MCP context updates and {safety['blockedStatusQueries']} batch health requests before transport. Rune ran without networking or subprocesses. No production or lab cluster was contacted.</p>
-<p>The independent button suites have different scopes. The continuous replay pairs the same tasks across both clients. Screenshots compare the resulting pixels in selected states. Neither covers every workflow, platform or data source.</p>
+<p>The independent button suites have different scopes. The continuous replay pairs the same tasks across both clients. Each captured reference frame has a corresponding Rune screenshot. Many individual steps have state assertions only. Neither covers every workflow, platform or data source.</p>
 <h2>Continuous journeys</h2>
 <p>Rune replayed {ref['journeys']} reference journeys twice, once in each layout. Each starts from fresh synthetic data. Later steps inherit state from every earlier step in that journey. Both clients passed their own assertions on {sequence_ok} of {len(paired)} paired rows. The compact run reuses the 1440-pixel Electron reference. These checks are separate from the independent button count.</p>
 <p>The comparison uses the same tasks and input strings. Controls and measurements can differ. Both use History and Overview inside the inspector. Shift-click is recorded with the key in Rune and the modifier flag in Electron. Rune uses an outside click to close topology filters and an extra menu step for the narrow minimap. <a href="journeys.csv">Compare both assertions and observed values</a></p>
@@ -226,7 +229,7 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <li><strong>Network.</strong> Compare the path checker and its verdict for checkout to cart. Check scope, protocol, policy drilldown and traffic handoff. The review, label toggle and cancellation are local. No active probe or tunnel ran.</li>
 <li><strong>Workflows.</strong> Test the cost, sizing, certificate, upgrade and health views against synthetic data. Review Markdown, suggestions and repository diffs. The tests cover selected in-memory results, including grouped topology search, viewing renamed files and navigating multiple patch hunks. Live account access and persistence remain outside the audit.</li>
 <li><strong>Desktop recovery.</strong> The additional isolated tests cover failed-pane recovery, node action dialogs, code review, diagnosis navigation, local client setup review and terminal splits. These tests run against in-memory state and disconnected channels.</li>
-<li><strong>Visual follow-up.</strong> Review the largest differences first. The Pod More menu now has five secondary actions. The prior duplicates have been removed. Check attachment previews, the fix chooser, composer spacing and Compare.</li>
+<li><strong>Visual follow-up.</strong> Review the largest differences first. The Pod More menu now has five secondary actions. The menu no longer duplicates actions from the inspector. Closing it suppresses the tooltip until the pointer leaves the trigger. Check attachment previews, the fix chooser, composer spacing and Compare.</li>
 </ol>
 <p><strong>Source review</strong> · {len(components)} Electron files · {' · '.join(f'{v} {escape(k.lower())}' for k,v in sorted(review_counts.items()))}. <a href="components.csv">Open the component backlog</a>.{source_link}</p>
 <details {'' if review_counts['Missing'] else 'hidden'}><summary>Show the {review_counts['Missing']} files with missing workflows</summary><table><thead><tr><th>Electron source</th><th>Outstanding work</th></tr></thead><tbody>{missing}</tbody></table></details>

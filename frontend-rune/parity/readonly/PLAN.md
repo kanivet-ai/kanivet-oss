@@ -1,6 +1,6 @@
 # Read-only desktop transition plan
 
-The [current review](status-015.md) compares Electron 0.9.2 at `dd6e982` with the Rune workspace at `6f87678`. The initial baseline used Electron 0.9.1 at `8c80f71` and native `d4068de`. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
+The [current review](status-015.md) compares Electron 0.9.2 at `dd6e982` with the Rune workspace at `459df4c`. The initial baseline used Electron 0.9.1 at `8c80f71` and native `d4068de`. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
 
 ## Scope and isolation
 
@@ -69,6 +69,8 @@ Open `target/readonly/report/index.html`. Set `KANIVET_NATIVE_BIN` for screensho
 The continuous replay uses a second, fixed manifest in `journeys.json`. It opens one fresh Rune scene per reference journey and window size. Each step must hit the reviewed control and change the observed state. Preserve the order of the Electron actions. Stop that route on an unavailable target. The manifest is static and never generated from runtime observations during testing. The report verifies the ID and scene of every step against the independent Electron replay. Compare each side's assertion in `journeys.csv`. The clients sometimes reach a similar state through different controls.
 
 To measure changes since another build, set `KANIVET_PREVIOUS_REPORT` to an earlier report directory when running `visual.py`. The two builds must share the same Electron revision. The comparison verifies the prior native image hashes, then measures both builds against the exact same new Electron image. The report lists comparable frames in `before-after.csv`. A new frame has no historical baseline.
+
+The visual runner requires a pair for every captured Electron checkpoint. In addition to direct click paths, it can replay reviewed prefixes from `journeys.json`. Both pointer activations and modifiers must have passed the native replay first. Typed text is limited to the approved fixture searches. Two long views need a wheel event before a keyed hit. The script refuses an offscreen click.
 
 Each screenshot must have a matching action record and image digest. If either is missing, repeat the reference run and visual comparison. Never fill gaps from an older capture. See [continuous journeys and recapture results](sequence18.md).
 

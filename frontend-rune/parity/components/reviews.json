@@ -1,6 +1,6 @@
 {
   "revision": "dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45",
-  "nativeRevision": "6f87678b33f86d71c7a3dffb2d46a448e835fe0e",
+  "nativeRevision": "459df4cc5f697151ae9c5ad235bb0c624bef473e",
   "nativeBlobs": {
     "backend/actions.go": "eb928eda85f5bad973bcf79092733a2697bec392",
     "backend/argo.go": "29d1d150db6cb2e7cf41b2a38c7e458b69bd609d",
@@ -36,7 +36,7 @@
     "src/native/engine.rs": "792d0313925fbe857f3b8b2a3f0c726f1191290e",
     "src/native/inventory.rs": "59047eedea088415d1bd7af2c8c757423c4f622b",
     "src/native/state.rs": "b20d07512ee6a1974751b74148e30b0913e0a426",
-    "src/native/workspace.rs": "55209f3dc23abc7983dc5b7723d6a2bfffbc5ea6",
+    "src/native/workspace.rs": "1e855fcef1eaec50b8582bf20a0dd639f6005128",
     "src/native/workspace/accounts.rs": "501ac18c0bc9d26c0a4f2ba4d5274489d0b84e23",
     "src/native/workspace/actions.rs": "443c4751d7a87e35826a94861222db2b17c8ca65",
     "src/native/workspace/application.rs": "d2acca6b875c150ca0b267c3fa01288ad88084bd",
@@ -139,10 +139,10 @@
     "src/native/workspace/node_actions_tests.rs": "2fd64571b8409ebc56a8b9f92a5003f1f0396f3c",
     "src/native/workspace/node_actions_view.rs": "02ad41241d4f0ab903aa6a3398268eba39cb30e2",
     "src/native/workspace/node_load.rs": "2c0fc90a71a74a20121d088e0fdeb299a7dcf60c",
-    "src/native/workspace/panels.rs": "95cf10637bcf93d00021c0738b07d65876fe6af4",
+    "src/native/workspace/panels.rs": "8ca90d7b360ef0557a903ec8335001fa5f300b0d",
     "src/native/workspace/panes.rs": "4af01c9ffbcb0355722a39043a72c937010b21fa",
     "src/native/workspace/picker.rs": "276873511679b951c4b6e5d59048534b972a0832",
-    "src/native/workspace/readonly.rs": "9a42e7ff65e54652b21c79fc41dbb9e67987a3ac",
+    "src/native/workspace/readonly.rs": "7a9a14e4144dd50e1c5454c9d199971aca70a285",
     "src/native/workspace/reconnect.rs": "ec1a4a9f68f70016196920986086e0ae33d7ffbd",
     "src/native/workspace/report_links.rs": "64a0463931de0b81c758d8d203f06fea1188a0e0",
     "src/native/workspace/reports.rs": "38389270794f5dc066e7d224bbb5ad9b855c5a92",
@@ -175,7 +175,7 @@
     "src/native/workspace/updates.rs": "cd7be1f961292cc54eaa645d500187da5898bd1c",
     "src/native/workspace/upgrade.rs": "3e44da35f0231201fb77e9947d087ae352edecf1",
     "src/native/workspace/vclusters.rs": "928fc654b2cb488e81e97ef1f1721130d856238a",
-    "src/native/workspace/view.rs": "315c18554905c40292904c6f5104557a6cb561bc",
+    "src/native/workspace/view.rs": "a2afd87aaaf9e308f5c59b4e89b4c6e4691fa94e",
     "src/native/workspace/yaml.rs": "181c3b4fc4952af64a4061800ba9d8328db09fea"
   },
   "files": {
@@ -950,9 +950,17 @@
         [
           "src/native/workspace/application.rs",
           "fn guard("
+        ],
+        [
+          "src/native/workspace/view.rs",
+          "fn empty_cluster("
+        ],
+        [
+          "src/native/workspace/readonly.rs",
+          "fn no_cluster_hint_tracks_binding_and_more_dismissal_waits_for_exit("
         ]
       ],
-      "finding": "Restored tabs, panes and dock can display the cached reconnect state. Tray events and interactive login recovery remain unverified.",
+      "finding": "The empty workspace displays the active cluster picker shortcut and reopens the selector. Restored tabs, panes and dock can display cached reconnect state. Tray events and interactive login recovery remain unverified.",
       "check": "Test a tray tab switch, a tray Cloud accounts request and retry after credentials change while preserving pane focus.",
       "owners": {
         "PaneBoundary": [
@@ -961,7 +969,7 @@
         ],
         "Layout": [
           "Partial",
-          "Restored tabs, panes and dock can display the cached reconnect state. Tray events and interactive login recovery remain unverified."
+          "The empty workspace displays the active cluster picker shortcut and reopens the selector. Restored tabs, panes and dock can display cached reconnect state. Tray events and interactive login recovery remain unverified."
         ]
       }
     },
