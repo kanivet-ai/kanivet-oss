@@ -190,6 +190,13 @@ func NewHandlerWithDeps(k8sClient k8s.Interface, cacheInstance *cache.Cache, inv
 		faults.CaptureException(initErr)
 		panic(initErr.Error())
 	}
+	disabled, err := database.DisabledContexts()
+	if err != nil {
+		panic(fmt.Errorf("load disabled contexts: %w", err))
+	}
+	for _, name := range disabled {
+		concreteK8sClient.SetContextDisabled(name, true)
+	}
 	eventListener := events.NewEventListener(k8sClient, database)
 	metricsService := metrics.NewService(k8sClient, cacheInstance, invalidationBus)
 	if database.MetricsCacheAvailable() {

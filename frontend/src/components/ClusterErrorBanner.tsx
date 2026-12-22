@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ExclamationTriangleIcon, LockClosedIcon, ReloadIcon } from '@radix-ui/react-icons';
 import { useStore, ClusterError } from '../store';
 import { useShallow } from 'zustand/react/shallow';
+import { loginCluster } from '../services/api/clusters';
 import cloudService from '../services/cloudService';
 import { ClusterAuthInfo } from '../types/cloud';
 import { normalizeStartUrl } from '../store/cloudAuthSlice';
@@ -13,6 +14,9 @@ import './ClusterErrorBanner.css';
 
 const getErrorTitle = (errorCode: string) => {
   switch (errorCode) {
+    case 'login_required': return 'Sign-in Required';
+    case 'login_failed': return 'Authentication Failed';
+    case 'context_disabled': return 'Context Disabled';
     case 'aws_sso_expired': return 'AWS SSO Sign-in Required';
     case 'aws_token_expired': return 'AWS Credentials Expired';
     case 'aws_credentials_missing': return 'AWS Credentials Unavailable';
@@ -70,7 +74,10 @@ const ClusterErrorBanner = () => {
   const refreshAuth = () => setAuthVersion((v) => v + 1);
 
   const error: ClusterError | undefined = currentTab ? clusterErrors[currentTab] : undefined;
-  const errorCode = error?.errorCode;
+  const status = useStore((s) => currentTab ? s.clusterStatuses[currentTab] : undefined);
+  const localStatus = ['login_required', 'login_failed', 'context_disabled'].includes(status?.errorCode || '') ? status : undefined;
+  const errorCode = localStatus?.errorCode || error?.errorCode;
+  const manual = errorCode === 'login_required' || errorCode === 'login_failed';
 
   useEffect(() => {
     setIsRetrying(false);
@@ -90,7 +97,7 @@ const ClusterErrorBanner = () => {
   // sign-in that fixes it instead of a generic command.
   useEffect(() => {
     setAuth(null);
-    if (!currentTab || !errorCode) return;
+    if (!currentTab || !errorCode || manual || errorCode === 'context_disabled') return;
     let cancelled = false;
     cloudService
       .describeClusterAuth(currentTab)
@@ -103,7 +110,7 @@ const ClusterErrorBanner = () => {
     return () => {
       cancelled = true;
     };
-  }, [currentTab, errorCode, authVersion]);
+  }, [currentTab, errorCode, authVersion, manual]);
 
   if (!currentTab) return null;
   const vcStatus = vclusterStatuses?.[currentTab];
@@ -131,10 +138,32 @@ const ClusterErrorBanner = () => {
   if (!error) return null;
 
   const cluster = currentTab;
-  const handleRetry = () => {
+  const handleRetry = async () => {
     if (isRetrying) return;
     setIsRetrying(true);
     retryStartRef.current = Date.now();
+    if (manual) {
+      try {
+        const result = await loginCluster(cluster);
+        useStore.setState((s) => ({ clusterStatuses: { ...s.clusterStatuses, [cluster]: result } }));
+        if (!result.healthy) {
+          useStore.getState().setClusterError(cluster, result.errorCode || 'connection_failed', result.error || 'Connection failed', true);
+          setIsRetrying(false);
+          return;
+        }
+      } catch {
+        const message = 'Could not complete sign-in.';
+        useStore.setState((s) => ({
+          clusterStatuses: {
+            ...s.clusterStatuses,
+            [cluster]: { name: cluster, healthy: false, errorCode: 'login_failed', error: message, responseTimeMs: 0 },
+          },
+        }));
+        useStore.getState().setClusterError(cluster, 'login_failed', message, true);
+        setIsRetrying(false);
+        return;
+      }
+    }
     window.dispatchEvent(new CustomEvent('cluster:retry', { detail: { cluster } }));
   };
 
@@ -174,12 +203,12 @@ const ClusterErrorBanner = () => {
             {authRelated ? <LockClosedIcon width={26} height={26} /> : <ExclamationTriangleIcon width={28} height={28} />}
           </div>
           <div className="cluster-error-pane-titles">
-            <div className="cluster-error-pane-title">{getErrorTitle(error.errorCode)}</div>
+            <div className="cluster-error-pane-title">{getErrorTitle(errorCode || error.errorCode)}</div>
             <div className="cluster-error-pane-cluster">{currentTab}</div>
           </div>
         </div>
 
-        <div className="cluster-error-pane-message">{error.errorMessage}</div>
+        <div className="cluster-error-pane-message">{localStatus?.error || error.errorMessage}</div>
 
         {auth && ssoStartUrl && (
           <div className="cluster-error-pane-section">
@@ -313,14 +342,14 @@ const ClusterErrorBanner = () => {
               {providerPending ? 'Waiting for sign-in…' : `Sign in with ${providerCliName}`}
             </button>
           )}
-          {error.recoverable && (
+          {errorCode !== 'context_disabled' && (manual || error.recoverable) && (
             <button
               className={`cluster-error-pane-btn ${hasSignIn ? '' : 'cluster-error-pane-btn-primary'}`}
               onClick={handleRetry}
               disabled={isRetrying}
             >
               <ReloadIcon width={14} height={14} className={isRetrying ? 'cluster-error-spinning' : ''} />
-              {isRetrying ? 'Retrying…' : 'Retry Connection'}
+              {isRetrying ? 'Retrying…' : manual ? 'Reconnect' : 'Retry Connection'}
             </button>
           )}
         </div>

@@ -110,6 +110,8 @@ type BatchRolloutStatus struct {
 }
 
 type Client struct {
+	logins              sync.Map // context name -> *contextLogin
+	loginFlights        singleflight.Group
 	clientBuilds        singleflight.Group
 	cacheEpoch          uint64 // guarded by mu, invalidates builds already in progress
 	configs             map[string]*rest.Config
@@ -428,6 +430,7 @@ func getOrCreate[T any](cache map[string]T, key string, creator func() (T, error
 type ClusterInfo struct {
 	Name       string `json:"name"`
 	Kubeconfig string `json:"kubeconfig"`
+	Disabled   bool   `json:"disabled,omitempty"`
 	// Provider is "aws", "gcp" or "azure" when the context's server or
 	// credential plugin shows where the cluster runs, whatever it is named.
 	Provider string `json:"provider,omitempty"`
@@ -441,7 +444,7 @@ func (c *Client) ListClusters() ([]ClusterInfo, error) {
 	c.contextIndexMu.RUnlock()
 	clusters := make([]ClusterInfo, 0, len(index))
 	for name, path := range index {
-		clusters = append(clusters, ClusterInfo{Name: name, Kubeconfig: path, Provider: providers[name]})
+		clusters = append(clusters, ClusterInfo{Name: name, Kubeconfig: path, Provider: providers[name], Disabled: c.loginState(name).isDisabled()})
 	}
 	sort.Slice(clusters, func(i, j int) bool { return clusters[i].Name < clusters[j].Name })
 	log.Printf("[K8S] ListClusters found %d clusters in %v", len(clusters), time.Since(start))
@@ -524,7 +527,7 @@ func stampsEqual(a, b map[string]int64) bool {
 	return true
 }
 
-func (c *Client) getConfigForCluster(cluster string) (*rest.Config, error) {
+func (c *Client) rawConfig(cluster string) (*rest.Config, error) {
 	if IsVClusterID(cluster) {
 		return c.ensureVClusterAlive(cluster)
 	}
@@ -1047,6 +1050,22 @@ func (c *Client) GetClusterStatus(cluster string) (*ClusterStatus, error) {
 		Healthy: false,
 	}
 
+	// Do not stall the round-robin status poller behind a browser dialog.
+	login := c.loginState(cluster)
+	login.mu.Lock()
+	disabled, running := login.disabled, login.running != nil
+	login.mu.Unlock()
+	if disabled {
+		status.ErrorCode = "context_disabled"
+		status.Error = errDisabled.Error()
+		return status, nil
+	}
+	if running {
+		status.ErrorCode = "login_required"
+		status.Error = "Waiting for sign-in."
+		return status, nil
+	}
+
 	// Detect cloud provider from config before making API calls
 	c.mu.RLock()
 	config := c.configs[cluster]
@@ -1060,7 +1079,10 @@ func (c *Client) GetClusterStatus(cluster string) (*ClusterStatus, error) {
 
 	_, config, err := c.GetClientAndConfig(cluster)
 	if err != nil {
-		status.Error = fmt.Sprintf("Failed to create client: %v", err)
+		status.ErrorCode, status.Error, _ = classifyLoginError(err.Error())
+		if status.ErrorCode == "" {
+			status.Error = fmt.Sprintf("Failed to create client: %v", err)
+		}
 		status.ResponseTimeMs = time.Since(startTime).Milliseconds()
 		return status, nil
 	}

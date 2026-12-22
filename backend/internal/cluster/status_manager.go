@@ -123,6 +123,10 @@ func (m *StatusManager) refreshNextCluster() {
 	for _, cluster := range clusters {
 		name := cluster.Name
 		currentClusters[name] = true
+		if cluster.Disabled {
+			m.statuses[name] = disabledStatus(name)
+			continue
+		}
 		due := m.lastRefresh[name].Add(statusRefreshPeriod + m.backoff[name])
 		if target == "" || due.Before(earliest) {
 			target, earliest = name, due
@@ -157,6 +161,10 @@ func (m *StatusManager) fetchAllStatuses() {
 	sem := make(chan struct{}, statusFullRefreshParallel)
 	for _, cluster := range clusters {
 		currentClusters[cluster.Name] = true
+		if cluster.Disabled {
+			m.store(cluster.Name, disabledStatus(cluster.Name))
+			continue
+		}
 		wg.Add(1)
 		go func(clusterName string) {
 			defer wg.Done()
@@ -232,4 +240,8 @@ func refusedCredential(status *k8s.ClusterStatus) bool {
 
 func (m *StatusManager) RefreshAll() {
 	m.fetchAllStatuses()
+}
+
+func disabledStatus(name string) *k8s.ClusterStatus {
+	return &k8s.ClusterStatus{Name: name, ErrorCode: "context_disabled", Error: "Context disabled in Kanivet. Enable it in the cluster selector."}
 }

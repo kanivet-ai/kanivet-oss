@@ -39,6 +39,9 @@ func ClassifyClusterError(errMsg string) (code, message string, ok bool) {
 	if errMsg == "" {
 		return "", "", false
 	}
+	if code, message, ok := classifyLoginError(errMsg); ok {
+		return code, message, true
+	}
 	lower := strings.ToLower(errMsg)
 
 	// Missing credential helper binaries. client-go reports these as
@@ -141,6 +144,23 @@ func ClassifyClusterError(errMsg string) (code, message string, ok bool) {
 	}
 	if strings.Contains(lower, "x509") {
 		return "cert_error", "TLS/Certificate error. Please check your cluster's certificate configuration.", true
+	}
+	return "", "", false
+}
+
+// Watch and discovery errors may wrap the local login result.
+func classifyLoginError(msg string) (string, string, bool) {
+	for _, failure := range []error{errLogin, errDenied, errFailed, errTerminal, errDisabled} {
+		if strings.Contains(msg, failure.Error()) {
+			switch failure {
+			case errLogin:
+				return "login_required", failure.Error(), true
+			case errDisabled:
+				return "context_disabled", failure.Error(), true
+			default:
+				return "login_failed", failure.Error(), true
+			}
+		}
 	}
 	return "", "", false
 }
