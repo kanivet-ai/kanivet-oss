@@ -1767,10 +1767,18 @@ fn detail(s: &Workspace, item: &Item, p: P, w: f32) -> El {
                 .on_press(|s: &mut Workspace| s.resource_chat()),
         ))
     };
+    let mut more = action("more", "More", Some(&i::MORE), p)
+        .label("More actions")
+        .on_hover_change(|s: &mut Workspace, inside, _| {
+            if !inside {
+                s.more_dismissed = false;
+            }
+        });
+    if !s.more_dismissed {
+        more = more.help("More actions").help_side(rune::Side::Right);
+    }
     let buttons = buttons.child(pair(
-        action("more", "More", Some(&i::MORE), p)
-            .help("More actions")
-            .on_layout(|s: &mut Workspace, bounds| s.more_bounds = bounds)
+        more.on_layout(|s: &mut Workspace, bounds| s.more_bounds = bounds)
             .on_press(|s: &mut Workspace| s.open_panel(Page::Actions)),
         el().w(0.).grow(1.).px(8.),
     ));
@@ -2731,6 +2739,66 @@ fn dock(s: &Workspace, item: &Item, p: P, w: f32, h: f32, center: Bounds, center
 }
 #[path = "feature_tour_view.rs"]
 mod feature_tour_view;
+fn empty_cluster(s: &Workspace, p: P, width: f32) -> El {
+    let chord = bindings::ALL
+        .iter()
+        .find(|b| b.id == "app.new")
+        .map(|b| s.bindings.keys(b))
+        .unwrap_or("meta+t");
+    let keys = chord
+        .split('+')
+        .map(bindings::keycap)
+        .collect::<Vec<_>>()
+        .join(if cfg!(target_os = "macos") { "" } else { "+" });
+    let prefix = "Choose a cluster to browse its resources, or press ";
+    let hint = format!("{prefix}{keys} to open the cluster picker.");
+    col()
+        .w(width)
+        .h_full()
+        .center()
+        .gap(8.)
+        .child(
+            el().key("no-cluster-tile")
+                .size(56., 56.)
+                .radius(14.)
+                .linear_gradient(
+                    160_f32.to_radians(),
+                    [(0., p.blue.mix(WHITE, 0.35)), (1., p.blue)],
+                )
+                .shadow(1., 2., Color::BLACK.alpha(0.20))
+                .border(0.5, WHITE.alpha(0.40))
+                .center()
+                .child(pic(&i::POD, 28., WHITE)),
+        )
+        .child(el().h(0.))
+        .child(
+            label("No cluster selected", 17., 600., p.fg)
+                .font(TextStyle::new(17., 600.).tracking(-0.3).lh(25.5)),
+        )
+        .child(
+            text(hint)
+                .key("no-cluster-hint")
+                .color(p.sub)
+                .w((width - 80.).clamp(100., 360.))
+                .wrap()
+                .align(rune::Align::Center)
+                .font(TextStyle::new(13., 400.).lh(18.85))
+                .spans(vec![
+                    rune::Span::new(prefix.len(), prefix.len() + keys.len()).color(p.fg),
+                ]),
+        )
+        .child(el().h(4.))
+        .child(
+            area("open-cluster", "Open Cluster Selector", p)
+                .px(12.)
+                .h(28.)
+                .radius(7.)
+                .fill(p.blue)
+                .hover(p.blue.mix(WHITE, 0.1))
+                .child(label("Open Cluster Selector", 12.5, 500., WHITE))
+                .on_press(|s: &mut Workspace| s.pick(Picker::Cluster)),
+        )
+}
 pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     let (w, h) = cx.window_size();
     let p = colors(s.dark.unwrap_or(cx.system_dark()));
@@ -2773,8 +2841,7 @@ pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     };
     let mut body = row().w_full().h(h0).child(sidebar(s, p, left, bounds));
     if d.current().cluster.is_empty() {
-        body=body.child(col().w(cw).h_full().center().gap(12.).child(label("No cluster selected",16.,500.,p.sub)).child(label("Choose a cluster to browse its resources, or press ⌘T to open the cluster picker.",13.,400.,p.sub))
-      .child(area("open-cluster","Open Cluster Selector",p).px(12.).h(30.).fill(p.blue).child(label("Open Cluster Selector",13.,500.,WHITE)).on_press(|s:&mut Workspace|s.pick(Picker::Cluster))));
+        body = body.child(empty_cluster(s, p, cw));
     } else if let Some(banner) = banner {
         body = body.child(banner);
     } else {

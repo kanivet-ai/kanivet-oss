@@ -84,6 +84,7 @@
   "readonly::inspector_drafts_preserve_identity_and_never_submit",
   "readonly::inspector_overflow_only_contains_the_secondary_pod_actions",
   "readonly::network_uses_snapshot_reads_and_rejects_late_replies",
+  "readonly::no_cluster_hint_tracks_binding_and_more_dismissal_waits_for_exit",
   "readonly::probe_is_separate_from_snapshot_and_follows_identity",
   "readonly::probe_result_keeps_cleanup_failure_visible",
   "readonly::replacement_is_explicit_and_scoped_to_the_current_watch",

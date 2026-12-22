@@ -44,12 +44,59 @@ PAIRS = {
 }
 
 
+# Run the ordered steps already reviewed in journeys.json through the named
+# checkpoint. The tuple is a required landmark and an optional forbidden key.
+JOURNEY_FRAMES = {
+    'cloud.close': ('new-tab', 'source-config'),
+    'sections.Integrations-open': ('Helm Releases', None),
+    'tree.cluster-close': ('pods', 'nodes'),
+    'network.path': ('net-source', None),
+    'path.cancel': ('net-verdict', 'probe-dialog'),
+    'sorting.Age-desc': ('sort-7', None),
+    'filter.clear': ('resource-search', 'clear-resource-search'),
+    'compare.source-B-Live': ('compare-1-live', None),
+    'inspector.hide': ('more', 'draft-explain'),
+    'draft-fix.cancel': ('question', 'fix-chooser'),
+    'chat.close': ('ask', 'review-context'),
+    'topology.close': ('node-0', 'graph-dismiss-filter'),
+    'pane-vertical.close': ('active-list', 'list-1-close-pane'),
+    'pane-horizontal.close': ('active-list', 'list-1-close-pane'),
+    'logs.only': ('match-position', None),
+    'logs.clear': ('log-container', 'match-position'),
+}
+INPUTS = {'net-query=checkout', 'net-query=cart', 'resource-search=checkout', 'log-search=connection'}
+
+
+def journey_pairs(native):
+    verified = {r['id']: r for r in native['journeys'] if r['width'] == 1440 and r['status'] == 'passed'}
+    pairs = {}
+    manifest = json.loads((ROOT/'parity/readonly/journeys.json').read_text())
+    for spec in manifest:
+        if not any(k.startswith(spec['name'] + '.') for k in JOURNEY_FRAMES):
+            continue
+        steps = []
+        for id, key, _, *extra in spec['steps']:
+            record = verified.get(id)
+            if not record or record['scene'] != spec['scene'] or record['actions'] != [key, *extra]:
+                raise SystemExit(f'Unverified journey step {id}')
+            steps.extend([key, *extra])
+            if id in JOURNEY_FRAMES:
+                pairs[id] = spec['scene'], ' '.join(steps), JOURNEY_FRAMES[id][0]
+    if pairs.keys() != JOURNEY_FRAMES.keys() or pairs.keys() & PAIRS.keys():
+        raise SystemExit('Missing or duplicated visual checkpoint.')
+    return pairs
+
+
 def main():
     binary = Path(os.environ.get('KANIVET_NATIVE_BIN', ROOT/'target/release/kanivet-workspace')).resolve()
     reference = json.loads((OUT/'electron.json').read_text())
     native = json.loads((OUT/'native.json').read_text())
     seen = {x['key'] for x in native['results'] if x['status'] == 'passed' and x['width'] == 1440}
     baseline = {x['id']: x for x in reference['results'] if x['status'] == 'passed'}
+    frames = {**PAIRS, **journey_pairs(native)}
+    captured = {key for key, row in baseline.items() if row.get('frame')}
+    if captured != frames.keys():
+        raise SystemExit(f'Unpaired screenshot IDs: {sorted(captured ^ frames.keys())}')
     dest = OUT/'native-shots'
     dest.mkdir(exist_ok=True)
     (OUT/'pixels.json').unlink(missing_ok=True)
@@ -60,7 +107,7 @@ def main():
                    KANIVET_WORKSPACE_DEMO='1')
         profile = f"""(version 1) (allow default) (deny network*) (deny process-fork)
             (deny file-write*) (allow file-write* (subpath {json.dumps(str(lab))}))"""
-        for name, (scene, clicks, landmark) in PAIRS.items():
+        for name, (scene, clicks, landmark) in frames.items():
             expected = f'electron-shots/{name}.png'
             record = baseline.get(name, {})
             if (record.get('frame') != expected or not (OUT / expected).is_file()
@@ -72,12 +119,24 @@ def main():
                             and x['id'].startswith('selection.') and x['status'] == 'passed']
                 if steps != reviewed:
                     raise SystemExit('Shift-click replay must match the verified selection journey.')
-            elif not set(steps) <= seen:
+            elif name not in JOURNEY_FRAMES and not set(steps) <= seen:
                 raise SystemExit(f'Unverified controls in {name}: {set(steps) - seen}')
             actions = []
             for i, key in enumerate(steps):
                 t = round(.25 + .35*i, 2)
-                if key.startswith('shift+'):
+                # The native script deliberately refuses clicks beyond the clip.
+                # Wheel over the list, then target only the reviewed key.
+                if i == 8 and name == 'sections.Integrations-open':
+                    actions.append(dict(t=round(t-.18, 2), type='wheel', x=140, y=700, dy=-82))
+                if i == 8 and name == 'inspector.hide':
+                    actions.append(dict(t=round(t-.18, 2), type='wheel', x=1220, y=705, dy=-500))
+                if '=' in key:
+                    if key not in INPUTS or name not in JOURNEY_FRAMES:
+                        raise SystemExit(f'Unexpected search input in {name}')
+                    field, text = key.split('=', 1)
+                    actions.extend([dict(t=t, type='click', key=field),
+                                    dict(t=round(t+.12, 2), type='type', text=text, every=.012)])
+                elif key.startswith('shift+'):
                     if name != 'selection.backward' or key not in ('shift+check-4', 'shift+check-2'):
                         raise SystemExit(f'Unexpected modifier in {name}')
                     actions.extend([dict(t=round(t-.08, 2), hold='shift'),
@@ -95,13 +154,16 @@ def main():
             keys = {el.get('key') for el in elements}
             if name == 'selection.backward' and not any(el.get('text') == '7 selected' for el in elements):
                 raise RuntimeError('The packaged build did not show all seven checked rows.')
+            forbidden = JOURNEY_FRAMES.get(name, (None, None))[1]
+            if forbidden is not None and forbidden in keys:
+                raise RuntimeError(f'{name} still shows {forbidden}')
             if landmark not in keys:
                 raise RuntimeError(f'{name} missing {landmark} in {list(keys)[:30]}')
             (lab/f'{name}.png').replace(dest/f'{name}.png')
         exe = Path(os.environ.get('ELECTRON_BIN', ROOT.parent/'frontend/node_modules/.bin/electron')).absolute()
         if previous := os.environ.get('KANIVET_PREVIOUS_REPORT'):
             env['KANIVET_PREVIOUS_REPORT'] = str(Path(previous).resolve(strict=True))
-        sp.run([exe, '--force-color-profile=srgb', ROOT/'parity/readonly/diff.cjs', '--frames', *PAIRS],
+        sp.run([exe, '--force-color-profile=srgb', ROOT/'parity/readonly/diff.cjs', '--frames', *frames],
                cwd=lab, env={**env, 'PATH': os.environ['PATH']}, check=True, timeout=120)
 
 

@@ -246,7 +246,12 @@ fn actions_menu(s: &Workspace, p: P, w: f32, h: f32) -> El {
         .fill(p.hover)
         .child(pic(&i::MORE, 13., p.blue))
         .child(label("More", 12., 500., p.fg))
-        .on_press(|s: &mut Workspace| s.panel_close());
+        .on_press(|s: &mut Workspace| {
+            s.panel_close();
+            // The modal trigger and the header button share a location.
+            // Suppress a fresh tooltip until the pointer leaves the button.
+            s.more_dismissed = true;
+        });
     el().absolute(0., 0.).size(w, h).child(
         el().absolute(left, top)
             .size(width, height)

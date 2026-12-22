@@ -101,6 +101,7 @@ struct Workspace {
     sidebar_pins: std::collections::BTreeSet<String>,
     inspector: Option<f32>,
     more_bounds: [f32; 4],
+    more_dismissed: bool,
     dock: Option<f32>,
     query: TextEdit,
     grid: Grid,

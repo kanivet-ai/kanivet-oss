@@ -803,6 +803,36 @@ fn cached_login_status_and_disabled_restore_are_passive() {
 }
 
 #[test]
+fn no_cluster_hint_tracks_binding_and_more_dismissal_waits_for_exit() {
+    for compact in [false, true] {
+        let mut rt = open("picker", compact);
+        enter(&mut rt, "cancel").unwrap();
+        assert!(rt.find("no-cluster-tile").is_some());
+        rt.update(|s, _| s.bindings.restore(&json!({"app.new":"ctrl+g"})));
+        frame(&mut rt);
+        let hint = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("no-cluster-hint"))
+            .unwrap();
+        assert!(hint.text.unwrap().contains(if cfg!(target_os = "macos") {
+            "⌃G"
+        } else {
+            "Ctrl+G"
+        }));
+        enter(&mut rt, "open-cluster").unwrap();
+        assert_eq!(rt.state.desk.picker, Some(Picker::Cluster));
+        let mut rt = open("detail", compact);
+        enter(&mut rt, "more").unwrap();
+        enter(&mut rt, "panel-close").unwrap();
+        assert!(rt.state.more_dismissed);
+        rt.pointer_move(10., 10.);
+        frame(&mut rt);
+        assert!(!rt.state.more_dismissed);
+    }
+}
+
+#[test]
 fn shift_checks_only_extend_between_visible_current_identities() {
     for compact in [false, true] {
         let mut rt = open("pods", compact);
