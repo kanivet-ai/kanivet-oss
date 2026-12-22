@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const os = require('node:os');
 const { Core, summary, frame, registerHerdr, recoverySocket, socketTooLong } = require('./herdr');
+const { launch } = require('./herdrShell');
 
 test('desktop agents use the core identity, space and shared labels, not the foreground binary name', () => {
   const t = summary({
@@ -138,7 +140,7 @@ test('launch maps only catalog argv and enables recovery without inheriting pare
   const c = new Core(() => {});
   c.rpc = async (method, p) => {
     assert.equal(method, 'terminal.run');
-    assert.deepEqual(p.argv, ['codex', '--no-daemon']);
+    assert.deepEqual(p.argv, launch(['codex', '--no-daemon']));
     assert.equal(p.keep, true);
     assert.equal(p.no_parent, true);
     assert.equal(p.on, 'dev');
@@ -160,6 +162,51 @@ test('launch maps only catalog argv and enables recovery without inheriting pare
     ).id,
     'dev/t7',
   );
+});
+
+test('a terminal without a folder opens in the local home only', async () => {
+  const c = new Core(() => {});
+  const seen = [];
+  c.rpc = async (_, p) => {
+    seen.push(p.cwd);
+    return { address: 't7', labels: p.labels };
+  };
+  const p = { program: 'shell', space: 'a', name: 'A', cwd: '' };
+  await c.request('run', { ...p, machine: '' });
+  await c.request('run', { ...p, machine: 'dev' });
+  assert.deepEqual(seen, [os.homedir(), null]);
+});
+
+test('an agent starts directly on a machine without sh, but other failures are not retried', async () => {
+  const c = new Core(() => {});
+  const seen = [];
+  let error = 'cannot start "sh": program not found';
+  c.rpc = async (_, p) => {
+    seen.push(p.argv);
+    if (p.argv[0] === 'sh') throw Error(error);
+    return { address: 'win/t7', labels: p.labels };
+  };
+  const p = { program: 'claude', space: 'a', name: 'A', machine: 'win', cwd: '' };
+  await c.request('run', p);
+  assert.deepEqual(seen, [launch(['claude']), ['claude']]);
+  error = 'the holder did not answer';
+  await assert.rejects(c.request('run', p), /holder/);
+  assert.equal(seen.length, 3);
+});
+
+test('agent checks fall back to the Core PATH when the profile fails', async () => {
+  const c = new Core(() => {});
+  const replies = [];
+  c.rpc = async () => replies.shift();
+  const reply = (text, extra) => ({
+    code: 0, stdout: Buffer.from(text).toString('base64'), ...extra,
+  });
+  replies.push(reply('hi kanivet-has:claude\n\nkanivet-check-complete\n'));
+  assert.deepEqual(await c.request('installed'), ['claude']);
+  replies.push(reply('', { timed_out: true }), reply('codex\n'));
+  assert.deepEqual(await c.request('installed'), ['codex']);
+  replies.push(reply('', { code: 1 }), reply('', { code: 1 }));
+  await assert.rejects(c.request('installed'), /Could not check/);
 });
 
 test('a session with recovery disabled is not auto-adopted by Herdr', async () => {
