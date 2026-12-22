@@ -1671,10 +1671,7 @@ fn detail(s: &Workspace, item: &Item, p: P, w: f32) -> El {
         .child(
             el().size(36., 36.)
                 .radius(9.)
-                .linear_gradient(
-                    160_f32.to_radians(),
-                    [(0., tint.mix(WHITE, 0.32)), (1., tint)],
-                )
+                .linear_gradient(160_f32.to_radians(), tile_stops(tint, 0.32))
                 .box_shadow(rune::Shadow {
                     y: 2.,
                     blur: 6.,
@@ -2739,6 +2736,15 @@ fn dock(s: &Workspace, item: &Item, p: P, w: f32, h: f32, center: Bounds, center
 }
 #[path = "feature_tour_view.rs"]
 mod feature_tour_view;
+// Electron mixes the opaque tile tint with white in encoded sRGB. Rune
+// interpolates in linear light, so sample the ramp at quarter intervals.
+fn tile_stops(tint: Color, white: f32) -> [(f32, Color); 5] {
+    let [r, g, b, _] = tint.premul_srgb(1.);
+    [0., 0.25, 0.5, 0.75, 1.].map(|t| {
+        let channel = |x: f32| ((x + (1. - x) * white * (1. - t)) * 255.).round() as u8;
+        (t, Color::srgb_u8(channel(r), channel(g), channel(b)))
+    })
+}
 fn empty_cluster(s: &Workspace, p: P, width: f32) -> El {
     let chord = bindings::ALL
         .iter()
@@ -2761,10 +2767,7 @@ fn empty_cluster(s: &Workspace, p: P, width: f32) -> El {
             el().key("no-cluster-tile")
                 .size(56., 56.)
                 .radius(14.)
-                .linear_gradient(
-                    160_f32.to_radians(),
-                    [(0., p.blue.mix(WHITE, 0.35)), (1., p.blue)],
-                )
+                .linear_gradient(160_f32.to_radians(), tile_stops(p.blue, 0.35))
                 .shadow(1., 2., Color::BLACK.alpha(0.20))
                 .border(0.5, WHITE.alpha(0.40))
                 .center()
