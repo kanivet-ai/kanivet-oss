@@ -13,7 +13,7 @@ vi.mock('./client', () => ({
 }));
 vi.mock('./sseFetch', () => ({ streamJsonLines: vi.fn() }));
 
-import { getCachedBatchClusterStatus, getClusterStatus, getResources } from './clusters';
+import { loginCluster, getCachedBatchClusterStatus, getClusterStatus, getResources } from './clusters';
 
 describe('getCachedBatchClusterStatus', () => {
   it('requests cached statuses without forcing a probe', async () => {
@@ -58,4 +58,16 @@ describe('getResources', () => {
     await expect(getResources('c1', 'workloads', true)).resolves.toEqual([{ name: 'pods' }]);
     expect(request).toHaveBeenLastCalledWith('/resources/list', { cluster: 'c1', category: 'workloads', skipCounts: 'true' });
   });
+});
+
+it('only starts a login through the explicit action and returns the denial', async () => {
+  post.mockClear();
+  request.mockResolvedValueOnce({ healthy: false });
+  await getClusterStatus('oidc', true);
+  expect(post).not.toHaveBeenCalled();
+  const denial = { healthy: false, errorCode: 'login_failed', error: 'access_denied' };
+  post.mockResolvedValueOnce({ data: denial });
+  await expect(loginCluster('oidc')).resolves.toEqual(denial);
+  expect(post).toHaveBeenCalledWith('/cluster/login', null, expect.objectContaining({ params: { cluster: 'oidc' } }));
+  expect(post).toHaveBeenCalledTimes(1);
 });

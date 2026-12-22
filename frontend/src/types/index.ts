@@ -1,6 +1,7 @@
 export type CloudProvider = 'aws' | 'gcp' | 'azure' | 'other';
 
 export interface ClusterStatus {
+  errorCode?: string;
   name: string;
   healthy: boolean;
   error?: string;

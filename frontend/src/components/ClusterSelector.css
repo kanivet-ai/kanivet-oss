@@ -1047,3 +1047,17 @@
     max-height: 50vh;
   }
 }
+
+.cluster-item .context-toggle {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  border: 0;
+  cursor: pointer;
+  opacity: .75;
+}
+.cluster-item .context-toggle:hover, .cluster-item .context-toggle:focus-visible {
+  opacity: 1;
+  text-decoration: underline;
+}

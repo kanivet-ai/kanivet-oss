@@ -198,8 +198,8 @@ const Layout = () => {
 
   useEffect(() => {
     const handleClustersRefreshed = (event: Event) => {
-      const detail = (event as CustomEvent<{ clusters: Array<{ name: string }>; reason?: string }>).detail;
-      const clusterNames = (detail?.clusters || []).map((cluster) => cluster.name);
+      const detail = (event as CustomEvent<{ clusters: Array<{ name: string; disabled?: boolean }>; reason?: string }>).detail;
+      const clusterNames = (detail?.clusters || []).filter((c) => !c.disabled).map((cluster) => cluster.name);
       useStore.setState({
         clusters: clusterNames,
         clusterStatuses: {},

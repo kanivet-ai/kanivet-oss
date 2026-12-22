@@ -3,6 +3,18 @@ import { ClusterInfo } from './types';
 import { apiClient } from './client';
 import { streamJsonLines } from './sseFetch';
 
+export async function loginCluster(cluster: string): Promise<ClusterStatus> {
+  const result = await apiClient.getAxios().post('/cluster/login', null, { params: { cluster }, timeout: 210000 });
+  apiClient.invalidateCache(apiClient.getCacheKey('/cluster/status', { cluster }));
+  return result.data;
+}
+
+export async function setContextDisabled(cluster: string, disabled: boolean): Promise<ClusterStatus> {
+  const result = await apiClient.getAxios().put('/cluster/disabled', { disabled }, { params: { cluster } });
+  apiClient.invalidateCache(apiClient.getCacheKey('/cluster/status', { cluster }));
+  return result.data;
+}
+
 export async function getClusters(): Promise<ClusterInfo[]> {
   const result = await apiClient.request('/clusters', undefined, false);
   return result.clusters || [];

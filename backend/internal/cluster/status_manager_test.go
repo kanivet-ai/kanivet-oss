@@ -231,3 +231,16 @@ func TestBackgroundChecksDoNotAnnounceReachableClusters(t *testing.T) {
 		t.Fatalf("background checks announced a reachable cluster %d times", announced)
 	}
 }
+
+func TestDisabledContextIsNeverProbed(t *testing.T) {
+	client := &statusManagerTestClient{clusters: []k8s.ClusterInfo{{Name: "ignored", Disabled: true}, {Name: "working"}}}
+	m := NewStatusManager(client)
+	m.refreshNextCluster()
+	m.fetchAllStatuses()
+	if client.callCount() != 2 || client.calls[0] != "working" || client.calls[1] != "working" {
+		t.Fatal(client.calls)
+	}
+	if status := m.GetStatus("ignored"); status == nil || status.ErrorCode != "context_disabled" {
+		t.Fatal(status)
+	}
+}
