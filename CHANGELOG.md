@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.1](https://github.com/kanivet-ai/kanivet-oss/compare/v0.9.0...v0.9.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **spaces:** open terminals at home and find agents on the shell PATH ([#84](https://github.com/kanivet-ai/kanivet-oss/issues/84)) ([ed43edc](https://github.com/kanivet-ai/kanivet-oss/commit/ed43edc1fd6b1e322c47ca0bdc4f352051c2f605))
+
+
+### Tests
+
+* **metrics:** run the cached stream test on a fake clock ([#85](https://github.com/kanivet-ai/kanivet-oss/issues/85)) ([a2b6d5f](https://github.com/kanivet-ai/kanivet-oss/commit/a2b6d5faceab68ad544ace4638bcbe28b721a1e1))
+
 ## [0.9.0](https://github.com/kanivet-ai/kanivet-oss/compare/v0.8.0...v0.9.0) (2026-12-19)
 
 

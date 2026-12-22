@@ -27,6 +27,9 @@ from the same Herdr revision, under the SIL Open Font License 1.1
 src/terminal.rs and the dark palette from defaults/themes/atom-one-dark.json
 in that revision of herdrdev/herdr-app (Apache-2.0).
 
+The shell scripts in frontend/public/herdrShell.js are adapted from
+src/remote_shell.rs in herdrdev/herdr-app (3178841), Apache-2.0.
+
 frontend/src/components/spaces/atom-one-dark.json is the unmodified
 defaults/themes/atom-one-dark.json from the same Herdr App revision.
 done.pcm and request.pcm are conversions of assets/sounds/done.mp3 and
