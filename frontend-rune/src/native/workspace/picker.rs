@@ -825,7 +825,7 @@ fn cloud_check(on: bool, partial: bool, p: P) -> El {
         .center()
         .child(mark)
 }
-fn cloud_card(item: El, selected: bool, p: P) -> El {
+pub(super) fn cloud_card(item: El, selected: bool, p: P) -> El {
     let edge = if selected {
         p.blue.alpha(0.5)
     } else if p.dark {
@@ -1064,7 +1064,7 @@ fn portal_accounts(m: &manager::Manager, url: &str, index: usize, p: P) -> El {
     }
     rows
 }
-fn portal_session(m: &manager::Manager, session: &Value, index: usize, p: P) -> El {
+pub(super) fn portal_session(m: &manager::Manager, session: &Value, index: usize, p: P) -> El {
     let url = val(session, "startUrl");
     let title = val(session, "label");
     let usable = manager::Manager::session_usable(session);
@@ -1725,6 +1725,107 @@ fn cloud_message(m: &manager::Manager, p: P) -> El {
     col().w_full().pt(12.).px(16.).child(message)
 }
 
+pub(super) fn region_options(mut form: El, m: &manager::Manager, index: usize, p: P) -> El {
+    if let Some(highlight) = m.region_choice {
+        let mut options = col().w_full().padding(4.);
+        let mut group = "";
+        for (idx, &(section, id, name)) in manager::REGIONS.iter().enumerate() {
+            if section != group {
+                group = section;
+                options = options.child(
+                    row()
+                        .h(22.)
+                        .center_y()
+                        .px(7.)
+                        .child(label(group, 11.5, 600., p.sub)),
+                );
+            }
+            options = options.child(
+                area(format!("region-{id}"), name, p)
+                    .w_full()
+                    .h(24.)
+                    .gap(6.)
+                    .px(8.)
+                    .fill(if idx == highlight { p.blue } else { CLEAR })
+                    .child(
+                        label(
+                            if idx == index { "✓" } else { "" },
+                            12.,
+                            500.,
+                            if idx == highlight { WHITE } else { p.blue },
+                        )
+                        .w(14.),
+                    )
+                    .child(label(
+                        format!("{id} ({name})"),
+                        12.5,
+                        400.,
+                        if idx == highlight { WHITE } else { p.fg },
+                    ))
+                    .on_press(move |s: &mut Workspace| s.choose_region(idx)),
+            );
+        }
+        form = form.child(
+            col()
+                .w_full()
+                .h(165.)
+                .radius(7.)
+                .fill(p.win)
+                .key("portal-regions")
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(options),
+        )
+    }
+    form
+}
+
+pub(super) fn login_progress(mut left: El, m: &manager::Manager, p: P) -> El {
+    if let Some((_, job)) = &m.job {
+        if let Some(link) = ["verificationUrlComplete", "url", "verificationUrl"]
+            .iter()
+            .map(|k| val(job, k))
+            .find(|url| url.starts_with("https://"))
+        {
+            let link = link.to_string();
+            left = left.child(
+                btn("open-login", "Open sign-in page", p)
+                    .help(link.clone())
+                    .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                        if tx.open_url(&link).is_err() {
+                            s.manager.error = "Could not open sign-in page.".into()
+                        }
+                    }),
+            );
+        }
+        left = left.child(
+            row()
+                .h(34.)
+                .center_y()
+                .w_full()
+                .child(
+                    label(
+                        format!(
+                            "Waiting for approval… {} {}",
+                            val(job, "userCode"),
+                            val(job, "code")
+                        ),
+                        12.,
+                        500.,
+                        p.fg,
+                    )
+                    .grow(1.),
+                )
+                .child(
+                    btn("cancel-login", "Cancel", p)
+                        .on_press(|s: &mut Workspace| s.poll_login(true)),
+                ),
+        )
+    }
+    left
+}
+
 fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
     let m = &s.manager;
     let active = m.provider;
@@ -1838,58 +1939,7 @@ fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
                             }
                         }),
                 );
-            if let Some(highlight) = m.region_choice {
-                let mut options = col().w_full().padding(4.);
-                let mut group = "";
-                for (idx, &(section, id, name)) in manager::REGIONS.iter().enumerate() {
-                    if section != group {
-                        group = section;
-                        options = options.child(
-                            row()
-                                .h(22.)
-                                .center_y()
-                                .px(7.)
-                                .child(label(group, 11.5, 600., p.sub)),
-                        );
-                    }
-                    options = options.child(
-                        area(format!("region-{id}"), name, p)
-                            .w_full()
-                            .h(24.)
-                            .gap(6.)
-                            .px(8.)
-                            .fill(if idx == highlight { p.blue } else { CLEAR })
-                            .child(
-                                label(
-                                    if idx == index { "✓" } else { "" },
-                                    12.,
-                                    500.,
-                                    if idx == highlight { WHITE } else { p.blue },
-                                )
-                                .w(14.),
-                            )
-                            .child(label(
-                                format!("{id} ({name})"),
-                                12.5,
-                                400.,
-                                if idx == highlight { WHITE } else { p.fg },
-                            ))
-                            .on_press(move |s: &mut Workspace| s.choose_region(idx)),
-                    );
-                }
-                form = form.child(
-                    col()
-                        .w_full()
-                        .h(165.)
-                        .radius(7.)
-                        .fill(p.win)
-                        .key("portal-regions")
-                        .scroll(ScrollSpec {
-                            stick_bottom: false,
-                        })
-                        .child(options),
-                )
-            }
+            form = region_options(form, m, index, p);
             let waiting = m.job.is_some();
             let enabled = !m.busy() && !m.portal.text.trim().is_empty();
             let login = area("login-portal", "Sign in", p)
@@ -1966,47 +2016,7 @@ fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {
                 .child(el().h(8.))
         }
     }
-    if let Some((_, job)) = &m.job {
-        if let Some(link) = ["verificationUrlComplete", "url", "verificationUrl"]
-            .iter()
-            .map(|k| val(job, k))
-            .find(|url| url.starts_with("https://"))
-        {
-            let link = link.to_string();
-            left = left.child(
-                btn("open-login", "Open sign-in page", p)
-                    .help(link.clone())
-                    .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
-                        if tx.open_url(&link).is_err() {
-                            s.manager.error = "Could not open sign-in page.".into()
-                        }
-                    }),
-            );
-        }
-        left = left.child(
-            row()
-                .h(34.)
-                .center_y()
-                .w_full()
-                .child(
-                    label(
-                        format!(
-                            "Waiting for approval… {} {}",
-                            val(job, "userCode"),
-                            val(job, "code")
-                        ),
-                        12.,
-                        500.,
-                        p.fg,
-                    )
-                    .grow(1.),
-                )
-                .child(
-                    btn("cancel-login", "Cancel", p)
-                        .on_press(|s: &mut Workspace| s.poll_login(true)),
-                ),
-        )
-    }
+    left = login_progress(left, m, p);
     let sources = &m.sources[active];
     if sources.is_empty() {
         if active == 0 {

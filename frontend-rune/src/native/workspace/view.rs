@@ -1,6 +1,10 @@
 use super::*;
+#[path = "accounts.rs"]
+mod accounts;
 #[path = "center.rs"]
 mod center;
+#[path = "chrome.rs"]
+mod chrome;
 #[path = "panels.rs"]
 mod panels;
 #[path = "picker.rs"]
@@ -172,31 +176,65 @@ fn search(input: El, p: P, h: f32) -> El {
 }
 fn titlebar(s: &Workspace, p: P, w: f32) -> El {
     let d = &s.desk;
+    let open = s.controls_open || (!s.controls_manual && w >= 1800.);
+    let connected = !d.current().cluster.is_empty();
+    let spaces = s.panel.page == Page::Spaces;
+    let history = |forward: bool| {
+        let (key, title, icon) = if forward {
+            ("forward", "Navigate forward", &i::NEXT)
+        } else {
+            ("back", "Navigate back", &i::BACK)
+        };
+        let button = chrome::control(key, title, icon, p, connected);
+        if connected {
+            button.on_press(move |s: &mut Workspace| s.navigate(forward))
+        } else {
+            button
+        }
+    };
     let mut bar = row()
         .window_drag()
         .w_full()
         .h(43.)
         .fill(p.bar)
         .center_y()
-        .pl(96.)
-        .pr(if s.controls_open { 25. } else { 12. })
-        .child(pic(&i::MARK, 20., p.fg))
-        .child(el().w(8.))
-        .child(label("Kanivet", 13., 600., p.fg).w(54.))
+        .pl(88.)
+        .pr(if open { 16. } else { 12. })
+        .child(chrome::logo(p))
         .child(
-            area("spaces", "Spaces", p)
-                .w(82.)
-                .px(6.)
+            area("spaces", "Toggle Spaces (⌘S)", p)
+                .w(74.375)
+                .h(22.)
+                .radius(7.)
+                .pl(7.)
                 .gap(5.)
-                .child(pic(&i::SPACES, 15., p.sub))
-                .child(label("Spaces", 12., 500., p.sub))
-                .on_press(|s: &mut Workspace| s.open_panel(Page::Spaces)),
+                .help("Toggle Spaces (⌘S)")
+                .hover(chrome::hover(p))
+                .fill(if spaces {
+                    p.blue.alpha(if p.dark { 0.18 } else { 0.12 })
+                } else {
+                    CLEAR
+                })
+                .child(pic(&i::SPACES, 13., if spaces { p.blue } else { p.sub }))
+                .child(label(
+                    "Spaces",
+                    12.,
+                    500.,
+                    if spaces { p.blue } else { p.sub },
+                ))
+                .on_press(|s: &mut Workspace| {
+                    if s.panel.page == Page::Spaces {
+                        s.panel_close()
+                    } else {
+                        s.open_panel(Page::Spaces)
+                    }
+                }),
         )
-        .child(tool("back", "Back", &i::BACK, p).on_press(|s: &mut Workspace| s.navigate(false)))
-        .child(
-            tool("forward", "Forward", &i::NEXT, p).on_press(|s: &mut Workspace| s.navigate(true)),
-        )
-        .child(el().w(11.))
+        .child(el().w(10.))
+        .child(history(false))
+        .child(el().w(2.))
+        .child(history(true))
+        .child(el().w(8.))
         .child(vert(p, 18.))
         .child(el().w(8.));
     let mut tabs = row().center_y().gap(4.);
@@ -205,17 +243,17 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
             continue;
         }
         let active = idx == d.active;
-        let name = s.manager.caption(&t.cluster).rsplit('/').next().unwrap();
+        let parsed = s.manager.parse(&t.cluster);
+        let name = s.manager.caption(&t.cluster);
         let tag = s.labels.get(&t.cluster);
-        let badge = tag.map_or(0., |label| label.len() as f32 * 6.6 + 17.);
-        let width =
-            (name.chars().count() as f32 * 7. + 40. + badge).clamp(90., (w * 0.25).min(260.));
         let mut area_tab = area(format!("tab-{idx}"), &t.cluster, p)
             .help(t.cluster.clone())
             .h_full()
-            .grow(1.)
             .min_w(0.)
-            .pl(9.);
+            .shrink()
+            .pl(10.)
+            .pr(4.)
+            .hover(if active { CLEAR } else { chrome::hover(p) });
         if let Some(tag) = tag {
             let ink = if tag == "Production" { p.orange } else { p.fg };
             area_tab = area_tab.gap(5.).child(
@@ -228,10 +266,22 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
                     .child(label(tag, 11., 600., ink)),
             );
         }
+        let brand = match parsed.provider {
+            "aws" => Some((&i::AWS, rgb(0xff9900))),
+            "azure" => Some((&i::AZURE, rgb(0x0078d4))),
+            "gcp" => Some((&i::GCP, p.fg)),
+            "vcluster" => Some((&chrome::LAYERS, p.sub)),
+            _ => None,
+        };
+        if let Some((svg, tint)) = brand {
+            area_tab = area_tab.gap(7.).child(pic(svg, 14., tint));
+        }
         let tab = row()
             .key(format!("cluster-slot-{idx}"))
-            .h(29.)
-            .w(width)
+            .hover_group()
+            .h(28.)
+            .pr(6.)
+            .max_w(260.)
             .center_y()
             .radius(7.)
             .fill(if active { p.card } else { CLEAR })
@@ -241,7 +291,10 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
                     .on_secondary_press(move |s: &mut Workspace, pos, _| {
                         s.menu = Some((Menu::Cluster(idx), pos.x, pos.y))
                     })
-                    .child(label(name, 12.5, 500., if active { p.fg } else { p.sub }))
+                    .child(
+                        label(name, 12.5, 500., if active { p.fg } else { p.sub })
+                            .font(TextStyle::new(12.5, 500.).tracking(-0.1).lh(18.75)),
+                    )
                     .on_middle_press(move |s: &mut Workspace| s.close(idx))
                     .on_drag(move |s: &mut Workspace, g, tx| {
                         if g.phase != Phase::Up || g.cancelled() {
@@ -282,9 +335,11 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
             )
             .child(
                 area(format!("close-{idx}"), "Close tab", p)
-                    .size(22., 24.)
+                    .size(16., 16.)
                     .center()
-                    .child(pic(&i::X, 13., p.dim))
+                    .radius(5.)
+                    .group_opacity(if active { 1. } else { 0. }, 1.)
+                    .child(label("×", 15., 400., p.dim))
                     .on_press(move |s: &mut Workspace| s.close(idx)),
             );
         tabs = tabs.child(tab)
@@ -292,11 +347,15 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
     bar = bar
         .child(
             tabs.child(
-                area("new-tab", "Open cluster selector", p)
-                    .size(30., 28.)
-                    .center()
-                    .child(label("+", 18., 400., p.dim))
-                    .on_press(|s: &mut Workspace| s.pick(Picker::Cluster)),
+                row().pl(2.).child(
+                    area("new-tab", "New Tab (⌘T)", p)
+                        .size(26., 26.)
+                        .help("New Tab (⌘T)")
+                        .hover(chrome::hover(p))
+                        .center()
+                        .child(label("+", 17., 400., p.dim))
+                        .on_press(|s: &mut Workspace| s.pick(Picker::Cluster)),
+                ),
             )
             .min_w(0.)
             .shrink()
@@ -306,8 +365,9 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
     bar = bar
         .child(
             area("mcp", "Ask AI", p)
-                .w(118.)
+                .w(117.96094)
                 .h(20.)
+                .pl(7.)
                 .gap(5.)
                 .child(pic(&i::AI, 13., p.sub))
                 .child(label(
@@ -320,12 +380,7 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
                 .on_press(|s: &mut Workspace| s.open_panel(Page::Chat)),
         )
         .child(el().w(2.))
-        .child(
-            tool("accounts", "Cloud accounts", &i::PANE, p).on_press(|s: &mut Workspace| {
-                s.pick(Picker::Cluster);
-                s.picker_tab(2)
-            }),
-        )
+        .child(accounts::trigger(s, p))
         .child(el().w(2.))
         .child(
             tool("terminal", "Open Terminal", &i::MONITOR, p)
@@ -337,35 +392,54 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
         .child(
             tool(
                 "toggle-controls",
-                if s.controls_open {
+                if open {
                     "Hide controls"
                 } else {
                     "Show controls"
                 },
-                if s.controls_open {
-                    &i::HIDE_CONTROLS
-                } else {
-                    &i::HIDE
-                },
+                if open { &i::HIDE_CONTROLS } else { &i::HIDE },
                 p,
             )
-            .fill(if s.controls_open { p.ctrl } else { CLEAR })
-            .on_press(|s: &mut Workspace| s.controls_open = !s.controls_open),
+            .hover(chrome::hover(p))
+            .on_press(move |s: &mut Workspace| {
+                s.controls_manual = true;
+                s.controls_open = !open;
+            }),
         );
-    if s.controls_open {
-        bar=bar.child(el().w(2.))
-            .child(tool("create-resource","Create New Resource",&i::CREATE,p).on_press(|s:&mut Workspace| s.open_panel(Page::Create)))
+    if open {
+        let create = chrome::control(
+            "create-resource",
+            "Create New Resource",
+            &i::CREATE,
+            p,
+            connected,
+        );
+        let (theme_title, theme_icon) = match s.dark {
+            None => ("Auto theme (click for dark)", &chrome::AUTO),
+            Some(true) => ("Dark theme (click for light)", &i::DARK),
+            Some(false) => ("Light theme (click for auto)", &chrome::SUN),
+        };
+        bar = bar.child(el().w(2.))
+            .child(if connected { create.on_press(|s: &mut Workspace| s.open_panel(Page::Create)) } else { create })
             .child(el().w(2.))
-            .child(tool("shortcuts","Keyboard shortcuts",&i::SHORTCUTS,p).on_press(|s:&mut Workspace|s.shortcuts_open=true))
+            .child(tool("shortcuts", "Keyboard shortcuts", &i::SHORTCUTS, p)
+                .on_press(|s: &mut Workspace| s.shortcuts_open = true))
             .child(el().w(2.))
-            .child(tool("toggle-theme",match s.dark{None=>"Auto theme (click for dark)",Some(true)=>"Dark theme (click for light)",Some(false)=>"Light theme (click for auto)"},if s.dark.is_none(){&i::MONITOR}else{&i::DARK},p)
-                .on_press(|s:&mut Workspace|s.dark=match s.dark{Some(true)=>Some(false),Some(false)=>None,None=>Some(true)}))
+            .child(tool("toggle-theme", theme_title, theme_icon, p)
+                .on_press(|s: &mut Workspace| s.dark = match s.dark {
+                    Some(true) => Some(false), Some(false) => None, None => Some(true)
+                }))
             .child(el().w(2.))
-            .child(tool("report-bug","Report a bug",&i::BUG,p).on_press(|s:&mut Workspace,tx:&mut rune::Tx|{
-                if let Err(e)=tx.open_url("https://github.com/kanivet-ai/kanivet-oss/issues/new?template=bug_report.md"){s.notice=Some(format!("{e:?}"))}
+            .child(tool("report-bug", "Report a bug", &i::BUG, p).on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
+                if let Err(e) = tx.open_url("https://github.com/kanivet-ai/kanivet-oss/issues/new?template=bug_report.md") {
+                    s.notice = Some(format!("{e:?}"))
+                }
             }))
             .child(el().w(2.))
-            .child(tool("appearance","Appearance",&i::APPEARANCE,p).on_press(|s:&mut Workspace|s.open_panel(Page::Appearance)));
+            .child(tool("appearance", "Appearance", &i::APPEARANCE, p)
+                .on_press(|s: &mut Workspace| s.open_panel(Page::Appearance)))
+            .child(el().w(8.))
+            .child(vert(p, 18.));
     }
     bar
 }
@@ -403,11 +477,7 @@ fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
                 }
             })
     };
-    let pinnable = |item: El, key: &'static str| {
-        item.on_secondary_press(move |s: &mut Workspace, pos, _| {
-            s.menu = Some((Menu::Sidebar(key), pos.x, pos.y))
-        })
-    };
+    let pinnable = |item: El, key: &'static str| chrome::pinnable(s, item, key, p);
     let mut sections: [Vec<El>; 7] = Default::default();
     let dest = |key: &str, base: usize| {
         if base != 6 && s.sidebar_pins.contains(key) {
@@ -418,12 +488,12 @@ fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
     };
     let leaf = |key: &str, title: &str, svg: &'static Icon, depth: usize, active: bool| {
         let fg = if active { WHITE } else { p.fg };
-        let mut b =
-            area(key, title, p)
-                .w_full()
-                .h(28.)
-                .pr(8.)
-                .fill(if active { p.blue } else { CLEAR });
+        let mut b = area(key, title, p)
+            .w_full()
+            .h(28.)
+            .pr(8.)
+            .hover(if active { CLEAR } else { chrome::hover(p) })
+            .fill(if active { p.blue } else { CLEAR });
         if depth == 1 || depth == 3 {
             b = b
                 .child(el().w(8.))
@@ -618,9 +688,80 @@ fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
                     "Apps Overview",
                     argo,
                     2,
-                    s.panel.page == Page::Argo,
+                    s.panel.page == Page::Argo && !s.panel.gitops.embedded,
                 )
                 .on_press(|s: &mut Workspace| s.open_panel(Page::Argo)),
+            );
+            members.push(
+                leaf(
+                    "argo-gitops",
+                    "GitOps",
+                    argo,
+                    2,
+                    s.panel.page == Page::GitOps || s.panel.gitops.embedded,
+                )
+                .on_press(|s: &mut Workspace| s.open_panel(Page::GitOps)),
+            );
+        }
+    }
+    let has_flux = s.grid.sidebar.entries("flux").next().is_some();
+    if (has_flux || !q.is_empty()) && matches("Flux CD GitOps Kustomizations Helm releases Sources")
+    {
+        let open = !q.is_empty() || s.grid.sidebar.expanded.contains("flux");
+        let icon = &actions::gitops::ICON;
+        let members = &mut sections[dest("flux", 1)];
+        members.push(
+            pinnable(
+                leaf("flux", "Flux CD", icon, if open { 3 } else { 1 }, false),
+                "flux",
+            )
+            .on_press(|s: &mut Workspace| s.toggle_category("flux")),
+        );
+        if open {
+            members.push(
+                leaf(
+                    "GitOps",
+                    "GitOps",
+                    icon,
+                    2,
+                    s.panel.page == Page::GitOps || s.panel.gitops.embedded,
+                )
+                .on_press(|s: &mut Workspace| s.open_panel(Page::GitOps)),
+            );
+        }
+    }
+    let has_cnpg = s
+        .grid
+        .sidebar
+        .entries("cnpg")
+        .any(|r| r["name"] == "clusters");
+    if (has_cnpg || !q.is_empty()) && matches("CloudNativePG PostgreSQL clusters cnpg") {
+        let open = !q.is_empty() || s.grid.sidebar.expanded.contains("cnpg");
+        let icon = &actions::cnpg::ICON;
+        let members = &mut sections[dest("cnpg", 1)];
+        members.push(
+            pinnable(
+                leaf(
+                    "cnpg",
+                    "CloudNativePG",
+                    icon,
+                    if open { 3 } else { 1 },
+                    false,
+                ),
+                "cnpg",
+            )
+            .on_press(|s: &mut Workspace| s.toggle_category("cnpg")),
+        );
+        if open {
+            members.push(
+                leaf(
+                    "PostgreSQL clusters",
+                    "PostgreSQL clusters",
+                    icon,
+                    2,
+                    s.panel.page == Page::Postgres,
+                )
+                .on_press(|s: &mut Workspace| s.open_panel(Page::Postgres)),
             );
         }
     }
@@ -1707,279 +1848,9 @@ fn prop(name: &str, value: &str, ink: Color, p: P) -> El {
             .help(value.to_string()),
         )
 }
-fn section(name: &str, svg: &'static Icon, p: P) -> El {
-    row()
-        .w_full()
-        .h(26.)
-        .center_y()
-        .gap(6.)
-        .child(pic(&i::DOWN, 12., p.dim))
-        .child(pic(svg, 12., p.dim))
-        .child(label(name, 11.5, 600., p.sub).font(TextStyle::new(11.5, 600.).tracking(0.115)))
-}
-fn properties(s: &Workspace, item: &Item, p: P) -> El {
-    let d = s.inspected();
-    let mut body = col().w_full().px(14.).child(
-        section("Metadata", &i::INFO, p)
-            .key("metadata")
-            .on_press(|s: &mut Workspace| s.meta_hidden = !s.meta_hidden),
-    );
-    let data = match &d.detail {
-        Some(Ok(v)) => v,
-        Some(Err(e)) => return body.child(label(e, 12., 500., p.red)),
-        None => return body.child(label("Loading…", 12., 400., p.sub)),
-    };
-    let labels = data["metadata"]["labels"].as_object();
-    let group = || col().w_full().radius(10.).fill(p.card);
-    let divider = || thin_line(rgb(if p.dark { 0x3c3c3e } else { 0xededed }));
-    if !s.meta_hidden {
-        let uid = format!("{}...", item.uid.chars().take(8).collect::<String>());
-        let mut card = group()
-            .child(prop("Namespace", &item.ns, p.blue, p))
-            .child(divider())
-            .child(prop(
-                "Created",
-                &format!("{} ago", fixture::relative_age(s, item.created)),
-                p.sub,
-                p,
-            ))
-            .child(divider())
-            .child(prop("UID", &uid, p.sub, p).help(item.uid.clone()))
-            .child(divider())
-            .child(
-                prop(
-                    "Labels",
-                    &format!("{}   ⌄", labels.map_or(0, |v| v.len())),
-                    p.sub,
-                    p,
-                )
-                .key("labels")
-                .on_press(|s: &mut Workspace| s.show_labels = !s.show_labels),
-            );
-        if s.show_labels
-            && let Some(tags) = labels
-        {
-            for (k, v) in tags {
-                card = card.child(prop(k, v.as_str().unwrap_or_default(), p.fg, p))
-            }
-        }
-        if d.current().kind == POD {
-            card = card
-                .child(prop("Node", &item.node, p.blue, p))
-                .child(divider())
-                .child(prop("Pod IP", val(&data["status"], "podIP"), p.sub, p))
-        }
-        body = body.child(card).child(el().h(14.)).child(hline(p))
-    }
-    let kind = d.current().kind;
-    if kind != POD {
-        let mut card = group();
-        if kind.1 == "configmaps" {
-            let mut keys: Vec<_> = ["data", "binaryData"]
-                .into_iter()
-                .filter_map(|k| data[k].as_object())
-                .flat_map(|m| m.keys())
-                .collect();
-            keys.sort();
-            card = card.child(prop("Keys", &keys.len().to_string(), p.sub, p));
-            for key in keys {
-                card = card.child(divider()).child(prop("Key", key, p.fg, p));
-            }
-        } else {
-            if resources::schema(kind).is_empty() {
-                card = card
-                    .child(prop("Ready", &item.ready, p.sub, p))
-                    .child(divider())
-                    .child(prop("Status", &item.status, p.sub, p));
-            }
-            for (index, &(name, _)) in resources::schema(kind).iter().enumerate() {
-                if index > 0 {
-                    card = card.child(divider());
-                }
-                let value = if kind.1 == "ingresses" && name == "Ports" {
-                    if list(&data["spec"], "tls").is_empty() {
-                        "80".to_owned()
-                    } else {
-                        "80, 443".to_owned()
-                    }
-                } else {
-                    resources::display(item, index, name, fixture::clock(s))
-                };
-                card = card.child(prop(name, &value, p.sub, p).help(value.clone()));
-            }
-        }
-        body = body
-            .child(section(kind.3, center::kind_icon(kind), p))
-            .child(card)
-            .child(el().h(14.))
-            .child(hline(p));
-    }
-    if !s.demo && kind == POD {
-        body = body
-            .child(section("Metrics", &i::CHART, p))
-            .child(
-                area("inspect-metrics", "Open charts", p)
-                    .h(34.)
-                    .px(10.)
-                    .w_full()
-                    .fill(p.ctrl)
-                    .child(label("CPU, memory, network and disk", 12., 500., p.fg))
-                    .child(space())
-                    .child(pic(&i::RIGHT, 13., p.sub))
-                    .on_press(|s: &mut Workspace| s.open_panel(Page::Metrics)),
-            )
-            .child(el().h(12.))
-            .child(hline(p));
-    }
-    if s.demo && kind == POD {
-        body = body
-            .child(section("Metrics", &i::CHART, p))
-            .child(
-                group()
-                    .h(252.)
-                    .center()
-                    .gap(9.)
-                    .child(
-                        el().size(38., 38.)
-                            .radius(20.)
-                            .fill(rgb(if p.dark { 0x4e3030 } else { 0xffe7e6 }))
-                            .center()
-                            .child(pic(&i::PLUG, 20., p.red)),
-                    )
-                    .child(label("Metrics provider unreachable", 13., 600., p.fg))
-                    .child(label(
-                        "Kanivet could not reach its backend to look for a",
-                        12.,
-                        400.,
-                        p.sub,
-                    ))
-                    .child(label("metrics provider", 12., 400., p.sub))
-                    .child(
-                        row()
-                            .gap(12.)
-                            .child(
-                                area("retry-metrics", "Try again", p)
-                                    .px(10.)
-                                    .h(24.)
-                                    .fill(p.blue)
-                                    .child(label("Try again", 11.5, 500., WHITE))
-                                    .on_press(|s: &mut Workspace| s.open_panel(Page::Metrics)),
-                            )
-                            .child(
-                                area("metric-settings", "Settings", p)
-                                    .child(label("Settings…", 12., 500., p.sub))
-                                    .on_press(|s: &mut Workspace| s.open_panel(Page::Settings)),
-                            ),
-                    ),
-            )
-            .child(el().h(14.))
-            .child(hline(p));
-    }
-    if kind == POD {
-        body=body.child(section("Permissions",&i::LOCK,p).child(space()).child(area("open-access","Open in Access",p).h(24.).child(label("Open in Access",11.5,500.,p.sub)).on_press(|s:&mut Workspace|{
-                let mut target=serde_json::Value::Null;
-                if let Some(Ok(detail))=&s.inspected().detail{
-                    let account=val(&detail["spec"],"serviceAccountName");
-                    if !account.is_empty(){target=serde_json::json!({"kind":"ServiceAccount","name":account,"namespace":detail["metadata"]["namespace"]});}
-                }
-                s.open_target(Page::Access,target);
-        }))).child(el().h(20.)).child(hline(p));
-    }
-    if d.current().kind == POD {
-        body = body.child(section("Containers", &i::POD, p).child(label(
-            d.containers().len().to_string(),
-            11.,
-            500.,
-            p.dim,
-        )));
-        let mut cs = group();
-        for c in list(&data["spec"], "containers")
-            .iter()
-            .chain(list(&data["spec"], "initContainers"))
-        {
-            let name = val(c, "name").to_owned();
-            cs = cs
-                .child(
-                    prop(&name, val(c, "image"), p.fg, p)
-                        .key(format!("container-{name}"))
-                        .on_press(move |s: &mut Workspace| {
-                            s.show_logs();
-                            if s.logging() && s.log_desk().tail.container != name {
-                                s.log_mut().tail.container = name.clone();
-                                s.restart_logs();
-                            }
-                        }),
-                )
-                .child(hline(p))
-        }
-        body = body.child(cs);
-        let conditions = list(&data["status"], "conditions");
-        if !conditions.is_empty() {
-            let mut card = group();
-            for condition in conditions {
-                let value = val(condition, "status");
-                let message = val(condition, "message");
-                card = card.child(prop(
-                    val(condition, "type"),
-                    value,
-                    if value == "True" { p.green } else { p.orange },
-                    p,
-                ));
-                if !message.is_empty() {
-                    card = card.child(
-                        text(message.to_owned())
-                            .font(TextStyle::new(12., 400.))
-                            .color(p.sub)
-                            .w_full()
-                            .px(10.)
-                            .wrap(),
-                    )
-                }
-            }
-            body = body.child(section("Conditions", &i::INFO, p)).child(card)
-        }
-    }
-    let mut ev = group();
-    match &d.events {
-        Some(Ok(v)) => {
-            if let Some(events) = v.as_array().filter(|v| !v.is_empty()) {
-                for e in events.iter().take(200) {
-                    ev = ev
-                        .child(
-                            label(
-                                val(e, "reason"),
-                                12.,
-                                600.,
-                                if e["type"] == "Warning" {
-                                    p.orange
-                                } else {
-                                    p.fg
-                                },
-                            )
-                            .px(10.)
-                            .py(5.),
-                        )
-                        .child(
-                            text(val(e, "message").to_string())
-                                .font(TextStyle::new(12., 400.))
-                                .color(p.sub)
-                                .w_full()
-                                .px(10.)
-                                .wrap(),
-                        )
-                        .child(hline(p))
-                }
-            } else {
-                ev = ev.child(label("No events", 12., 400., p.sub).padding(10.))
-            }
-        }
-        Some(Err(e)) => ev = ev.child(label(e, 12., 400., p.red)),
-        None => ev = ev.child(label("Loading…", 12., 400., p.sub)),
-    }
-    body.child(section("Events", &i::EVENTS, p))
-        .child(ev)
-        .child(el().h(22.))
-}
+#[path = "inspector_view.rs"]
+mod inspector_view;
+use inspector_view::properties;
 fn detail(s: &Workspace, item: &Item, p: P, w: f32) -> El {
     let d = s.inspected();
     let k = d.current().kind;
@@ -2107,7 +1978,9 @@ fn detail(s: &Workspace, item: &Item, p: P, w: f32) -> El {
                 .fill(p.card)
                 .box_shadow(tab_shadow(true, p))
                 .child(label("Overview", 12., 500., p.fg))
-                .on_press(|s: &mut Workspace| s.meta_hidden = false),
+                .on_press(|s: &mut Workspace| {
+                    s.grid.inspection.folds.remove("metadata");
+                }),
         )
         .child(
             area("history", "History", p)
@@ -2998,7 +2871,7 @@ pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     let d = &s.desk;
     let item = s.inspected().item();
     let max_right = (w - left - 230.).max(280.);
-    let right = if !s.collapsed && item.is_some() {
+    let right = if !s.collapsed && (item.is_some() || s.grid.inspection.active.is_some()) {
         s.inspector.unwrap_or(394.).clamp(280., max_right)
     } else {
         0.
@@ -3041,15 +2914,20 @@ pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
             center = center.child(dock(s, item, p, cw, dh, bounds, false))
         }
         body = body.child(center);
-        if let Some(item) = item
-            && right > 0.
-        {
+        if right > 0. {
+            let inspector = if let Some(link) = &s.grid.inspection.active {
+                inspector_view::linked(s, link, p, right - 1.)
+            } else if let Some(item) = item {
+                detail(s, item, p, right - 1.)
+            } else {
+                el()
+            };
             body = body.child(
                 row()
                     .key("inspector")
                     .size(right, h0)
                     .child(vert(p, h0))
-                    .child(detail(s, item, p, right - 1.)),
+                    .child(inspector),
             )
         }
     }

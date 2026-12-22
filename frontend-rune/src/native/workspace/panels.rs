@@ -601,6 +601,10 @@ fn val_index(data: &Value, i: usize) -> String {
 }
 #[path = "argo_view.rs"]
 mod argo_view;
+#[path = "cnpg_view.rs"]
+mod cnpg_view;
+#[path = "gitops_view.rs"]
+mod gitops_view;
 #[path = "graph.rs"]
 pub(super) mod graph;
 #[path = "helm_view.rs"]
@@ -628,6 +632,8 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
             | Chat
             | Certificates
             | Argo
+            | Postgres
+            | GitOps
             | Helm
             | Issues
             | Audit
@@ -663,6 +669,8 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
                 | Upgrade
                 | Certificates
                 | Argo
+                | Postgres
+                | GitOps
                 | Helm
                 | Events
                 | Network
@@ -763,6 +771,8 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         && !chat_drawer
         && !matches!(f.page, Edit | Create | Terminal | Shell)
         && !(f.page == Argo && f.argo.review.is_some())
+        && !(f.page == GitOps && f.gitops.review.is_some())
+        && !(f.page == Postgres && f.cnpg.review.is_some())
         && f.pending.is_none()
     {
         title = title.child(
@@ -850,7 +860,12 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         ))
     } else {
         match f.page {
+            GitOps => gitops_view::render(s, p, width),
+            Argo if f.gitops.embedded && f.argo.review.is_none() => {
+                gitops_view::render(s, p, width)
+            }
             Argo => argo_view::render(s, p, width),
+            Postgres => cnpg_view::render(s, p, width),
             Edit | Create => editor::render(s, p, width, height, docked),
             Actions => actions_menu(f, p),
             Bulk => selection_view::review(f, p),

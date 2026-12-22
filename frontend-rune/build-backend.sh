@@ -22,5 +22,5 @@ for file in ['db/database.go','search/service.go']:
         raise SystemExit('Check data paths in ' + file)
     p.write_text(src.replace('".kanivet"', '".kanivet-workspace-actions"'))
 PY
-(cd "$stage" && go test -mod=readonly -tags production -trimpath -run '^TestArgo' .)
+(cd "$stage" && go test -mod=readonly -tags production -trimpath -run '^Test(Argo|CNPG|GitOps)' .)
 (cd "$stage" && go build -mod=readonly -tags production -trimpath -ldflags="-s -w" -o "${KANIVET_BACKEND_OUT:-$out/kanivet-readonly}" .)

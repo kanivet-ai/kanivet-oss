@@ -10,6 +10,17 @@ binary=os.environ.get('KANIVET_NATIVE_BIN','target/Kanivet Workspace.app/Content
 paired=json.loads(Path('parity/paired.json').read_text())
 cases={name:([step[0] for step in v['steps']],v['required']) for name,v in paired.items()}
 cases.update({
+    'gitops':(['GitOps'],'gitops-search'),
+    'gitops-detail':(['GitOps','gitops-open-Kustomization/shop/checkout'],'gitops-back'),
+    'gitops-review':(['GitOps','gitops-open-Kustomization/shop/checkout','gitops-reconcile-Kustomization/shop/checkout'],'gitops-cancel'),
+    'cnpg':(['PostgreSQL clusters'],'pg-open-shop/orders'),
+    'cnpg-detail':(['PostgreSQL clusters','pg-open-shop/orders'],'pg-back'),
+    'cnpg-review':(['PostgreSQL clusters','pg-backup-shop/orders'],'pg-cancel'),
+    'inspect-namespace':(['inspect-namespace'],'inspect-back'),
+    'inspect-node':(['inspect-node'],'reload-link'),
+    'image':(['metadata','inspect-group-metrics','inspect-image-proxy'],'image-overview'),
+    'image-layers':(['metadata','inspect-group-metrics','inspect-image-proxy','image-layers'],'image-layer-0'),
+    'image-preview':(['metadata','inspect-group-metrics','inspect-image-proxy','image-layers','image-layer-0','image-entry-0'],'copy-image-file'),
     'access':(['Access'],'report-risks'),
     'finops':(['FinOps'],'report-nodes'),
     'rightsizing':(['Rightsizing'],'sizing-balanced'),
@@ -36,10 +47,14 @@ for compact,size in [(False,'1440x900'),(True,'900x560')]:
         script=out/(key+'-script.json')
         actions=[]
         t=.25
-        if name.startswith(('argo','helm')) or name in ['events','certificates','catalog','objects','access','finops','rightsizing','cluster-settings']:
+        if name.startswith(('argo','helm','cnpg','gitops')) or name in ['events','certificates','catalog','objects','access','finops','rightsizing','cluster-settings']:
             actions=[dict(t=.1,type='click',key='tree-search'),dict(t=.25,type='type',text=keys[0][:5])]
             t=1.35
         actions.extend(dict(t=t+i*.25,type='click',key=k) for i,k in enumerate(keys))
+        if compact and name.startswith('image'):
+            for action in actions[2:]:
+                action['t']+=.3
+            actions.insert(2,dict(t=.7,type='wheel',x=685,y=455,dy=-160))
         script.write_text(json.dumps(actions))
         tree=out/(key+'.json')
         picker=paired.get(name,{}).get('scene')=='picker'
@@ -64,6 +79,24 @@ for compact,size in [(False,'1440x900'),(True,'900x560')]:
             selected=name in ('aws-selected','aws-all','gcp','azure')
             assert items['discover']['fill'].endswith('ff')==selected, (key, 'discover state')
             assert items[required]['fill'].endswith('1f' if compact else '2e')==selected, (key, 'source selection')
+        if name.startswith(('image','inspect-')):
+            assert required in items, (key, required, list(items)[-14:])
+            assert 'close-detail' in items and 'sidebar-count-pods' in items, key
+            if name.startswith('inspect-'):
+                assert 'inspect-namespace' not in items and 'inspect-node' not in items, key
+            else:
+                assert 'image-platform' in items and 'image-files' in items, key
+            print('Passed',key,size,required)
+            continue
+        if name in ('metadata-closed','labels-open','metrics-closed','permissions-open','containers-closed','containers-open'):
+            assert required in items and 'inspector' in items, (key, required)
+            assert ('inspect-namespace' in items)==(name in ('labels-open','metrics-closed')), key
+            assert ('labels-0' in items)==(name=='labels-open'), key
+            assert ('retry-metrics' in items)==(name in ('labels-open','metadata-closed')), key
+            assert ('service-account-link' in items)==(name=='permissions-open'), key
+            assert ('container-api' in items)==(name!='containers-closed'), key
+            print('Passed',key,size,required)
+            continue
         if sidebar:
             assert required in items
             assert ('sidebar-count-pods' in items)==(name not in ('folded','resources-closed','insights-closed'))

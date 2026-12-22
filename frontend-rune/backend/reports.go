@@ -13,6 +13,7 @@ import (
 	"github.com/kanivet/backend/internal/finops"
 	"github.com/kanivet/backend/internal/health"
 	"github.com/kanivet/backend/internal/helm"
+	"github.com/kanivet/backend/internal/images"
 	"github.com/kanivet/backend/internal/incidents"
 	"github.com/kanivet/backend/internal/k8s"
 	"github.com/kanivet/backend/internal/k8s/podcache"
@@ -66,14 +67,25 @@ func reports(r *gin.Engine, client *k8s.Client, h *api.Handler, watches *watcher
 	if e := h.GetEventListener(); e != nil {
 		events = e.RecentEvents
 	}
+	var img *images.Service
 	home, err := os.UserHomeDir()
 	if err == nil {
+		// Share the upstream manifest, filesystem and redaction code, but
+		// keep layer storage isolated from the installed Electron client.
+		if img, err = images.NewService(client, pods, filepath.Join(home, ".kanivet-workspace-actions", "images"), 0); err == nil {
+			images.NewHandler(img).Register(v)
+		}
 		service := health.NewService(health.NewLoader(client, pods, events), health.NewIgnoreStore(filepath.Join(home, ".kanivet-workspace-actions", "health", "audit-ignores.json")))
 		health.NewHandler(service).Register(v.Group("/cluster-health", func(c *gin.Context) {
 			if c.Request.Method != "GET" {
 				c.AbortWithStatus(405)
 			}
 		}))
+	}
+	if img == nil {
+		v.GET("/images/:operation", func(c *gin.Context) {
+			c.JSON(503, gin.H{"kind": "internal", "error": "Image cache unavailable. Check your home directory and cache permissions."})
+		})
 	}
 	return func() { pods.Close() }
 }

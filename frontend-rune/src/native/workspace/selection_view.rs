@@ -1,6 +1,17 @@
 use super::*;
 use rune_kit::diff::{DiffMode, DiffView};
-use selection::{FIELDS, SOURCES};
+use selection::{CompareMenu, FIELDS, SOURCES};
+
+static SWAP: Icon = Icon {
+    name: "compare-swap",
+    view: 15.,
+    body: r#"<path d="M.5 3.5C7 3.5 7 11.5 12 11.5H14M12 9.5l2 2-2 2M.5 11.5C7 11.5 7 3.5 12 3.5H14M12 1.5l2 2-2 2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+static SELECT: Icon = Icon {
+    name: "compare-select",
+    view: 16.,
+    body: r#"<path d="M5 6l3-3 3 3M5 10l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 
 pub(super) fn review(f: &Panel, p: P) -> El {
     let targets = list(&f.target, "targets");
@@ -347,15 +358,203 @@ fn letter(n: usize, p: P) -> El {
 fn segment(key: &str, text: &str, on: bool, p: P) -> El {
     area(key, text, p)
         .px(8.)
-        .h(20.)
+        .h(18.)
         .center()
         .radius(5.)
         .fill(if on { p.win } else { CLEAR })
-        .child(label(text, 11.5, 500., if on { p.fg } else { p.sub }))
+        .child(label(text, 10.5, 500., if on { p.fg } else { p.sub }))
 }
 fn segment_bar(p: P) -> El {
-    row().center_y().h(22.).px(2.).fill(p.ctrl).radius(6.)
+    row()
+        .center_y()
+        .h(22.)
+        .px(2.)
+        .gap(1.)
+        .fill(p.ctrl)
+        .radius(6.)
 }
+fn side_label(n: usize) -> &'static str {
+    if n == 0 { "A" } else { "B" }
+}
+fn scope_width(kind: &str, w: f32) -> f32 {
+    if w < 250. {
+        ((w - 30.) / 2.).max(40.)
+    } else if kind == "cluster" {
+        103.
+    } else {
+        113.
+    }
+}
+
+fn wrap_sources(w: f32) -> bool {
+    w >= 200. && w < 420.
+}
+
+fn picker_key(s: &mut Workspace, menu: CompareMenu, e: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    let c = &s.panel.comparison;
+    if c.menu != Some(menu) {
+        return false;
+    }
+    if !matches!(e.key, Key::Up | Key::Down | Key::Escape | Key::Enter) {
+        return false;
+    }
+    if e.key == Key::Escape {
+        s.panel.comparison.menu = None;
+        return true;
+    }
+    let count = match menu {
+        CompareMenu::Scope(n, k) => {
+            let v = s.compare_scope_options(n, k);
+            if e.key == Key::Enter {
+                if let Some(value) = v.get(c.highlight) {
+                    s.compare_scope(n, k, value)
+                }
+                return true;
+            }
+            v.len()
+        }
+        CompareMenu::Search(n) => {
+            let v = s.compare_candidates(n);
+            if e.key == Key::Enter {
+                if let Some(value) = v.get(c.highlight) {
+                    s.set_candidate(n, value.clone())
+                }
+                return true;
+            }
+            v.len()
+        }
+    };
+    let i = &mut s.panel.comparison.highlight;
+    *i = if e.key == Key::Down {
+        (*i + 1).min(count.saturating_sub(1))
+    } else {
+        i.saturating_sub(1)
+    };
+    tx.scroll_into_view(format!("compare-match-{i}"));
+    true
+}
+
+fn dropdown(s: &Workspace, p: P, w: f32, menu: CompareMenu) -> Option<El> {
+    let c = &s.panel.comparison;
+    let card_width = (w - 76.) / 2.;
+    let (n, dx, y, width, choices) = match menu {
+        CompareMenu::Scope(n, k) => {
+            let x = if k == "namespace" {
+                scope_width("cluster", card_width) + 6.
+            } else {
+                0.
+            };
+            let choices = s
+                .compare_scope_options(n, k)
+                .into_iter()
+                .map(|value| {
+                    let title = if value.is_empty() {
+                        "All namespaces".into()
+                    } else {
+                        value.clone()
+                    };
+                    (title, String::new(), Value::String(value))
+                })
+                .collect::<Vec<_>>();
+            (n, x, 122., 182_f32.min(card_width - 22.), choices)
+        }
+        CompareMenu::Search(n) => {
+            if c.queries[n].text.trim().chars().count() < 2 {
+                return None;
+            }
+            let choices = s
+                .compare_candidates(n)
+                .into_iter()
+                .map(|v| {
+                    let ns = val(&v, "namespace");
+                    let info = if ns.is_empty() {
+                        val(&v, "kind").to_owned()
+                    } else {
+                        format!("{} · {ns}", val(&v, "kind"))
+                    };
+                    (val(&v, "name").to_owned(), info, v)
+                })
+                .collect::<Vec<_>>();
+            (n, 0., 150., card_width - 24., choices)
+        }
+    };
+    let x = (26. + dx + n as f32 * (card_width + 48.)).min(w - width - 10.);
+    let y = y + if wrap_sources(card_width) && matches!(menu, CompareMenu::Search(_)) {
+        28.
+    } else {
+        0.
+    };
+    let mut popup = col()
+        .key("compare-choices")
+        .absolute(x, y + if w < 940. { 32. } else { 0. })
+        .w(width)
+        .max_h(205.)
+        .padding(5.)
+        .fill(p.card)
+        .border(1., p.line)
+        .radius(9.)
+        .box_shadow(rune::Shadow {
+            y: 5.,
+            blur: 16.,
+            color: Color::BLACK.alpha(0.3),
+            ..Default::default()
+        });
+    let mut rows = col().w_full();
+    if choices.is_empty() {
+        let text = if !c.search_error[n].is_empty() {
+            c.search_error[n].clone()
+        } else if c.searching[n].is_some() {
+            "Searching…".into()
+        } else {
+            format!("No matches in {}", val(&c.sides[n], "cluster"))
+        };
+        rows = rows.child(label(&text, 12., 400., p.sub).h(28.).px(8.).help(text))
+    }
+    for (i, (name, info, v)) in choices.into_iter().enumerate() {
+        let mut item = area(format!("compare-match-{i}"), &name, p)
+            .w_full()
+            .h(29.)
+            .px(8.)
+            .gap(7.)
+            .fill(if i == c.highlight { p.hover } else { CLEAR });
+        if !info.is_empty() {
+            let glyph = crate::inventory::resources::ALL
+                .into_iter()
+                .find(|kind| kind.3 == val(&v, "kind"))
+                .map(center::kind_icon)
+                .unwrap_or(&i::ROW_CONFIGMAPS);
+            item = item.child(pic(glyph, 14., p.sub));
+        }
+        rows = rows.child(
+            item.child(label(&name, 13., 400., p.fg).grow(1.).help(name))
+                .child(label(info, 11.5, 400., p.sub))
+                .on_hover_change(move |s: &mut Workspace, hover, _| {
+                    if hover {
+                        s.panel.comparison.highlight = i;
+                    }
+                })
+                .on_press(move |s: &mut Workspace| match menu {
+                    CompareMenu::Search(side) => s.set_candidate(side, v.clone()),
+                    CompareMenu::Scope(side, k) => {
+                        s.compare_scope(side, k, v.as_str().unwrap_or_default())
+                    }
+                }),
+        );
+    }
+    popup = popup.child(
+        col()
+            .w_full()
+            .min_h(0.)
+            .shrink()
+            .max_h(195.)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(rows),
+    );
+    Some(popup)
+}
+
 fn card(s: &Workspace, n: usize, p: P, w: f32) -> El {
     let c = &s.panel.comparison;
     let v = &c.sides[n];
@@ -367,7 +566,7 @@ fn card(s: &Workspace, n: usize, p: P, w: f32) -> El {
     } else {
         format!("{}/{}", val(v, "namespace"), val(v, "name"))
     };
-    let mut controls = row().h(24.).w_full().center_y().gap(7.);
+    let mut controls = row().h(24.).w_full().center_y().gap(6.);
     let mut sources = segment_bar(p);
     for (i, source) in SOURCES.iter().enumerate() {
         sources = sources.child(
@@ -383,55 +582,151 @@ fn card(s: &Workspace, n: usize, p: P, w: f32) -> El {
             }),
         );
     }
-    if w >= 380. {
+    if w >= 200. {
         for k in ["cluster", "namespace"] {
-            let text = val(v, k);
+            let menu = CompareMenu::Scope(n, k);
+            let current = if k == "cluster" {
+                val(v, k)
+            } else {
+                c.namespace(n)
+            };
+            let title = format!(
+                "{} for {}",
+                if k == "cluster" {
+                    "Cluster"
+                } else {
+                    "Namespace"
+                },
+                side_label(n)
+            );
+            let placeholder = if val(v, "name").is_empty() {
+                "All namespaces"
+            } else {
+                "Cluster-scoped"
+            };
             controls = controls.child(
-                area(format!("compare-{n}-{k}"), k, p)
-                    .h(23.)
-                    .px(6.)
-                    .gap(5.)
+                area(format!("compare-{n}-{k}"), &title, p)
+                    .role("combobox")
+                    .h(24.)
+                    .w(scope_width(k, w))
+                    .pl(11.)
+                    .pr(5.)
+                    .gap(4.)
                     .min_w(0.)
                     .shrink()
-                    .fill(p.ctrl)
+                    .fill(p.card)
+                    .border(1., p.ctrl)
                     .child(
                         label(
-                            if text.is_empty() {
-                                "All namespaces"
+                            if current.is_empty() {
+                                placeholder
                             } else {
-                                text
+                                current
                             },
                             12.,
-                            500.,
+                            400.,
                             p.fg,
                         )
+                        .grow(1.)
                         .min_w(0.)
-                        .shrink(),
+                        .help(current.to_owned()),
                     )
                     .child(
                         el().size(16., 16.)
                             .radius(4.)
                             .center()
                             .fill(p.blue)
-                            .child(pic(&i::DOWN, 12., WHITE)),
+                            .child(pic(&SELECT, 14., WHITE)),
                     )
-                    .on_press(move |s: &mut Workspace| s.panel.comparison.edit_side(n)),
+                    .on_press(move |s: &mut Workspace| {
+                        let c = &s.panel.comparison;
+                        let current = if k == "cluster" {
+                            val(&c.sides[n], k)
+                        } else {
+                            c.namespace(n)
+                        };
+                        let index = s
+                            .compare_scope_options(n, k)
+                            .iter()
+                            .position(|v| v == current)
+                            .unwrap_or_default();
+                        let c = &mut s.panel.comparison;
+                        c.highlight = index;
+                        c.menu = if c.menu == Some(menu) {
+                            None
+                        } else {
+                            Some(menu)
+                        };
+                    })
+                    .on_key_preview(
+                        move |s: &mut Workspace, e: &rune::KeyEvent, tx: &mut rune::Tx| {
+                            picker_key(s, menu, e, tx)
+                        },
+                    )
+                    .on_focus_change(move |s: &mut Workspace, focused, tx: &mut rune::Tx| {
+                        if !focused
+                            && s.panel.comparison.menu == Some(menu)
+                            && !tx
+                                .focused()
+                                .is_some_and(|x| x.starts_with("compare-match-"))
+                        {
+                            s.panel.comparison.menu = None
+                        }
+                    }),
             );
         }
     }
+    let menu = CompareMenu::Search(n);
+    let placeholder = if val(v, "name").is_empty() {
+        "Search by name, kind or label…"
+    } else {
+        "Search for another resource…"
+    };
     let field = field(
         &c.queries[n],
         &format!("compare-search-{n}"),
-        "Search for another resource…",
+        placeholder,
         p,
         22.,
     )
+    .font(TextStyle::new(12., 400.))
+    .label(format!("Search resource {}", side_label(n)))
+    .on_focus_change(move |s: &mut Workspace, focused, tx: &mut rune::Tx| {
+        let c = &mut s.panel.comparison;
+        if focused {
+            c.menu = Some(menu);
+            c.highlight = 0;
+        } else if c.menu == Some(menu)
+            && !tx
+                .focused()
+                .is_some_and(|x| x.starts_with("compare-match-"))
+        {
+            c.menu = None
+        }
+    })
+    .on_key_preview(
+        move |s: &mut Workspace, e: &rune::KeyEvent, tx: &mut rune::Tx| picker_key(s, menu, e, tx),
+    )
+    .on_input_change(move |s: &mut Workspace, _| {
+        let c = &mut s.panel.comparison;
+        c.menu = Some(menu);
+        c.highlight = 0;
+    })
     .on_edit(move |s: &mut Workspace| &mut s.panel.comparison.queries[n]);
+    let controls = if wrap_sources(w) {
+        col()
+            .w_full()
+            .gap(6.)
+            .child(controls)
+            .child(row().w_full().child(sources))
+    } else {
+        controls.child(sources)
+    };
     col()
         .grow(1.)
         .w(0.)
         .min_w(0.)
-        .h(101.5)
+        .h(if wrap_sources(w) { 129.5 } else { 101.5 })
         .fill(p.card)
         .border(1., p.line)
         .radius(12.)
@@ -454,10 +749,129 @@ fn card(s: &Workspace, n: usize, p: P, w: f32) -> El {
                 )
                 .on_press(move |s: &mut Workspace| s.panel.comparison.edit_side(n)),
         )
-        .child(controls.child(sources))
+        .child(controls)
         .child(search(field, p, 22.).w_full())
 }
+// Use the same row indices as Rune's virtual diff. Gaps and inline mode
+// change the correspondence between source lines and displayed rows.
+fn change_blocks(c: &selection::Comparison, n: usize, height: f32) -> Vec<(u32, f32, f32)> {
+    let rows = c.diff.row_count().saturating_sub(1);
+    let step = (height / rows.max(1) as f32).min(18.);
+    let mut blocks: Vec<(u32, f32, f32)> = vec![];
+    for idx in 1..=rows {
+        let Some(meta) = c.diff.row_meta(idx) else {
+            continue;
+        };
+        let Some(line) = (if n == 0 { meta.old_line } else { meta.new_line }) else {
+            continue;
+        };
+        if !c.changed_lines[n].contains(&line) {
+            continue;
+        }
+        let top = (idx - 1) as f32 * step;
+        let bottom = (top + step.max(3.)).min(height);
+        if let Some(last) = blocks.last_mut()
+            && top <= last.2 + 0.5
+        {
+            last.2 = bottom;
+        } else {
+            blocks.push((line, top, bottom))
+        }
+    }
+    blocks
+}
+
+fn overview(c: &selection::Comparison, p: P) -> El {
+    use rune_kit::diff::{LineRef, Side};
+    let mut strip = row()
+        .key("compare-overview")
+        .w(30.)
+        .self_stretch()
+        .fill(p.line)
+        .on_layout(|s: &mut Workspace, [_, _, _, h]| s.panel.comparison.ruler_height = h);
+    for (n, side) in [Side::Old, Side::New].into_iter().enumerate() {
+        let mut lane = col().w(15.).self_stretch();
+        let ink = if n == 0 { p.red } else { p.green };
+        for (line, top, bottom) in change_blocks(c, n, c.ruler_height.max(1.)) {
+            let name = format!("Jump to {} line {line}", side_label(n));
+            lane = lane.child(
+                area(format!("compare-jump-{n}-{line}"), &name, p)
+                    .absolute(0., top)
+                    .size(15., (bottom - top).max(1.))
+                    .radius(0.)
+                    .fill(ink.alpha(0.30))
+                    .hover(ink.alpha(0.55))
+                    .help(name)
+                    .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                        s.panel
+                            .comparison
+                            .diff
+                            .scroll_to_line(0, LineRef::new(side, line), tx)
+                    }),
+            );
+        }
+        strip = strip.child(lane)
+    }
+    strip
+}
+
+fn gutter(
+    c: &selection::Comparison,
+    meta: rune_kit::diff::DiffRowMeta,
+    line: El,
+    width: f32,
+    p: P,
+) -> El {
+    if meta.kind != rune_kit::diff::DiffRowKind::Line {
+        return line;
+    }
+    let mut row = row().w_full().child(line);
+    let half = (width - 64.) / 2.;
+    for (n, at) in [meta.old_line, meta.new_line].into_iter().enumerate() {
+        let Some(number) = at else { continue };
+        if !c.changed_lines[n].contains(&number) {
+            continue;
+        }
+        let x = if c.inline {
+            80.
+        } else if n == 0 || c.diff.single_column(0).is_some() {
+            41.
+        } else {
+            half + 41.
+        };
+        row = row.child(
+            el().absolute(x, 0.)
+                .size(12., 18.)
+                .center()
+                .fill(p.bg)
+                .child(mono(if n == 0 { "−" } else { "+" }, 12., 400., p.dim))
+                .a11y_hidden(),
+        );
+    }
+    row
+}
+
 pub(in crate::view) fn compare(s: &Workspace, p: P, w: f32) -> El {
+    // Electron uses separate material colors on the comparison toolbar,
+    // input fields and overview gutter.
+    let p = if p.dark {
+        P {
+            bar: rgb(0x303033),
+            ctrl: rgb(0x404043),
+            line: rgb(0x353539),
+            ..p
+        }
+    } else {
+        p
+    };
+    let body = compare_page(s, p, w);
+    if let Some(menu) = s.panel.comparison.menu.and_then(|m| dropdown(s, p, w, m)) {
+        body.child(menu)
+    } else {
+        body
+    }
+}
+fn compare_page(s: &Workspace, p: P, w: f32) -> El {
     let f = &s.panel;
     let c = &f.comparison;
     let mut body = fill();
@@ -541,7 +955,7 @@ pub(in crate::view) fn compare(s: &Workspace, p: P, w: f32) -> El {
     }
     tools = tools.child(options).child(mode).child(
         area("panel-refresh", "Refresh", p)
-            .size(24., 24.)
+            .size(22., 22.)
             .center()
             .child(pic(&i::RELOAD, 14., p.sub))
             .on_press(Workspace::panel_refresh),
@@ -557,7 +971,7 @@ pub(in crate::view) fn compare(s: &Workspace, p: P, w: f32) -> El {
                 area(key, text, p)
                     .h(24.)
                     .px(9.)
-                    .fill(p.win)
+                    .fill(p.card)
                     .border(1., p.line)
                     .gap(5.)
                     .child(pic(&i::AI, 13., ink))
@@ -589,7 +1003,11 @@ pub(in crate::view) fn compare(s: &Workspace, p: P, w: f32) -> El {
         )
     }
     let pickers = row()
-        .h(125.5)
+        .h(if wrap_sources((w - 76.) / 2.) {
+            153.5
+        } else {
+            125.5
+        })
         .w_full()
         .px(14.)
         .fill(p.win)
@@ -600,62 +1018,17 @@ pub(in crate::view) fn compare(s: &Workspace, p: P, w: f32) -> El {
             area("swap", "Swap A and B", p)
                 .size(28., 28.)
                 .center()
-                .child(label("⇄", 18., 500., p.sub))
+                .child(pic(&SWAP, 15., p.sub))
                 .on_press(|s: &mut Workspace| {
                     let c = &mut s.panel.comparison;
                     c.sides.swap(0, 1);
                     c.queries = Default::default();
+                    c.namespace_filters.swap(0, 1);
                     s.compare_load();
                 }),
         )
         .child(card(s, 1, p, (w - 76.) / 2.));
     body = body.child(hline(p)).child(pickers).child(hline(p));
-    if let Some(n) = c
-        .queries
-        .iter()
-        .position(|q| q.text.trim().chars().count() >= 2)
-    {
-        let candidates = s.compare_candidates(n);
-        let mut results = col().w_full().gap(2.);
-        let text = if !c.search_error[n].is_empty() {
-            c.search_error[n].clone()
-        } else if c.searching[n].is_some() {
-            "Searching…".into()
-        } else if candidates.is_empty() {
-            "No matches. Click the resource name to enter a reference manually.".into()
-        } else {
-            format!("{} matching resources", candidates.len())
-        };
-        results = results.child(bar().child(label(text, 12., 500., p.sub).grow(1.)).child(
-            button("compare-clear", "Clear", p).on_press(move |s: &mut Workspace| {
-                s.panel.comparison.queries[n] = TextEdit::default()
-            }),
-        ));
-        for (i, v) in candidates.into_iter().enumerate() {
-            let name = format!(
-                "{} · {}/{}",
-                val(&v, "kind"),
-                val(&v, "namespace"),
-                val(&v, "name")
-            );
-            results = results.child(
-                area(format!("compare-match-{i}"), &name, p)
-                    .h(29.)
-                    .px(8.)
-                    .w_full()
-                    .child(label(name, 13., 400., p.fg))
-                    .on_press(move |s: &mut Workspace| s.set_candidate(n, v.clone())),
-            );
-        }
-        return body.child(
-            fill()
-                .padding(12.)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(results),
-        );
-    }
     body = body.child(el().h(12.)).px(0.);
     if !f.error.is_empty() {
         return body.child(
@@ -759,16 +1132,31 @@ pub(in crate::view) fn compare(s: &Workspace, p: P, w: f32) -> El {
         )
     }
     let kit = Kit::neutral(p.dark);
-    let add = if p.dark { rgb(0x1e2e25) } else { rgb(0xe4f6e5) };
-    let del = if p.dark { rgb(0x302223) } else { rgb(0xffe8e8) };
+    use rune_kit::syntax::{Syntax, SyntaxTheme};
+    let syntax = SyntaxTheme::from_kit(&kit)
+        .with(
+            Syntax::Property,
+            rgb(if p.dark { 0xd9c97c } else { 0x795e26 }),
+        )
+        .with(
+            Syntax::String,
+            rgb(if p.dark { 0xfc6a5d } else { 0xa31515 }),
+        )
+        .with(Syntax::Punctuation, p.sub)
+        .with(
+            Syntax::Number,
+            rgb(if p.dark { 0xb5cea8 } else { 0x098658 }),
+        );
+    let add = if p.dark { rgb(0x1f2d25) } else { rgb(0xe4f6e5) };
+    let del = if p.dark { rgb(0x302122) } else { rgb(0xffe8e8) };
     let look = rune_kit::diff::DiffLook::from_kit(&kit)
         .bg(p.bg)
         .header(p.win)
         .text(p.fg)
         .faint(p.dim)
-        .border(p.line)
-        .added(add, p.bg, p.green.alpha(0.22))
-        .removed(del, p.bg, p.red.alpha(0.22))
+        .border(p.bg)
+        .added(add, p.bg, p.green.alpha(0.18))
+        .removed(del, p.bg, p.red.alpha(0.18))
         .added_number(p.dim)
         .removed_number(p.dim)
         .added_bar(CLEAR)
@@ -781,23 +1169,38 @@ pub(in crate::view) fn compare(s: &Workspace, p: P, w: f32) -> El {
                 .clip_rounded(10.)
                 .child(header)
                 .child(
-                    fill().child(
-                        DiffView::new(
-                            |s: &Workspace| &s.panel.comparison.diff,
-                            |s: &mut Workspace| &mut s.panel.comparison.diff,
+                    row()
+                        .w_full()
+                        .grow(1.)
+                        .min_h(0.)
+                        .pl(6.)
+                        .items_stretch()
+                        .child(
+                            fill().min_w(0.).child(
+                                DiffView::new(
+                                    |s: &Workspace| &s.panel.comparison.diff,
+                                    |s: &mut Workspace| &mut s.panel.comparison.diff,
+                                )
+                                .key("compare-diff")
+                                .focusable(true)
+                                .caret_browsing(true)
+                                .syntax_theme(syntax)
+                                .decorate_row(move |s: &Workspace, meta, line| {
+                                    gutter(&s.panel.comparison, meta, line, w, p)
+                                })
+                                .header_height(0.)
+                                .sticky_headers(false)
+                                .scroll_bar(true)
+                                .look(look)
+                                .code_font(TextStyle {
+                                    size: 12.,
+                                    line_height: 18.,
+                                    ..kit.ty.mono
+                                })
+                                .build(s, &kit),
+                            ),
                         )
-                        .key("compare-diff")
-                        .header_height(0.)
-                        .sticky_headers(false)
-                        .scroll_bar(true)
-                        .look(look)
-                        .code_font(TextStyle {
-                            size: 12.,
-                            line_height: 18.,
-                            ..kit.ty.mono
-                        })
-                        .build(s, &kit),
-                    ),
+                        .child(overview(c, p)),
                 ),
         ),
     )

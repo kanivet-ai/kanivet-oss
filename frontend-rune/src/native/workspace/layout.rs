@@ -6,13 +6,21 @@ fn file() -> Option<PathBuf> {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
     Some(PathBuf::from(home).join(".kanivet-workspace-actions").join(
         if std::env::args().any(|a| a == "--picker") {
-            "picker-layout-v3.json"
+            "picker-layout-v4.json"
         } else {
             "layout-v1.json"
         },
     ))
 }
 fn apply(s: &mut Workspace, v: &Value) {
+    s.permissions_open = v["permissionsOpen"].as_bool().unwrap_or(false);
+    s.hidden_metrics = super::inventory::list(v, "hiddenMetrics")
+        .iter()
+        .take(256)
+        .filter_map(Value::as_str)
+        .filter(|x| x.len() <= 1024)
+        .map(str::to_owned)
+        .collect();
     let dimension = |n: &Value| {
         n.as_f64()
             .filter(|x| (40.0..=8192.).contains(x))
@@ -59,19 +67,18 @@ fn apply(s: &mut Workspace, v: &Value) {
     }
 }
 fn snapshot(s: &Workspace) -> Value {
-    json!({"closedSections":s.closed_sections,"sidebarPins":s.sidebar_pins,"discovery":s.manager.cache,"labels":s.labels,"controls":s.controls_open,"session":super::session::snapshot(s),"sidebar":s.sidebar,"inspector":s.inspector,"dock":s.dock,"wrap":s.wrap,"timestamps":s.timestamps,"dark":s.dark,"columns":s.resize})
+    json!({"permissionsOpen":s.permissions_open,"hiddenMetrics":s.hidden_metrics,"closedSections":s.closed_sections,"sidebarPins":s.sidebar_pins,"discovery":s.manager.cache,"labels":s.labels,"controls":s.controls_open,"session":super::session::snapshot(s),"sidebar":s.sidebar,"inspector":s.inspector,"dock":s.dock,"wrap":s.wrap,"timestamps":s.timestamps,"dark":s.dark,"columns":s.resize})
 }
 pub fn restore(s: &mut Workspace) {
     // Seed the new picker profile from the older preview exactly once.
     // Writes always go to the new path, even if both previews are open.
     if let Some(path) = file().map(|path| {
-        if path.ends_with("picker-layout-v3.json") && !path.exists() {
-            let prior = path.with_file_name("picker-layout-v2.json");
-            if prior.exists() {
-                prior
-            } else {
-                path.with_file_name("picker-layout-v1.json")
-            }
+        if path.ends_with("picker-layout-v4.json") && !path.exists() {
+            [3, 2, 1]
+                .into_iter()
+                .map(|version| path.with_file_name(format!("picker-layout-v{version}.json")))
+                .find(|file| file.exists())
+                .unwrap_or(path)
         } else {
             path
         }

@@ -15,6 +15,9 @@ pub enum Task {
     Statuses,
     Change,
     Auth,
+    ClusterDetails(String),
+    SessionRoles(String, String),
+    SetBinding(String),
     Profiles,
     Projects,
     Subscriptions,
@@ -52,6 +55,11 @@ pub struct Manager {
     pub alias_text: TextEdit,
     pub provider: usize,
     pub auth: Value,
+    pub cluster_identity: Value,
+    pub cluster_context: String,
+    pub cluster_roles: BTreeMap<String, Vec<String>>,
+    pub cluster_selection: Option<(String, String)>,
+    pub cluster_role_menu: bool,
     pub sources: [Vec<Value>; 3],
     pub selected: [BTreeSet<String>; 3],
     pub folded_profiles: BTreeSet<String>,
@@ -390,10 +398,12 @@ impl Manager {
         self.importing = None;
     }
     pub fn busy(&self) -> bool {
-        self.pending
-            .values()
-            .any(|a| matches!(a, Change | Import | Batch | Login(_) | Cancel | SavePortal))
-            || !self.batch.is_empty()
+        self.pending.values().any(|a| {
+            matches!(
+                a,
+                Change | Import | Batch | Login(_) | Cancel | SavePortal | SetBinding(_)
+            )
+        }) || !self.batch.is_empty()
             || self.job.is_some()
     }
     pub fn discovering(&self) -> bool {
@@ -770,6 +780,124 @@ impl Workspace {
         self.read_picker(Profiles, "cloud/aws/profiles");
         self.read_picker(Imported, "cloud/imported");
     }
+    pub fn accounts_menu(&mut self) {
+        self.menu = Some((Menu::Accounts, 0., 0.));
+        let m = &mut self.manager;
+        m.provider = 0;
+        m.error.clear();
+        m.portal_menu = None;
+        m.portal_confirm = None;
+        m.region_choice = None;
+        m.cluster_identity = Value::Null;
+        m.cluster_context = self.desk.current().cluster.clone();
+        m.cluster_roles.clear();
+        m.cluster_selection = None;
+        m.cluster_role_menu = false;
+        m.pending
+            .retain(|_, t| !matches!(t, ClusterDetails(_) | SessionRoles(_, _)));
+        if m.region.text.is_empty() {
+            m.region = TextEdit::new(REGIONS[0].1)
+        }
+        if self.demo {
+            m.auth = fixture::DATA["cloud"]["auth"].clone();
+            return;
+        }
+        let context = m.cluster_context.clone();
+        self.read_picker(Auth, "cloud/auth?force=1");
+        if !context.is_empty() {
+            self.read_picker(
+                ClusterDetails(context.clone()),
+                &format!("cloud/cluster-auth?cluster={}", enc(&context)),
+            );
+        }
+    }
+
+    fn account_roles(&mut self) {
+        let m = &self.manager;
+        let info = &m.cluster_identity;
+        let id = val(info, "accountId").to_owned();
+        if self.demo
+            || !matches!(self.menu, Some((Menu::Accounts, _, _)))
+            || m.cluster_context != self.desk.current().cluster
+            || info["provider"] != "aws"
+            || id.is_empty()
+            || (info["signIn"] == "aws-sso" && info["ssoBinding"].is_null())
+            || m.pending.values().any(|t| *t == Auth)
+        {
+            return;
+        }
+        let context = m.cluster_context.clone();
+        let mut tasks = Vec::new();
+        for session in list(&m.auth["aws"], "sessions")
+            .iter()
+            .filter(|v| Manager::session_usable(v))
+        {
+            let url = val(session, "startUrl");
+            if url.is_empty() || m.cluster_roles.contains_key(url) {
+                continue;
+            }
+            if let Some(accounts) = m.accounts.get(url) {
+                if accounts.iter().any(|a| a["accountId"] == id) {
+                    tasks.push((
+                        SessionRoles(context.clone(), url.into()),
+                        format!(
+                            "cloud/aws/sso/roles?startUrl={}&accountId={}",
+                            enc(url),
+                            enc(&id)
+                        ),
+                    ));
+                }
+            } else {
+                tasks.push((
+                    Accounts(url.into()),
+                    format!("cloud/aws/sso/accounts?startUrl={}", enc(url)),
+                ));
+            }
+        }
+        for (task, path) in tasks {
+            self.read_picker(task, &path);
+        }
+    }
+
+    pub fn bind_portal(&mut self, choice: Option<(String, String)>) {
+        let m = &self.manager;
+        let context = m.cluster_context.clone();
+        let info = &m.cluster_identity;
+        if m.busy()
+            || context.is_empty()
+            || context != self.desk.current().cluster
+            || info["provider"] != "aws"
+            || val(info, "accountId").is_empty()
+        {
+            return;
+        }
+        if let Some((url, role)) = choice {
+            if !Manager::valid_portal(&m.auth, &url)
+                || !m
+                    .cluster_roles
+                    .get(&url)
+                    .is_some_and(|roles| roles.contains(&role))
+            {
+                return;
+            }
+            self.manage(
+                SetBinding(context.clone()),
+                Method::Put,
+                "cloud/cluster-auth/sso",
+                json!({
+                    "cluster":context,"startUrl":url,"accountId":info["accountId"],"roleName":role
+                }),
+            );
+        } else if info["ssoBinding"].is_object() {
+            self.manage(
+                SetBinding(context.clone()),
+                Method::Delete,
+                &format!("cloud/cluster-auth/sso?cluster={}", enc(&context)),
+                Value::Null,
+            );
+        }
+    }
+
     pub fn provider(&mut self, i: usize) {
         self.manager.region_choice = None;
         self.manager.role_choice = None;
@@ -986,7 +1114,7 @@ impl Workspace {
         let v = match res {
             Ok(v) => v,
             Err(e) => {
-                if matches!(t, Statuses | Metadata) {
+                if matches!(t, Statuses | Metadata | ClusterDetails(_)) {
                     return;
                 }
                 if matches!(t, Login(_) | Cancel) {
@@ -1083,6 +1211,39 @@ impl Workspace {
                     .and_modify(|chosen| chosen.retain(|id| ids.contains(id)))
                     .or_insert(ids);
                 m.accounts.insert(url, accounts);
+                self.account_roles();
+            }
+            ClusterDetails(context) => {
+                if context == m.cluster_context && context == self.desk.current().cluster {
+                    m.cluster_identity = v;
+                    self.account_roles();
+                }
+            }
+            SessionRoles(context, url) => {
+                if context == m.cluster_context
+                    && context == self.desk.current().cluster
+                    && Manager::valid_portal(&m.auth, &url)
+                {
+                    m.cluster_roles.insert(
+                        url,
+                        list(&v, "roles")
+                            .iter()
+                            .filter_map(|role| {
+                                role.as_str().filter(|s| !s.is_empty()).map(str::to_owned)
+                            })
+                            .collect(),
+                    );
+                }
+            }
+            SetBinding(context) => {
+                if context == self.desk.current().cluster {
+                    self.grid.sidebar.refresh();
+                    self.desk.refresh();
+                    self.read_picker(
+                        ClusterDetails(context.clone()),
+                        &format!("cloud/cluster-auth?cluster={}", enc(&context)),
+                    );
+                }
             }
             Imported => {
                 m.imported = list(&v, "clusters")
@@ -1112,9 +1273,14 @@ impl Workspace {
                     }
                     _ => true,
                 });
+                m.cluster_roles.retain(|url, _| valid(url));
                 m.auth = v;
                 let i = m.provider;
-                self.provider(i)
+                if matches!(self.menu, Some((Menu::Accounts, _, _))) {
+                    self.account_roles()
+                } else {
+                    self.provider(i)
+                }
             }
             Login(sso) => match val(&v, "state") {
                 "pending" | "running" => m.job = Some((sso, v)),

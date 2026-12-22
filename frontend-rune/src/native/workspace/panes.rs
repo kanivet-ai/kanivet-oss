@@ -139,6 +139,7 @@ pub struct Bookmark {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Location {
+    pub link: Option<inspection::Link>,
     pub pane: Id,
     pub kind: Kind,
     pub selected: Option<(String, String)>,
@@ -166,6 +167,8 @@ pub struct LogTab {
     pub options: LogOptions,
 }
 pub struct Grid {
+    pub images: BTreeMap<u64, images::ImageTab>,
+    pub inspection: inspection::State,
     pub comparison: Option<Box<actions::Panel>>,
     pub topology: Option<Box<actions::Panel>>,
     pub sidebar: counts::Sidebar,
@@ -189,6 +192,8 @@ pub struct Grid {
 impl Default for Grid {
     fn default() -> Self {
         Self {
+            inspection: Default::default(),
+            images: Default::default(),
             comparison: None,
             topology: None,
             sidebar: Default::default(),
@@ -229,6 +234,7 @@ impl Grid {
     }
     pub fn focus_list(&mut self, id: Id) {
         if let Some(pane) = self.pane_of(id) {
+            self.park_images(pane);
             self.focus = pane;
             self.highlighted = id;
             self.leaves.get_mut(&pane).unwrap().active = Some(id);
@@ -241,6 +247,7 @@ impl Grid {
         if pane != 0
             && self.leaves.len() > 1
             && self.centered != Some(pane)
+            && !self.images.values().any(|t| t.pane == pane)
             && self.leaves.get(&pane).is_some_and(|l| l.tabs.is_empty())
         {
             self.root.remove(pane);
@@ -388,6 +395,10 @@ impl Workspace {
         self.grid.filters.entry((id, k)).or_default()
     }
     pub fn freeze_grid(&mut self) {
+        for tab in self.grid.images.values_mut() {
+            tab.suspend()
+        }
+        self.grid.inspection.suspend();
         self.freeze_comparison();
         self.freeze_topology();
         let name = self.desk.current().cluster.clone();
@@ -429,6 +440,8 @@ impl Workspace {
         self.sync_counts();
         self.thaw_topology();
         self.thaw_comparison();
+        self.refresh_link();
+        self.sync_inspection();
     }
     pub fn receive(&mut self, batch: Vec<engine::Update>) {
         let mut groups = BTreeMap::<Id, Vec<engine::Update>>::new();
@@ -444,6 +457,12 @@ impl Workspace {
                 continue;
             }
             if let engine::Update::Operation(id, res) = msg {
+                if self.image_response(id, &res) {
+                    continue;
+                }
+                if self.inspection_response(id, &res) {
+                    continue;
+                }
                 if let Some(action) = self.manager.pending.remove(&id) {
                     self.managed(action, res);
                     continue;
@@ -461,6 +480,7 @@ impl Workspace {
             }
             if matches!(msg, engine::Update::Reset(_) | engine::Update::Ready(_)) {
                 self.grid.sidebar.suspend();
+                self.grid.inspection.suspend();
                 self.manager.reset();
             }
             if matches!(msg, engine::Update::Reset(_)) && self.panel.pending.take().is_some() {
@@ -538,6 +558,15 @@ impl Workspace {
         for id in expired {
             self.close_stream(id)
         }
+        let state = &self.grid.inspection;
+        if self.desk.ready
+            && state.active.is_some()
+            && state.pending.is_none()
+            && state.data.is_none()
+        {
+            self.refresh_link();
+        }
+        self.sync_inspection();
     }
     pub fn close_list(&mut self, id: Id) {
         let Some(pane) = self.grid.remove(id) else {
@@ -557,6 +586,7 @@ impl Workspace {
         }
     }
     pub fn close_pane(&mut self, pane: Id) {
+        self.grid.images.retain(|_, t| t.pane != pane);
         if self
             .grid
             .comparison
@@ -587,6 +617,8 @@ impl Workspace {
         }
     }
     pub fn open_list(&mut self, k: Kind) -> Id {
+        self.grid.park_images(self.grid.focus);
+        self.grid.inspection.leave();
         self.park_comparison();
         self.park_topology();
         let pane = self.grid.focus;
@@ -637,7 +669,9 @@ impl Workspace {
     pub fn close_detail(&mut self, b: &Bookmark) {
         self.grid.pins.retain(|x| x != b);
         if self.current_bookmark().as_ref() == Some(b) {
-            if let Some(other) = self.grid.pins.first().cloned() {
+            if self.grid.inspection.active.is_some() {
+                self.inspected_mut().deselect()
+            } else if let Some(other) = self.grid.pins.first().cloned() {
                 self.recall(&other)
             } else {
                 self.inspected_mut().deselect()
@@ -660,10 +694,12 @@ impl Workspace {
         }
     }
     pub fn select_from(&mut self, id: Id, key: &str) {
+        self.grid.inspection.leave();
         if self.list(id).item().is_some_and(|i| i.key == key) {
             self.grid.focus_list(id);
             self.grid.inspector = id;
             self.collapsed = false;
+            self.sync_inspection();
             return;
         }
         self.grid.focus_list(id);
@@ -674,10 +710,12 @@ impl Workspace {
         if self.demo {
             fixture::detail(self.list_mut(id))
         }
+        self.sync_inspection();
     }
     fn location(&self) -> Option<Location> {
         let d = self.list(self.grid.active()?);
         Some(Location {
+            link: self.grid.inspection.active.clone(),
             pane: self.grid.focus,
             kind: d.current().kind,
             selected: d.item().map(|i| (i.key.clone(), i.uid.clone())),
@@ -729,6 +767,9 @@ impl Workspace {
             }
         } else {
             self.list_mut(id).deselect()
+        }
+        if let Some(link) = loc.link {
+            self.inspect_link(link, false)
         }
     }
     pub fn show_logs(&mut self) {

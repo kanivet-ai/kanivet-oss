@@ -199,7 +199,10 @@ fn live() {
 
     let complete = |rt: &mut Runtime<Workspace>| {
         let start = Instant::now();
-        while rt.state.panel.pending.is_some() {
+        while rt.state.panel.pending.is_some()
+            || rt.state.grid.inspection.pending.is_some()
+            || rt.state.grid.inspection.matrix_pending.is_some()
+        {
             assert!(
                 start.elapsed() < Duration::from_secs(36),
                 "pending {:?}",
@@ -220,6 +223,49 @@ fn live() {
             rt.state.panel.error
         )
     };
+    let pod_uid = rt.state.inspected().selected_uid.clone();
+    for (key, kind, name) in [
+        ("inspect-namespace", "Namespace", "shop"),
+        ("inspect-node", "Node", "local-node"),
+    ] {
+        click(&mut rt, key);
+        complete(&mut rt);
+        let data = rt
+            .state
+            .grid
+            .inspection
+            .data
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unwrap();
+        assert_eq!(data["kind"], kind);
+        assert_eq!(data["metadata"]["name"], name);
+        assert!(
+            data["metadata"]["uid"]
+                .as_str()
+                .is_some_and(|x| !x.is_empty())
+        );
+        assert_eq!(rt.state.inspected().selected_uid, pod_uid);
+        click(&mut rt, "close-detail");
+        assert!(rt.state.grid.inspection.active.is_none());
+    }
+    click(&mut rt, "inspect-group-permissions");
+    complete(&mut rt);
+    let matrix = rt
+        .state
+        .grid
+        .inspection
+        .matrix
+        .as_ref()
+        .unwrap()
+        .as_ref()
+        .unwrap();
+    assert_eq!(matrix["subject"]["kind"], "ServiceAccount");
+    assert_eq!(matrix["subject"]["name"], "default");
+    assert_eq!(matrix["subject"]["namespace"], "shop");
+    click(&mut rt, "inspect-group-permissions");
+    eprintln!("Passed linked namespace, node, selection preservation and scoped RBAC");
     let commit = |rt: &mut Runtime<Workspace>| {
         success(rt);
         assert_eq!(rt.state.panel.confirm, Some(actions::Confirm::Apply));
@@ -707,6 +753,107 @@ fn live() {
     click(&mut rt, "panel-close");
     println!(
         "Passed Argo CD Apps Overview, filters, inspector, resources, reload, sync and rollback cancellation and missing server handling"
+    );
+
+    report(&mut rt, "GitOps");
+    assert_eq!(rt.state.panel.cluster, "kanivet-test");
+    assert_eq!(inventory::list(&rt.state.panel.data, "items").len(), 4);
+    click(&mut rt, "gitops-tab-flux");
+    success(&mut rt);
+    click(&mut rt, "gitops-health-Failing");
+    assert!(rt.find("gitops-open-GitRepository/shop/repo").is_none());
+    input(&mut rt, "gitops-search", "CHECKOUT");
+    click(&mut rt, "gitops-open-Kustomization/shop/checkout");
+    success(&mut rt);
+    assert_eq!(
+        rt.state.panel.data["object"]["inventory"][0]["name"],
+        "fixture"
+    );
+    let target_version = rt.state.panel.target["resourceVersion"].clone();
+    let source_version = rt.state.panel.data["sourceIdentity"]["resourceVersion"].clone();
+    click(&mut rt, "gitops-reconcile-Kustomization/shop/checkout");
+    assert_eq!(
+        rt.state.panel.gitops.review.as_ref().unwrap()["source"]["name"],
+        "repo"
+    );
+    click(&mut rt, "gitops-cancel");
+    assert!(rt.state.panel.pending.is_none());
+    click(&mut rt, "gitops-reconcile-Kustomization/shop/checkout");
+    click(&mut rt, "gitops-confirm");
+    success(&mut rt);
+    assert_ne!(rt.state.panel.target["resourceVersion"], target_version);
+    assert_ne!(
+        rt.state.panel.data["sourceIdentity"]["resourceVersion"],
+        source_version
+    );
+    click(&mut rt, "gitops-suspend-Kustomization/shop/checkout");
+    click(&mut rt, "gitops-confirm");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.data["object"]["suspended"], true);
+    assert!(
+        rt.find("gitops-reconcile-Kustomization/shop/checkout")
+            .is_none()
+    );
+    click(&mut rt, "gitops-resume-Kustomization/shop/checkout");
+    click(&mut rt, "gitops-confirm");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.data["object"]["suspended"], false);
+    click(&mut rt, "gitops-source");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.target["kind"], "GitRepository");
+    click(&mut rt, "gitops-back");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.gitops.query.text, "CHECKOUT");
+    click(&mut rt, "panel-close");
+    println!(
+        "Passed GitOps unified status, filters, Flux inventory, cancellation, source and dependent reconcile, suspend and resume"
+    );
+
+    report(&mut rt, "PostgreSQL clusters");
+    assert_eq!(rt.state.panel.cluster, "kanivet-test");
+    assert_eq!(inventory::list(&rt.state.panel.data, "items").len(), 2);
+    assert!(rt.find("pg-backup-shop/ledger").is_none());
+    click(&mut rt, "pg-filter-Healthy");
+    assert!(rt.find("pg-open-shop/ledger").is_none());
+    input(&mut rt, "pg-search", "SHOP/ORD");
+    click(&mut rt, "pg-backup-shop/orders");
+    click(&mut rt, "pg-cancel");
+    click(&mut rt, "pg-open-shop/orders");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.data["cluster"]["timeline"], 3);
+    assert_eq!(rt.state.panel.data["instances"][0]["role"], "primary");
+    assert_eq!(rt.state.panel.data["poolers"][0]["poolMode"], "transaction");
+    assert_eq!(
+        rt.state.panel.data["scheduledBackups"][0]["name"],
+        "nightly"
+    );
+    assert!(inventory::list(&rt.state.panel.data, "backups").is_empty());
+    click(&mut rt, "pg-restart");
+    click(&mut rt, "pg-cancel");
+    click(&mut rt, "pg-backup-shop/orders");
+    let mut stale = rt.state.panel.pg_payload().unwrap();
+    stale["target"]["resourceVersion"] = serde_json::json!("old");
+    rt.update(|s, _| {
+        let path = format!("workspace/cnpg?cluster={}", engine::enc(&s.panel.cluster));
+        s.dispatch(actions::Stage::Commit, path, Some(stale));
+    });
+    complete(&mut rt);
+    assert!(rt.state.panel.error.contains("changed"));
+    click(&mut rt, "pg-backup-shop/orders");
+    click(&mut rt, "pg-confirm");
+    success(&mut rt);
+    let backups = inventory::list(&rt.state.panel.data, "backups");
+    assert_eq!(backups.len(), 1);
+    assert_eq!(backups[0]["method"], "volumeSnapshot");
+    let name = inventory::val(&backups[0], "name").to_owned();
+    click(&mut rt, &format!("pg-backups-{name}"));
+    assert_eq!(rt.state.panel.cnpg.selected.as_ref().unwrap().1, name);
+    click(&mut rt, "pg-back");
+    success(&mut rt);
+    assert_eq!(rt.state.panel.filter.text, "SHOP/ORD");
+    click(&mut rt, "panel-close");
+    println!(
+        "Passed CloudNativePG filters, status, schedules, poolers, cancellation, stale review rejection, local Backup creation and drilldown"
     );
 
     report(&mut rt, "Certificates");

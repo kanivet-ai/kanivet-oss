@@ -218,12 +218,23 @@ app
           "document.querySelectorAll('.tree-node-label').forEach(e=>e.dataset.parity=e.textContent);true",
         );
       for (const [, selector, value] of test.steps) {
+        if (selector.includes('data-inspect')) {
+          await wc.executeJavaScript(
+            "document.querySelectorAll('button.property-group-trigger').forEach(e=>e.dataset.inspect=e.querySelector('.property-group-title')?.textContent);true",
+          );
+        }
         const pos = await wc.executeJavaScript(
           `(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return null;const r=e.getBoundingClientRect();return {x:Math.floor(r.x+r.width/2),y:Math.floor(r.y+r.height/2)}})()`,
         );
         if (!pos) throw Error('Missing ' + name + ' ' + selector);
-        for (const type of ['mouseDown', 'mouseUp'])
-          wc.sendInputEvent({ type, ...pos, button: 'left', clickCount: 1 });
+        if (selector.startsWith('.tree-sidebar-pin')) {
+          // The hidden Electron window has no OS hover. Activate the actual
+          // button through its DOM event, then check the resulting pin state.
+          await wc.executeJavaScript(`document.querySelector(${JSON.stringify(selector)}).click();true`);
+        } else {
+          for (const type of ['mouseDown', 'mouseUp'])
+            wc.sendInputEvent({ type, ...pos, button: 'left', clickCount: 1 });
+        }
         await sleep(175);
         if (value && test.scene === 'pods') {
           await wc.executeJavaScript(
@@ -235,6 +246,9 @@ app
           await sleep(520);
         }
       }
+      if (name === 'pin-workloads' && !(await wc.executeJavaScript(
+        "!!document.querySelector('.tree-sidebar-pin[title=\"Unpin Workloads\"]')",
+      ))) throw Error('Pin click missed the Workloads button');
       await wc.executeJavaScript('document.activeElement?.blur();true');
       await sleep(390);
       const tree = await wc.executeJavaScript('(' + inspect.toString() + ')()');

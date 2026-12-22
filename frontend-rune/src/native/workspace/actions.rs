@@ -7,6 +7,10 @@ use serde_json::{Value, json};
 use std::collections::VecDeque;
 #[path = "argo.rs"]
 pub mod argo;
+#[path = "cnpg.rs"]
+pub mod cnpg;
+#[path = "gitops.rs"]
+pub mod gitops;
 #[path = "helm.rs"]
 pub mod helm;
 #[path = "topology.rs"]
@@ -38,6 +42,8 @@ pub enum Page {
     Chat,
     Certificates,
     Argo,
+    Postgres,
+    GitOps,
     Helm,
     Issues,
     Audit,
@@ -76,6 +82,8 @@ impl Page {
             Chat => "Ask AI",
             Certificates => "Certificates",
             Argo => "Apps Overview",
+            GitOps => "GitOps",
+            Postgres => "PostgreSQL clusters",
             Helm => "Helm Releases",
             Issues => "Issues",
             Audit => "Audit",
@@ -138,6 +146,8 @@ pub struct SpaceForm {
 #[derive(Default)]
 pub struct Panel {
     pub argo: argo::State,
+    pub cnpg: cnpg::State,
+    pub gitops: gitops::State,
     pub helm: helm::State,
     pub space: SpaceForm,
     pub comparison: selection::Comparison,
@@ -341,6 +351,8 @@ impl Workspace {
                 | Chat
                 | Certificates
                 | Argo
+                | GitOps
+                | Postgres
                 | Helm
                 | Issues
                 | Audit
@@ -452,6 +464,16 @@ impl Workspace {
         self.panel.error.clear();
         if self.demo {
             if stage == Stage::Read {
+                if self.panel.page == GitOps {
+                    let result = gitops::demo(&self.panel);
+                    self.gitops_result(stage, Ok(result), false);
+                    return;
+                }
+                if self.panel.page == Postgres {
+                    let result = cnpg::demo(&self.panel);
+                    self.pg_result(stage, Ok(result), false);
+                    return;
+                }
                 if self.panel.page == Argo {
                     let result = argo::demo(&self.panel);
                     self.argo_response(stage, Ok(result));
@@ -484,6 +506,14 @@ impl Workspace {
             .send(Request::Operation(self.operation_id, path, body));
     }
     pub fn panel_load(&mut self) {
+        if self.panel.page == GitOps {
+            self.panel.gitops.poll = None;
+            self.panel.gitops.refreshed = Some(std::time::Instant::now());
+        }
+        if self.panel.page == Postgres {
+            self.panel.cnpg.poll = None;
+            self.panel.cnpg.refreshed = Some(std::time::Instant::now());
+        }
         if self.panel.page == Argo {
             self.panel.argo.poll = None;
             self.panel.argo.refreshed = Some(std::time::Instant::now());
@@ -509,6 +539,8 @@ impl Workspace {
             Chat => return self.chat_request("read"),
             Certificates => (format!("certs{suffix}&refresh=1"), None),
             Argo => f.argo_request(),
+            GitOps => (f.gitops_path(), None),
+            Postgres => (f.pg_path(), None),
             Helm if f.focus.is_empty() => {
                 (format!("helm/releases{suffix}&allNamespaces=true"), None)
             }
@@ -713,6 +745,14 @@ impl Workspace {
         }) {
             return;
         }
+        if self.panel.page == GitOps && self.panel.gitops.review.take().is_some() {
+            self.panel.error.clear();
+            return;
+        }
+        if self.panel.page == Postgres && self.panel.cnpg.review.take().is_some() {
+            self.panel.error.clear();
+            return;
+        }
         if self.panel.page == Argo && self.panel.argo.review.take().is_some() {
             return;
         }
@@ -731,6 +771,12 @@ impl Workspace {
         }
     }
     pub fn panel_refresh(&mut self) {
+        if self.panel.page == GitOps && self.panel.gitops.review.is_some() {
+            return;
+        }
+        if self.panel.page == Postgres && self.panel.cnpg.review.is_some() {
+            return;
+        }
         if self.panel.page == Argo && self.panel.argo.review.is_some() {
             return;
         }
@@ -877,6 +923,16 @@ impl Workspace {
         }
     }
     pub fn panel_response(&mut self, id: u64, res: Response) {
+        if self.panel.page == GitOps && self.panel.gitops.poll == Some(id) {
+            self.panel.gitops.poll = None;
+            self.gitops_result(Stage::Read, res, true);
+            return;
+        }
+        if self.panel.page == Postgres && self.panel.cnpg.poll == Some(id) {
+            self.panel.cnpg.poll = None;
+            self.pg_result(Stage::Read, res, true);
+            return;
+        }
         if self.panel.page == Argo && self.panel.argo.poll == Some(id) {
             self.argo_background_result(res);
             return;
@@ -890,6 +946,14 @@ impl Workspace {
         self.panel.pending = None;
         if self.desk.current().cluster != self.panel.cluster {
             self.panel = Panel::default();
+            return;
+        }
+        if self.panel.page == GitOps {
+            self.gitops_result(stage, res, false);
+            return;
+        }
+        if self.panel.page == Postgres {
+            self.pg_result(stage, res, false);
             return;
         }
         if self.panel.page == Argo {

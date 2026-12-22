@@ -64,6 +64,7 @@ fn cluster(tab: &Tab, desk: Option<&Desk>, g: &Grid, active: Option<&actions::Pa
         .collect();
     let mut snapshot = json!({"cluster":tab.cluster,"expanded":g.sidebar.expanded,"tree":tree(&g.root),"leaves":leaves,"focus":g.focus,"inspector":g.inspector,
         "centered":g.centered,"front":g.log_front,"collapsed":g.inspector_collapsed,"pins":pins,"streams":streams});
+    snapshot["linked"] = g.inspection.snapshot();
     if let Some(tab) = selection::snapshot(active, g, &tab.cluster) {
         snapshot["comparison"] = tab;
     }
@@ -126,6 +127,7 @@ fn unpack(s: &mut Workspace, v: &Value) -> Option<(Tab, Grid)> {
     let mut panes = BTreeMap::new();
     let mut ids = BTreeMap::new();
     let mut g = Grid::default();
+    g.inspection.restore(&v["linked"]);
     if let Some(groups) = v["expanded"].as_array() {
         g.sidebar.expanded = counts::CATEGORIES
             .into_iter()

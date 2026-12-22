@@ -10,11 +10,22 @@ fn reference(cluster: &str, k: Kind, item: &Item) -> Value {
     json!({"cluster":cluster,"group":k.2,"version":"v1","kind":k.3,"namespace":item.ns,"name":item.name,"source":"live"})
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CompareMenu {
+    Search(usize),
+    Scope(usize, &'static str),
+}
+
 #[derive(Default)]
 pub struct Comparison {
     pub pane: Id,
     reopen: bool,
     pub queries: [TextEdit; 2],
+    pub menu: Option<CompareMenu>,
+    pub highlight: usize,
+    pub namespace_filters: [String; 2],
+    pub ruler_height: f32,
+    pub changed_lines: [std::collections::BTreeSet<u32>; 2],
     pub indexed: [Vec<Value>; 2],
     pub searched: [String; 2],
     pub searching: [Option<u64>; 2],
@@ -31,7 +42,16 @@ pub struct Comparison {
 pub const SOURCES: [&str; 3] = ["live", "last-applied", "helm"];
 pub const FIELDS: [&str; 6] = ["cluster", "group", "version", "kind", "namespace", "name"];
 impl Comparison {
+    pub fn namespace(&self, n: usize) -> &str {
+        let ns = val(&self.sides[n], "namespace");
+        if ns.is_empty() {
+            &self.namespace_filters[n]
+        } else {
+            ns
+        }
+    }
     pub fn edit_side(&mut self, n: usize) {
+        self.menu = None;
         let v = &self.sides[n];
         self.fields = FIELDS.map(|k| TextEdit::new(val(v, k)));
         self.source = SOURCES
@@ -217,6 +237,10 @@ impl Workspace {
             let mut f = std::mem::take(&mut self.panel);
             f.pending = None;
             f.comparison.searching = [None; 2];
+            f.comparison.indexed = Default::default();
+            f.comparison.search_error = Default::default();
+            f.comparison.menu = None;
+            f.comparison.highlight = 0;
             f.comparison.searched = Default::default();
             self.grid.comparison = Some(Box::new(f));
         }
@@ -235,6 +259,76 @@ impl Workspace {
             if self.panel.data.is_null() {
                 self.compare_load();
             }
+        }
+    }
+    pub fn compare_scope_options(&self, n: usize, field: &str) -> Vec<String> {
+        let c = &self.panel.comparison;
+        let side = &c.sides[n];
+        let mut choices = std::collections::BTreeSet::new();
+        if field == "cluster" {
+            choices.extend(self.desk.clusters.iter().cloned());
+        } else {
+            if val(side, "namespace").is_empty() {
+                choices.insert(String::new());
+            }
+            if side["cluster"] == self.desk.current().cluster {
+                choices.extend(
+                    self.desk
+                        .namespaces
+                        .iter()
+                        .filter(|v| !v.is_empty())
+                        .cloned(),
+                );
+                for id in self
+                    .grid
+                    .leaves
+                    .values()
+                    .flat_map(|l| l.tabs.iter().copied())
+                {
+                    let d = self.list(id);
+                    choices.extend(
+                        d.inventory
+                            .rows
+                            .values()
+                            .filter(|v| !v.ns.is_empty())
+                            .map(|v| v.ns.clone()),
+                    );
+                }
+            }
+            choices.extend(
+                c.sides
+                    .iter()
+                    .filter(|v| v["cluster"] == side["cluster"] && !val(v, "namespace").is_empty())
+                    .map(|v| val(v, "namespace").to_owned()),
+            );
+        }
+        let current = val(side, field);
+        if !current.is_empty() {
+            choices.insert(current.to_owned());
+        }
+        choices.into_iter().collect()
+    }
+    pub fn compare_scope(&mut self, n: usize, field: &str, choice: &str) {
+        if !matches!(field, "cluster" | "namespace")
+            || !self
+                .compare_scope_options(n, field)
+                .iter()
+                .any(|v| v == choice)
+        {
+            return;
+        }
+        let c = &mut self.panel.comparison;
+        c.menu = None;
+        c.highlight = 0;
+        if field == "namespace" && val(&c.sides[n], "namespace").is_empty() {
+            c.namespace_filters[n] = choice.into();
+            c.indexed[n].clear();
+            c.searching[n] = None;
+            c.searched[n].clear();
+        } else {
+            c.sides[n][field] = json!(choice);
+            c.namespace_filters[n].clear();
+            self.compare_load()
         }
     }
     pub fn compare_query(&mut self) {
@@ -263,7 +357,7 @@ impl Workspace {
                 engine::enc(query),
                 engine::enc(ctx)
             );
-            let ns = val(&c.sides[n], "namespace");
+            let ns = c.namespace(n);
             if !ns.is_empty() {
                 path.push_str(&format!("&namespaces={}", engine::enc(ns)))
             }
@@ -297,7 +391,7 @@ impl Workspace {
             return vec![];
         }
         let side = &c.sides[n];
-        let ns = val(side, "namespace");
+        let ns = c.namespace(n);
         let mut results = vec![];
         if side["cluster"] == self.desk.current().cluster {
             for id in self
@@ -337,6 +431,18 @@ impl Workspace {
     }
     pub fn set_candidate(&mut self, n: usize, mut v: Value) {
         let c = &mut self.panel.comparison;
+        if v["cluster"] != c.sides[n]["cluster"]
+            || val(&v, "name").is_empty()
+            || (!c.namespace(n).is_empty() && val(&v, "namespace") != c.namespace(n))
+        {
+            return;
+        }
+        if val(&v, "version").is_empty() {
+            v["version"] = json!("v1")
+        }
+        c.menu = None;
+        c.highlight = 0;
+        c.namespace_filters[n].clear();
         v["source"] = c.sides[n]["source"].clone();
         c.sides[n] = v;
         c.queries[n] = TextEdit::default();
@@ -537,6 +643,7 @@ impl Workspace {
             return;
         }
         c.sides[n] = side;
+        c.namespace_filters[n].clear();
         c.queries[n] = TextEdit::default();
         c.edit = None;
         self.panel.error.clear();
@@ -552,6 +659,11 @@ impl Workspace {
         f.pending = None;
         f.error.clear();
         f.comparison.searching = [None; 2];
+        f.comparison.indexed = Default::default();
+        f.comparison.search_error = Default::default();
+        f.comparison.changed_lines = Default::default();
+        f.comparison.menu = None;
+        f.comparison.highlight = 0;
         f.comparison.searched = Default::default();
         f.comparison.diff = Default::default();
         f.data = Value::Null;
@@ -591,6 +703,25 @@ impl Workspace {
             &normalized("a"),
             &normalized("b"),
         )]);
+        c.changed_lines = Default::default();
+        for line in c
+            .diff
+            .files()
+            .iter()
+            .flat_map(|f| &f.hunks)
+            .flat_map(|h| &h.lines)
+        {
+            use rune_kit::diff::LineKind;
+            match (line.kind, line.old, line.new) {
+                (LineKind::Removed, Some(n), _) => {
+                    c.changed_lines[0].insert(n);
+                }
+                (LineKind::Added, _, Some(n)) => {
+                    c.changed_lines[1].insert(n);
+                }
+                _ => (),
+            }
+        }
         c.diff.set_mode(if c.inline {
             DiffMode::Unified
         } else {
@@ -723,6 +854,80 @@ mod tests {
         assert!(rt.state.panel.first.text.contains("Explain"));
         assert!(rt.state.panel.pending.is_none());
     }
+    fn opened_compare() -> rune::Runtime<Workspace> {
+        let mut rt = setup("pods");
+        for key in ["check-0", "check-1", "bulk-actions", "option-3"] {
+            click(&mut rt, key)
+        }
+        rt
+    }
+
+    #[test]
+    fn comparison_overview_tracks_hunks_across_layouts_and_tab_switches() {
+        let mut rt = opened_compare();
+        assert!(rt.find("compare-overview").is_some());
+        assert_eq!(rt.state.panel.comparison.changed_lines[0].len(), 2);
+        for key in [
+            "compare-jump-0-3",
+            "compare-jump-1-3",
+            "inline",
+            "active-list",
+            "compare-tab",
+        ] {
+            click(&mut rt, key);
+        }
+        assert!(rt.find("compare-jump-0-3").is_some());
+        assert!(rt.find("compare-jump-1-3").is_some());
+        assert!(rt.state.panel.comparison.inline);
+    }
+
+    #[test]
+    fn comparison_search_arrow_enter_escape_and_source_retention() {
+        use rune::KeyEvent;
+        let mut rt = opened_compare();
+        click(&mut rt, "compare-1-last-applied");
+        crate::tests::input(&mut rt, "compare-search-1", "checkout");
+        let choices = rt.state.compare_candidates(1);
+        assert!(choices.len() > 1);
+        assert!(rt.find("compare-diff").is_some());
+        rt.key(KeyEvent::from(Key::Down));
+        settle(&mut rt);
+        assert_eq!(rt.state.panel.comparison.highlight, 1);
+        rt.key(KeyEvent::from(Key::Enter));
+        settle(&mut rt);
+        assert_eq!(
+            rt.state.panel.comparison.sides[1]["name"],
+            choices[1]["name"]
+        );
+        assert_eq!(rt.state.panel.comparison.sides[1]["source"], "last-applied");
+        assert!(rt.state.panel.comparison.queries[1].text.is_empty());
+        crate::tests::input(&mut rt, "compare-search-1", "checkout");
+        rt.key(KeyEvent::from(Key::Escape));
+        settle(&mut rt);
+        assert!(rt.find("compare-match-0").is_none());
+        assert!(rt.find("compare-diff").is_some());
+    }
+
+    #[test]
+    fn comparison_scope_retargets_without_changing_resource_name_or_accepting_stale_results() {
+        let mut rt = opened_compare();
+        let original = rt.state.panel.comparison.sides[0].clone();
+        click(&mut rt, "compare-0-namespace");
+        let choices = rt.state.compare_scope_options(0, "namespace");
+        let idx = choices.iter().position(|v| v == "shop").unwrap();
+        click(&mut rt, &format!("compare-match-{idx}"));
+        let side = &rt.state.panel.comparison.sides[0];
+        assert_eq!(side["namespace"], "shop");
+        assert_eq!(side["name"], original["name"]);
+        let selected = side.clone();
+        rt.update(|s, _| {
+            s.set_candidate(0, original);
+            s.compare_scope(0, "cluster", "not-a-known-context");
+        });
+        assert_eq!(rt.state.panel.comparison.sides[0], selected);
+        assert!(rt.state.panel.pending.is_none());
+    }
+
     #[test]
     fn selection_is_bound_to_original_uid_and_demo_is_read_only() {
         let mut rt = setup("pods");

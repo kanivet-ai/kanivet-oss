@@ -28,6 +28,21 @@ class Acceptance(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'pinned revision'):
             gate.validate(rows, self.pages, self.files)
 
+    def test_missing_repeat_and_stale_summary(self):
+        frame = dict(name='pods', w=10, h=10, changed=0, large=0,
+                     components=[{'key':'tree-node-count','match':True}])
+        totals = dict(screens=1, exact=1, regions=1, counts=1, countMatches=1, totals=100, changed=0)
+        with self.assertRaisesRegex(ValueError, 'repeat evidence'):
+            gate.audit_frames([frame], totals, {'pods'})
+        frame['repeat'] = dict(electronChanged=0, runeChanged=1)
+        self.assertEqual(gate.audit_frames([frame], totals, {'pods'})['unstable'], 1)
+        for key in totals:
+            with self.assertRaisesRegex(ValueError, 'Inconsistent visual total'):
+                gate.audit_frames([frame], dict(totals, **{key:totals[key]+1}), {'pods'})
+        frame['components'][0]['match'] = 'true'
+        with self.assertRaisesRegex(ValueError, 'count evidence'):
+            gate.audit_frames([frame], totals, {'pods'})
+
     def test_green_commands_cannot_override_gaps(self):
         records = {k: {'outcome':'passed'} for k in gate.SUITES}
         pixels = dict(changed=0, unstable=0, counts=5, countMatches=5)

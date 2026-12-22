@@ -9,6 +9,10 @@ use actions::Page;
 #[path = "workspace/counts.rs"]
 mod counts;
 mod engine;
+#[path = "workspace/images.rs"]
+mod images;
+#[path = "workspace/inspection.rs"]
+mod inspection;
 #[path = "workspace/manager.rs"]
 mod manager;
 #[path = "workspace/panes.rs"]
@@ -16,6 +20,7 @@ mod panes;
 use panes::{Bounds, DropTarget, Grid, Id, Zone};
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Menu {
+    Accounts,
     Sidebar(&'static str),
     Cluster(usize),
     Bulk(Id),
@@ -85,6 +90,7 @@ struct Workspace {
     drop_target: Option<DropTarget>,
     menu: Option<(Menu, f32, f32)>,
     controls_open: bool,
+    controls_manual: bool,
     previous_session: Option<serde_json::Value>,
     shortcuts_open: bool,
     commands: Option<TextEdit>,
@@ -92,8 +98,8 @@ struct Workspace {
     wrap: bool,
     highlight: usize,
     collapsed: bool,
-    meta_hidden: bool,
-    show_labels: bool,
+    permissions_open: bool,
+    hidden_metrics: std::collections::BTreeSet<String>,
     resize: [f32; 12],
 
     notice: Option<String>,
@@ -154,6 +160,7 @@ impl Workspace {
         if self.desk.picker == Some(Picker::Namespace) {
             self.desk.picker = None;
             let Some(id) = self.grid.active() else { return };
+            self.grid.inspection.leave();
             self.list_mut(id).open(Picker::Namespace);
             self.list_mut(id).choose(v);
             self.filter_mut(id).checked.clear();
@@ -387,7 +394,7 @@ impl Workspace {
                 _ => return false,
             }
         } else if e.is_command('j') {
-            if self.inspected().item().is_some() {
+            if self.grid.inspection.active.is_none() && self.inspected().item().is_some() {
                 self.resource_chat()
             } else {
                 self.open_panel(Page::Chat)
@@ -407,11 +414,15 @@ impl Workspace {
                 self.close(self.desk.active)
             }
         } else if e.is_command('r') {
-            if let Some(id) = self.grid.active() {
+            if self.grid.inspection.active.is_some() {
+                self.refresh_link()
+            } else if let Some(id) = self.grid.active() {
                 self.refresh_list(id)
             }
         } else if e.key == Key::Escape {
-            if self.logging() {
+            if let Some(link) = self.grid.inspection.active.clone() {
+                self.close_link(&link)
+            } else if self.logging() {
                 self.close_logs()
             } else {
                 self.inspected_mut().deselect()
@@ -564,8 +575,11 @@ fn main() {
                     if checkpoint {
                         w.poll_topology();
                         w.poll_argo();
+                        w.poll_cnpg();
+                        w.poll_gitops();
                         w.compare_query();
                         w.poll_chat();
+                        w.poll_images();
                         w.poll_manager()
                     }
                     let _ = ack.send(if checkpoint {

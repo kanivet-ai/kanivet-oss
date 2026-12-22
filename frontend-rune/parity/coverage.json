@@ -34,7 +34,7 @@
     "scenario": "Capture Electron twice, then Rune. Save the original images, raw pixel diff, layout boxes, text baselines, accessibility tree and focus after each action. An unstable reference fails the comparison.",
     "anchor": "frontend/src/styles/DESIGN.md",
     "state": "Failed",
-    "review": "Direct RGBA comparison still finds changes. Repeated captures, occlusion and keyboard focus need separate review.",
+    "review": "Every stored pixel, repeat and visible count is audited. Direct RGBA comparison still finds changes. Repeated captures, occlusion and keyboard focus need separate review.",
     "checks": [
       "visual"
     ]
@@ -313,7 +313,7 @@
     "scenario": "Use test credentials or fakes for AWS, Azure and Google discovery, sign-in, progress, expiry, cancellation and retry. Compare region selection, grouped contexts, vCluster host links and failure recovery.",
     "anchor": "frontend/src/components/CloudDiscovery.tsx",
     "state": "Partial",
-    "review": "Provider fixtures cover EKS, GKE, AKS, IAM Identity Center accounts, selection, roles and imports. Real sign-in, vClusters and concurrent provider jobs remain unverified.",
+    "review": "Provider fixtures cover EKS, GKE, AKS, IAM Identity Center accounts, selection, roles and imports. Added the toolbar account and registration forms with mocked authorization. Real sign-in, vClusters and concurrent provider jobs remain unverified.",
     "checks": [
       "visual",
       "unit",
@@ -341,7 +341,7 @@
     "scenario": "Exercise expansion, pinning, grouped counts, filter, keyboard traversal, keyboard focus versus pointer selection, stale data and reconnect. Include custom resources and an unavailable API group.",
     "anchor": "frontend/src/components/TreeSidebar.tsx",
     "state": "Partial",
-    "review": "Folding, search, pins and counts have dedicated tests. The full resource tree and keyboard traversal need further work.",
+    "review": "Tests cover counts, search, folding and two ways to pin a category. Verify the remaining tree, context actions and keyboard traversal.",
     "checks": [
       "visual",
       "unit",
@@ -384,7 +384,7 @@
     "scenario": "Exercise generic and all specialized detail views, metadata, conditions, events, metrics, child links, cached data and recreated resources. Check secret reveal, copy and masking with synthetic values only.",
     "anchor": "frontend/src/components/detailView/ResourceDetailView.tsx",
     "state": "Partial",
-    "review": "Details, events, history and pins tested. Dedicated inspectors for every type remain open.",
+    "review": "Pod inspector tests cover disclosure controls, container actions, account permissions, linked namespace and node, selection preservation, pins and stale responses. Linked resources still have fewer actions. Dedicated inspectors for every type remain open.",
     "checks": [
       "visual",
       "unit",
@@ -676,7 +676,7 @@
     "anchor": "frontend/src/components/compare/ComparePage.tsx",
     "page": "ResourceCompare",
     "state": "Partial",
-    "review": "Compared two live fixture ConfigMaps, swapped sides and toggled metadata. Offline tests cover switching tabs, reference edits, search, layout, summary jumps and an unsent Ask draft. Also tested two contexts pointing to one disposable API, last-applied data and a fixture Helm release in the signed app. Separate real clusters, larger manifests and the complete search index remain unverified.",
+    "review": "Paired screenshots cover swap, inline mode, status and last-applied. Offline tests cover keyboard selection, reference edits, search, scopes and summary jumps. Two contexts pointing to one disposable API cover last-applied data and a fixture Helm release in the signed app. Separate real clusters, larger manifests and the complete search index remain unverified.",
     "checks": [
       "visual",
       "unit",
@@ -717,9 +717,14 @@
     "scenario": "Compare integration detection, Flux and Argo status, ownership links, filters and confirmed reconciliation actions. Test a cluster without the CRDs.",
     "anchor": "frontend/src/components/gitops/GitOpsPage.tsx",
     "page": "GitOpsOverview",
-    "state": "Open",
-    "review": "Dedicated GitOps workflows remain open.",
-    "checks": []
+    "state": "Partial",
+    "review": "Unified GitOps status and Flux details include filtering, owner links and reviewed actions. Tests use synthetic controller resources. Real controllers, access combinations, ordering and complete recovery remain unverified.",
+    "checks": [
+      "unit",
+      "package",
+      "cluster",
+      "visual"
+    ]
   },
   {
     "id": "G18",
@@ -728,9 +733,14 @@
     "scenario": "Inspect database health and details. Compare backup availability, confirmation, cancellation and errors using a disposable fixture.",
     "anchor": "frontend/src/components/cnpg/CNPGPage.tsx",
     "page": "CNPGOverview",
-    "state": "Open",
-    "review": "Dedicated CloudNativePG management and backups remain open.",
-    "checks": []
+    "state": "Partial",
+    "review": "Disposable CRDs cover health, inventory, backup review, stale version rejection, cancellation and creation. Fake-client tests inspect restart and promotion preconditions. The database operator, storage and actual backup outcomes remain unverified.",
+    "checks": [
+      "unit",
+      "package",
+      "cluster",
+      "visual"
+    ]
   },
   {
     "id": "G19",
@@ -739,9 +749,13 @@
     "scenario": "Use fixture images to compare tag and digest lookup, layer changes, path navigation, file preview, index progress, search and registry denial.",
     "anchor": "frontend/src/components/images/ImageInspectorPage.tsx",
     "page": "ImageInspector",
-    "state": "Open",
-    "review": "Image layers, file preview and registry workflows remain open.",
-    "checks": []
+    "state": "Partial",
+    "review": "Offline Pod image tests cover platform, layers, directory and file reads, search, errors, retries and stale results. The service uses the original image API. Live registries, denial and indexing behavior, template entry points and platform selection parity remain open.",
+    "checks": [
+      "unit",
+      "package",
+      "visual"
+    ]
   },
   {
     "id": "H01",

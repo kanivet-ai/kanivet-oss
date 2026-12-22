@@ -1,5 +1,7 @@
 use super::*;
 use panes::Node;
+#[path = "image_view.rs"]
+mod image_view;
 pub(crate) fn key_in(id: Id, key: &str) -> String {
     if id == 0 {
         key.to_string()
@@ -26,14 +28,18 @@ pub(super) fn kind_icon(k: Kind) -> &'static Icon {
 }
 fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
     let leaf = &s.grid.leaves[&pane];
-    let empty = leaf.tabs.is_empty() && !s.logging();
+    let empty =
+        leaf.tabs.is_empty() && !s.logging() && !s.grid.images.values().any(|t| t.pane == pane);
     let has_log = s.logging() && s.grid.centered == Some(pane);
     let log_front = has_log && s.grid.log_front;
     let mut strip = row().h(35.).center_y().gap(4.);
     for &id in &leaf.tabs {
         let k = s.list(id).current().kind;
-        let selected =
-            leaf.active == Some(id) && !log_front && !s.topology_on(pane) && !s.comparison_on(pane);
+        let selected = leaf.active == Some(id)
+            && !log_front
+            && s.grid.image_on(pane).is_none()
+            && !s.topology_on(pane)
+            && !s.comparison_on(pane);
         let pinned = s.grid.pinned.contains(&id);
         let font = TextStyle::new(11.5, 400.);
         let mut b = area(key_in(id, "active-list"), k.0, p)
@@ -142,6 +148,9 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
             .is_some_and(|f| f.comparison.pane == pane)
     {
         strip = strip.child(panels::selection_view::tab(s, p, pane));
+    }
+    for image in s.grid.images.values().filter(|t| t.pane == pane) {
+        strip = strip.child(image_view::tab(s, p, image));
     }
     if has_log {
         let item = s.log_desk().item().unwrap();
@@ -265,6 +274,16 @@ pub(super) fn group(s: &Workspace, p: P, node: &Node, b: Bounds, center: Bounds)
                     .child(hline(p))
                     .child(panels::graph::graph(&s.panel, p, b.w, (b.h - 36.).max(0.)));
             }
+            if let Some(image) = s.grid.image_on(pane) {
+                return col()
+                    .key(format!("image-panel-{}", image.id))
+                    .size(b.w, b.h)
+                    .clip_rounded(0.)
+                    .fill(p.bg)
+                    .child(head)
+                    .child(hline(p))
+                    .child(image_view::render(image, p, b.w));
+            }
             if s.grid.centered == Some(pane) && s.grid.log_front && s.logging() {
                 return col()
                     .size(b.w, b.h)
@@ -352,12 +371,59 @@ pub(super) fn group(s: &Workspace, p: P, node: &Node, b: Bounds, center: Bounds)
     }
 }
 pub(super) fn detail_header(s: &Workspace, p: P, w: f32) -> El {
-    let active = s.current_bookmark().unwrap();
+    let active = s.current_bookmark();
     let mut entries = s.grid.pins.clone();
-    if !entries.contains(&active) {
+    if let Some(active) = active.as_ref()
+        && !entries.contains(active)
+    {
         entries.insert(0, active.clone())
     }
     let mut strip = row().gap(4.).h(35.).center_y();
+    let state = &s.grid.inspection;
+    let mut links = state.pins.clone();
+    if let Some(active) = &state.active
+        && !links.contains(active)
+    {
+        links.insert(0, active.clone());
+    }
+    for (n, link) in links.into_iter().enumerate() {
+        let selected = state.active.as_ref() == Some(&link);
+        let key = if selected {
+            "detail-tab".into()
+        } else {
+            format!("linked-{n}")
+        };
+        let close = if selected {
+            "close-detail".into()
+        } else {
+            format!("close-linked-{n}")
+        };
+        let entry = link.clone();
+        strip = strip.child(
+            area(key, &link.name, p)
+                .h(26.)
+                .max_w(161.)
+                .px(9.)
+                .gap(7.)
+                .fill(if selected { p.card } else { CLEAR })
+                .box_shadow(tab_shadow(selected, p))
+                .child(pic(&i::INFO, 13., p.blue))
+                .child(
+                    label(&link.name, 12., 500., if selected { p.fg } else { p.sub })
+                        .max_w(109.)
+                        .help(format!("{} · {}", link.kind, link.name)),
+                )
+                .child(
+                    area(close, "Close detail", p)
+                        .size(16., 20.)
+                        .center()
+                        .child(pic(&i::X, 11., p.dim))
+                        .on_press(move |s: &mut Workspace| s.close_link(&entry)),
+                )
+                .on_press(move |s: &mut Workspace| s.follow_link(link.clone(), false))
+                .on_double_press(|s: &mut Workspace| s.grid.inspection.pin()),
+        );
+    }
     for (n, b) in entries.into_iter().enumerate() {
         let Some(item) = s
             .list(b.id)
@@ -368,7 +434,7 @@ pub(super) fn detail_header(s: &Workspace, p: P, w: f32) -> El {
         else {
             continue;
         };
-        let selected = active == b;
+        let selected = active.as_ref() == Some(&b) && s.grid.inspection.active.is_none();
         let key = if selected {
             "detail-tab".into()
         } else {
@@ -439,6 +505,7 @@ pub(super) fn limit(n: usize) -> String {
 pub(super) fn menu(s: &Workspace, p: P, kind: Menu, x: f32, y: f32, w: f32, h: f32) -> El {
     let mut entries: Vec<(String, bool)> = vec![];
     match kind {
+        Menu::Accounts => return accounts::popup(s, p, w, h),
         Menu::Sidebar(key) => {
             let name = if s.sidebar_pins.contains(key) {
                 "Unpin from sidebar"
@@ -560,12 +627,8 @@ pub(super) fn menu(s: &Workspace, p: P, kind: Menu, x: f32, y: f32, w: f32, h: f
         rows = rows.child(item.on_press(move |s: &mut Workspace| {
             s.menu = None;
             match kind {
-                Menu::Sidebar(key) => {
-                    if !s.sidebar_pins.remove(key) {
-                        s.sidebar_pins.insert(key.into());
-                        s.closed_sections.remove("pinned");
-                    }
-                }
+                Menu::Accounts => unreachable!("Cloud accounts has its own menu"),
+                Menu::Sidebar(key) => chrome::toggle_pin(s, key),
                 Menu::Bulk(id) => s.open_selection(id, &name),
                 Menu::Cluster(idx) => {
                     if idx >= s.desk.tabs.len() {

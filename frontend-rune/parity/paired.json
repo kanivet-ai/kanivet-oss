@@ -408,5 +408,223 @@
       ]
     ],
     "required": "section-assurance"
+  },
+  "accounts": {
+    "scene": "pods",
+    "steps": [
+      [
+        "accounts",
+        ".cloud-accounts-trigger"
+      ]
+    ],
+    "required": "cloud-accounts-popup"
+  },
+  "pin-workloads": {
+    "scene": "pods",
+    "steps": [
+      [
+        "pin-workloads",
+        ".tree-sidebar-pin[title=\"Pin Workloads to top\"]"
+      ]
+    ],
+    "required": "section-pinned"
+  },
+  "accounts-new": {
+    "scene": "pods",
+    "steps": [
+      [
+        "accounts",
+        ".cloud-accounts-trigger"
+      ],
+      [
+        "add-portal",
+        ".cloud-accounts-header button"
+      ]
+    ],
+    "required": "portal-url"
+  },
+  "compare-inline": {
+    "scene": "pods",
+    "steps": [
+      [
+        "check-0",
+        ".resource-table tbody tr:nth-child(1) .checkbox-column input"
+      ],
+      [
+        "check-1",
+        ".resource-table tbody tr:nth-child(2) .checkbox-column input"
+      ],
+      [
+        "bulk-actions",
+        ".bulk-actions-button"
+      ],
+      [
+        "option-3",
+        ".bulk-actions-menu .bulk-action-item:nth-child(4)"
+      ],
+      [
+        "inline",
+        "[title=\"Inline diff\"]"
+      ]
+    ],
+    "required": "compare-diff"
+  },
+  "compare-swap": {
+    "scene": "pods",
+    "steps": [
+      [
+        "check-0",
+        ".resource-table tbody tr:nth-child(1) .checkbox-column input"
+      ],
+      [
+        "check-1",
+        ".resource-table tbody tr:nth-child(2) .checkbox-column input"
+      ],
+      [
+        "bulk-actions",
+        ".bulk-actions-button"
+      ],
+      [
+        "option-3",
+        ".bulk-actions-menu .bulk-action-item:nth-child(4)"
+      ],
+      [
+        "swap",
+        "[aria-label=\"Swap A and B\"]"
+      ]
+    ],
+    "required": "compare-diff"
+  },
+  "compare-last-applied": {
+    "scene": "pods",
+    "steps": [
+      [
+        "check-0",
+        ".resource-table tbody tr:nth-child(1) .checkbox-column input"
+      ],
+      [
+        "check-1",
+        ".resource-table tbody tr:nth-child(2) .checkbox-column input"
+      ],
+      [
+        "bulk-actions",
+        ".bulk-actions-button"
+      ],
+      [
+        "option-3",
+        ".bulk-actions-menu .bulk-action-item:nth-child(4)"
+      ],
+      [
+        "compare-1-last-applied",
+        "[aria-label=\"Source for B\"] [title=\"What kubectl apply last declared\"]"
+      ]
+    ],
+    "required": "includeUndeclared"
+  },
+  "compare-status": {
+    "scene": "pods",
+    "steps": [
+      [
+        "check-0",
+        ".resource-table tbody tr:nth-child(1) .checkbox-column input"
+      ],
+      [
+        "check-1",
+        ".resource-table tbody tr:nth-child(2) .checkbox-column input"
+      ],
+      [
+        "bulk-actions",
+        ".bulk-actions-button"
+      ],
+      [
+        "option-3",
+        ".bulk-actions-menu .bulk-action-item:nth-child(4)"
+      ],
+      [
+        "includeStatus",
+        "[title=\"Include .status\"]"
+      ]
+    ],
+    "required": "compare-diff"
+  },
+  "metadata-closed": {
+    "scene": "detail",
+    "steps": [
+      [
+        "metadata",
+        "button.property-group-trigger[data-inspect=\"Metadata\"]"
+      ]
+    ],
+    "required": "metadata"
+  },
+  "labels-open": {
+    "scene": "detail",
+    "steps": [
+      [
+        "labels",
+        "button.property-group-trigger[data-inspect=\"Labels\"]"
+      ]
+    ],
+    "required": "labels"
+  },
+  "metrics-closed": {
+    "scene": "detail",
+    "steps": [
+      [
+        "inspect-group-metrics",
+        "button.property-group-trigger[data-inspect=\"Metrics\"]"
+      ]
+    ],
+    "required": "inspect-group-permissions"
+  },
+  "permissions-open": {
+    "scene": "detail",
+    "steps": [
+      [
+        "metadata",
+        "button.property-group-trigger[data-inspect=\"Metadata\"]"
+      ],
+      [
+        "inspect-group-metrics",
+        "button.property-group-trigger[data-inspect=\"Metrics\"]"
+      ],
+      [
+        "inspect-group-permissions",
+        "button.property-group-trigger[data-inspect=\"Permissions\"]"
+      ]
+    ],
+    "required": "service-account-link"
+  },
+  "containers-closed": {
+    "scene": "detail",
+    "steps": [
+      [
+        "metadata",
+        "button.property-group-trigger[data-inspect=\"Metadata\"]"
+      ],
+      [
+        "inspect-group-metrics",
+        "button.property-group-trigger[data-inspect=\"Metrics\"]"
+      ],
+      [
+        "inspect-group-containers",
+        "button.property-group-trigger[data-inspect=\"Containers\"]"
+      ]
+    ],
+    "required": "inspect-group-containers"
+  },
+  "containers-open": {
+    "scene": "detail",
+    "steps": [
+      [
+        "metadata",
+        "button.property-group-trigger[data-inspect=\"Metadata\"]"
+      ],
+      [
+        "inspect-group-metrics",
+        "button.property-group-trigger[data-inspect=\"Metrics\"]"
+      ]
+    ],
+    "required": "container-api"
   }
 }

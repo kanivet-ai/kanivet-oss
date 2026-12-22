@@ -206,6 +206,53 @@ data:
                 status={'sync':{'status':sync,'revision':'abcd1234'},'health':{'status':health},
                         'resources':[{'kind':'ConfigMap','name':'fixture','namespace':'shop','status':sync,'health':{'status':health}}],
                         'history':[{'id':1,'revision':'old'},{'id':2,'revision':'abcd1234'}]}))
+        # Flux status fixtures only. No Git host, source controller or reconciler.
+        for flux_group,flux_kind,plural in [('source','GitRepository','gitrepositories'),
+                                            ('kustomize','Kustomization','kustomizations')]:
+            group=flux_group+'.toolkit.fluxcd.io'
+            crd=plural+'.'+group
+            kube('create','-f','-',obj=dict(apiVersion='apiextensions.k8s.io/v1',kind='CustomResourceDefinition',
+                metadata={'name':crd},spec={
+                'group':group,'scope':'Namespaced',
+                'names':{'kind':flux_kind,'plural':plural,'singular':flux_kind.lower()},
+                'versions':[{'name':'v1','served':True,'storage':True,
+                'schema':{'openAPIV3Schema':{'type':'object','x-kubernetes-preserve-unknown-fields':True}}}]}))
+            kube('wait','--for=condition=Established','crd/'+crd,'--timeout=12s')
+        kube('create','-f','-',obj=dict(apiVersion='source.toolkit.fluxcd.io/v1',kind='GitRepository',
+            metadata={'name':'repo','namespace':'shop'},spec={'url':'https://example.invalid/fixture.git'},
+            status={'conditions':[{'type':'Ready','status':'True','reason':'Succeeded'}]}))
+        kube('create','-f','-',obj=dict(apiVersion='kustomize.toolkit.fluxcd.io/v1',kind='Kustomization',
+            metadata={'name':'checkout','namespace':'shop'},
+            spec={'sourceRef':{'name':'repo','kind':'GitRepository','namespace':'shop'},'path':'./shop'},
+            status={'conditions':[{'type':'Ready','status':'False','reason':'ReconciliationFailed'}],
+                    'inventory':{'entries':[{'id':'shop_fixture__ConfigMap','v':'v1'}]}}))
+        # Isolated PostgreSQL resources. No operator, storage driver or backup provider runs.
+        pg_api='postgresql.cnpg.io/v1'
+        for pg_kind,plural in [('Cluster','clusters'),('Backup','backups'),
+                               ('ScheduledBackup','scheduledbackups'),('Pooler','poolers')]:
+            crd=plural+'.postgresql.cnpg.io'
+            kube('create','-f','-',obj=dict(apiVersion='apiextensions.k8s.io/v1',kind='CustomResourceDefinition',
+                metadata={'name':crd},spec={
+                'group':'postgresql.cnpg.io','scope':'Namespaced',
+                'names':{'kind':pg_kind,'plural':plural,'singular':pg_kind.lower()},
+                'versions':[{'name':'v1','served':True,'storage':True,
+                'schema':{'openAPIV3Schema':{'type':'object','x-kubernetes-preserve-unknown-fields':True}}}]}))
+        kube('wait','--for=condition=Established','crd/clusters.postgresql.cnpg.io',
+             'crd/backups.postgresql.cnpg.io','crd/scheduledbackups.postgresql.cnpg.io',
+             'crd/poolers.postgresql.cnpg.io','--timeout=12s')
+        for pg_name,n in [('orders',2),('ledger',1)]:
+            spec={'instances':2,'storage':{'size':'10Gi'}}
+            if pg_name=='orders':
+                spec['backup']={'volumeSnapshot':{}}
+            kube('create','-f','-',obj=dict(apiVersion=pg_api,kind='Cluster',
+                metadata={'namespace':'shop','name':pg_name},spec=spec,
+                status={'readyInstances':n,'currentPrimary':pg_name+'-1','timelineID':3,
+                        'phase':'Cluster in healthy state','instanceNames':[pg_name+'-1',pg_name+'-2']}))
+        for pg_kind,pg_name,pg_spec in [
+                ('ScheduledBackup','nightly',{'schedule':'0 0 2 * * *'}),
+                ('Pooler','orders-pool',{'instances':2,'type':'rw','pgbouncer':{'poolMode':'transaction'}})]:
+            kube('create','-f','-',obj=dict(apiVersion=pg_api,kind=pg_kind,metadata={'name':pg_name,'namespace':'shop'},
+                spec={'cluster':{'name':'orders'},**pg_spec}))
         echo=server(root/'target/workspace/fixture-kubelet')
         for _ in range(60):
             if (home/'kubelet-port').exists():break

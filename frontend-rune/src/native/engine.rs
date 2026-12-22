@@ -226,7 +226,15 @@ impl Api {
             .header("X-Session-Secret", &self.secret)
             .config()
             .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(32)))
+            .timeout_global(Some(Duration::from_secs(if path.starts_with("images/") {
+                if path.starts_with("images/info?") || path.starts_with("images/status?") {
+                    60
+                } else {
+                    310
+                }
+            } else {
+                32
+            })))
             .build()
             .call(),
         }
@@ -242,6 +250,16 @@ impl Api {
             .map_err(|_| format!("Invalid response ({status})"))?;
         if status.is_success() {
             Ok(result)
+        } else if path.starts_with("images/") {
+            // Retain the upstream classification on this read-only route.
+            let kind = result["kind"].as_str().unwrap_or("internal");
+            let message = result["error"]
+                .as_str()
+                .unwrap_or("Image service unavailable");
+            Err(format!(
+                "{kind}|{}",
+                message.chars().take(1000).collect::<String>()
+            ))
         } else {
             Err(result["error"]
                 .as_str()

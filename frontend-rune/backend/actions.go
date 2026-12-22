@@ -40,6 +40,8 @@ type actionRequest struct {
 func workspaceRoutes(r *gin.Engine, h *api.Handler, client *k8s.Client) {
 	v := r.Group("/api/v1")
 	argoApps(v, client)
+	postgresRoutes(v, client)
+	gitOpsRoutes(v, client)
 	chatRoutes(v)
 	spaces(v)
 	v.POST("/clusters/refresh", h.RefreshClusters)

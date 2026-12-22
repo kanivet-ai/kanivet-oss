@@ -154,8 +154,13 @@ impl Workspace {
         }
         let query = self.query.text.trim().to_ascii_lowercase();
         let now = Instant::now();
-        for (cat, title) in CATEGORIES.into_iter().chain([("argocd", "Argo CD")]) {
-            if cat != "argocd"
+        let integrations = [
+            ("argocd", "Argo CD"),
+            ("cnpg", "CloudNativePG"),
+            ("flux", "Flux CD"),
+        ];
+        for (cat, title) in CATEGORIES.into_iter().chain(integrations) {
+            if !matches!(cat, "argocd" | "cnpg" | "flux")
                 && !side.expanded.contains(cat)
                 && (query.is_empty()
                     || !side.entries(cat).any(|r| {

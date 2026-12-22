@@ -97,14 +97,43 @@ def validate_pixels(report):
     results = report['results']
     expected = {f'{scene}-{theme}{size}' for scene in ('logs','picker','pods','detail','split','stack')
                 for theme in ('light','dark') for size in ('','-compact')}
+    baselines = expected.copy()
     for name in ['paired', 'action-set']:
         expected.update(json.loads(Path('parity/'+name+'.json').read_text()))
     require(len(results) == len(expected) and {r['name'] for r in results} == expected,
             'Expected pairs are missing or duplicated')
-    require(all(r['w'] > 0 and r['h'] > 0 and 0 <= r['changed'] <= r['w']*r['h'] for r in results),
-            'Invalid pixel counts')
-    require(sum(r['changed'] for r in results) == report['summary']['changed'], 'Pixel total differs')
-    return dict(report['summary'], unstable=sum(any((r.get('repeat') or {}).values()) for r in results))
+    return audit_frames(results, report['summary'], baselines)
+
+
+def audit_frames(results, summary, baselines):
+    # Rebuild the totals from the per-frame evidence. Missing repeats or
+    # a stale summary must not make an incomplete run look deterministic.
+    observed = dict(screens=len(results), exact=0, regions=0, counts=0, countMatches=0,
+                    totals=0, changed=0)
+    unstable = 0
+    for frame in results:
+        name = frame['name']
+        area = frame['w'] * frame['h']
+        require(frame['w'] > 0 and frame['h'] > 0 and 0 <= frame['large'] <= frame['changed'] <= area,
+                name+' has invalid pixel counts')
+        if name in baselines:
+            repeat = frame.get('repeat') or {}
+            for key in ('electronChanged', 'runeChanged'):
+                require(type(repeat.get(key)) is int and 0 <= repeat[key] <= area,
+                        name+' is missing valid repeat evidence for '+key)
+            unstable += bool(repeat['electronChanged'] or repeat['runeChanged'])
+        observed['totals'] += area
+        observed['changed'] += frame['changed']
+        observed['exact'] += frame['changed'] == 0
+        observed['regions'] += len(frame['components'])
+        for control in frame['components']:
+            if control['key'] == 'tree-node-count':
+                require(type(control.get('match')) is bool, name+' is missing count evidence')
+                observed['counts'] += 1
+                observed['countMatches'] += control['match']
+    for key,value in observed.items():
+        require(value == summary.get(key), 'Inconsistent visual total for '+key)
+    return dict(observed, unstable=unstable)
 
 
 def run(name, env):

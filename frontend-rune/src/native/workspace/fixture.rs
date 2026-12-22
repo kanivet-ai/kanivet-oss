@@ -132,7 +132,7 @@ pub fn detail(d: &mut Desk) {
     } else {
         name
     };
-    let detail = json!({"apiVersion":"v1","kind":d.current().kind.3,"metadata":{"name":i.name,"uid":i.uid,"namespace":i.ns,"labels":{"app":app,"version":"2.8.0"}},"spec":{"containers":[{"name":"api","image":format!("shop/{name}:2.8.0")},{"name":"proxy","image":"shop/proxy:1.6.1"}],"nodeName":i.node,"serviceAccountName":name},"status":{"phase":"Running","podIP":"10.42.2.21","conditions":[{"type":"Ready","status":if problem{"False"}else{"True"},"message":if problem{"Containers not ready: api"}else{""}}]}});
+    let detail = json!({"apiVersion":"v1","kind":d.current().kind.3,"metadata":{"name":i.name,"uid":i.uid,"namespace":i.ns,"labels":{"app":app,"version":"2.8.0"}},"spec":{"containers":[{"name":"api","image":format!("shop/{name}:2.8.0")},{"name":"proxy","image":"shop/proxy:1.6.1"}],"nodeName":i.node,"serviceAccountName":name},"status":{"phase":"Running","podIP":"10.42.2.21","containerStatuses":[{"name":"api","restartCount":i.restarts,"state":if problem{json!({"waiting":{"reason":"CrashLoopBackOff"}})}else{json!({"running":{}})}},{"name":"proxy","restartCount":0,"state":{"running":{}}}]}});
     let detail = if d.current().kind == POD {
         detail
     } else {
