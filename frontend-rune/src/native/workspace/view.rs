@@ -1584,6 +1584,8 @@ fn detail(s: &Workspace, item: &Item, p: P, w: f32) -> El {
     };
     let buttons = buttons.child(pair(
         action("more", "More", Some(&i::MORE), p)
+            .help("More actions")
+            .on_layout(|s: &mut Workspace, bounds| s.more_bounds = bounds)
             .on_press(|s: &mut Workspace| s.open_panel(Page::Actions)),
         el().w(0.).grow(1.),
     ));

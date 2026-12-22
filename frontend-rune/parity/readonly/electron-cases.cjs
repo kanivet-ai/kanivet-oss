@@ -210,6 +210,27 @@ route('detail', 'inspector', 'detailView/shared/PropertyGroup.tsx', (s) => {
   s('more', 'button[title="More actions"]', exists('.header-overflow-menu:not([hidden])'), 'more');
   s('hide', 'button[title="More actions"]', gone('.header-overflow-menu:not([hidden])'), 'more');
 });
+// Each menu item opens a draft with autoSend disabled. Never click Send.
+for (const [what, title, prompt] of [
+  ['explain', 'Explain this YAML', 'Explain the YAML of Pod shop/checkout-api-756bc8fc45-qw6vz section by section, in plain language, and point out anything unusual or risky.'],
+  ['optimize', 'Optimize resources', 'Review the CPU and memory requests/limits of Pod shop/checkout-api-756bc8fc45-qw6vz against its actual usage and recommend better values.'],
+  ['fix', 'Fix with AI', 'Fix what is wrong with Pod shop/checkout-api-756bc8fc45-qw6vz.'],
+]) {
+  route('detail', 'draft-' + what, 'ai/InspectorAI.tsx', (s) => {
+    s('open', 'button[title="More actions"]', exists('.header-overflow-menu:not([hidden])'), 'more');
+    const expect = what === 'fix' ? txt('.ai-fix-text', prompt) : attr('.ai-composer textarea', 'draft', prompt);
+    s('prompt', '.header-overflow-menu .ai-menu-item|' + title, expect, 'draft-' + what);
+    if (what === 'fix') {
+      s('review', '.ai-fix summary', exists('.ai-fix details[open]'), 'fix-review');
+      s('hide', '.ai-fix summary', gone('.ai-fix details[open]'), 'fix-review');
+      const ask = '.ai-fix [role=tab]|Propose cluster change';
+      const code = '.ai-fix [role=tab]|Prepare code change';
+      s('ask', ask, attr(ask, 'data-active', 'true'), 'fix-proposal');
+      s('code', code, attr(code, 'data-active', 'true'), 'fix-code');
+      s('cancel', '.ai-fix-actions button|Cancel', gone('.ai-fix'), 'fix-cancel');
+    }
+  });
+}
 route('detail', 'chat', 'ai/ChatPanel.tsx', (s) => {
   s('open', '.ai-investigate-action', exists('.ai-chat-panel .ai-composer'), 'ask');
   s('review', '.ai-composer summary', exists('.ai-composer details[open]'), 'review-context');
@@ -310,8 +331,9 @@ const sources = {
   'ResourceTable.tsx': ['compare.first', 'compare.second'],
   'common/BulkActionsDropdown.tsx': ['compare.menu', 'compare.open'],
   'changes/InspectorViewSwitch.tsx': ['inspector.History', 'inspector.Overview'],
-  'detailView/HeaderOverflow.tsx': ['inspector.more', 'inspector.hide'],
+  'detailView/HeaderOverflow.tsx': ['inspector.more', 'inspector.hide', 'draft-explain.open', 'draft-optimize.open', 'draft-fix.open'],
   'common/TabContent.tsx': ['dock.logs', 'topology.open'],
+  'ai/FixChooser.tsx': ['draft-fix.review', 'draft-fix.hide', 'draft-fix.ask', 'draft-fix.code', 'draft-fix.cancel'],
   'ai/ChatThread.tsx': ['chat.review', 'chat.hide', 'chat.detach'],
 };
 for (const route of plan)

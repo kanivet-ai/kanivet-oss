@@ -18,6 +18,20 @@ pub mod topology;
 #[path = "yaml.rs"]
 pub mod yaml;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FixMode {
+    Code,
+    Proposal,
+}
+
+#[derive(Clone, Copy)]
+pub enum ResourcePrompt {
+    Ask,
+    Explain,
+    Optimize,
+    Fix,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum Page {
     #[default]
@@ -176,6 +190,7 @@ pub struct Panel {
     pub history: bool,
     pub agent: String,
     pub chat_preview: bool,
+    pub fix_mode: Option<FixMode>,
     pub log_attachment: Value,
     pub chat_rename: String,
     pub chat_delete: String,
@@ -408,21 +423,43 @@ impl Workspace {
     }
     pub fn resource_chat(&mut self) {
         self.open_panel(Actions);
-        if self.panel.page == Actions {
-            self.panel.page = Chat;
-            let resource = self.panel.chat_resource();
-            self.panel.first = TextEdit::new(format!(
-                "Tell me about {resource}: is it healthy, and is anything worth my attention?"
-            ));
-            self.panel_load()
+        self.resource_prompt(ResourcePrompt::Ask);
+    }
+
+    // Use the target captured at menu open, even if a watch updated the selected list.
+    pub fn resource_prompt(&mut self, prompt: ResourcePrompt) {
+        use ResourcePrompt::*;
+        let f = &mut self.panel;
+        if f.page != Actions || f.pending.is_some() || f.name().is_empty() {
+            return;
         }
+        let resource = f.chat_resource();
+        f.page = Chat;
+        f.first = TextEdit::new(match prompt {
+            Ask => format!(
+                "Tell me about {resource}: is it healthy, and is anything worth my attention?"
+            ),
+            Explain => format!(
+                "Explain the YAML of {resource} section by section, in plain language, and point out anything unusual or risky."
+            ),
+            Optimize => format!(
+                "Review the CPU and memory requests/limits of {resource} against its actual usage and recommend better values."
+            ),
+            Fix => {
+                f.fix_mode = Some(FixMode::Code);
+                format!("Fix what is wrong with {resource}.")
+            }
+        });
+        self.panel_load();
     }
     pub fn chat_request(&mut self, op: &str) {
         let f = &self.panel;
         if f.page != Chat || f.pending.is_some() {
             return;
         }
-        if op == "send" && (f.first.text.trim().is_empty() || f.agent.is_empty()) {
+        if op == "send"
+            && (f.first.text.trim().is_empty() || f.agent.is_empty() || f.fix_mode.is_some())
+        {
             self.panel.error = "Select an agent and enter your question.".into();
             return;
         }

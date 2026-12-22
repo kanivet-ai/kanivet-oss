@@ -22,6 +22,7 @@
   "readonly::cached_login_status_and_disabled_restore_are_passive",
   "readonly::container_sort_orders_distinct_names",
   "readonly::direct_role_and_binding_inspectors_require_matching_identity",
+  "readonly::inspector_drafts_preserve_identity_and_never_submit",
   "readonly::sidebar_watch_and_detail_contract",
   "readonly::tree_slash_and_shortcut_filter_do_not_execute_commands",
   "tests::cluster_switch_replays_selection",

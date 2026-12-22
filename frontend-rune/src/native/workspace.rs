@@ -93,6 +93,7 @@ struct Workspace {
     closed_sections: std::collections::BTreeSet<String>,
     sidebar_pins: std::collections::BTreeSet<String>,
     inspector: Option<f32>,
+    more_bounds: [f32; 4],
     dock: Option<f32>,
     query: TextEdit,
     grid: Grid,

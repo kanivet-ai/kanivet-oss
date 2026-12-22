@@ -712,8 +712,34 @@
       "neighbors": "page=Topology",
       "edit-yaml": "page=Edit",
       "compare-resource": "page=Compare",
+      "draft-explain": "draft=Explain the YAML of Pod shop/checkout-api-756bc8fc45-qw6vz section by section, in plain language, and point out anything unusual or risky.",
+      "draft-optimize": "draft=Review the CPU and memory requests/limits of Pod shop/checkout-api-756bc8fc45-qw6vz against its actual usage and recommend better values.",
+      "draft-fix": "draft=Fix what is wrong with Pod shop/checkout-api-756bc8fc45-qw6vz.",
       "panel-close": "page=Closed"
     }
+  },
+  {
+    "name": "fix-chooser",
+    "scene": "detail",
+    "via": ["more", "draft-fix"],
+    "checks": {
+      "fix-proposal": "fixMode=Some(Proposal)",
+      "fix-review": "review=true",
+      "fix-cancel": "+question",
+      "fix-start": "disabled"
+    }
+  },
+  {
+    "name": "fix-review",
+    "scene": "detail",
+    "via": ["more", "draft-fix", "fix-review"],
+    "checks": {"fix-review": "review=false"}
+  },
+  {
+    "name": "fix-proposal",
+    "scene": "detail",
+    "via": ["more", "draft-fix", "fix-proposal"],
+    "checks": {"fix-code": "fixMode=Some(Code)", "fix-draft": "+question"}
   },
   {
     "name": "resource-draft",

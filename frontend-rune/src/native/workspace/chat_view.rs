@@ -28,6 +28,7 @@ fn tile(size: f32, p: P) -> El {
 }
 
 fn fresh(f: &mut Panel) {
+    f.fix_mode = None;
     f.focus.clear();
     f.chat_rename.clear();
     f.chat_delete.clear();
@@ -44,6 +45,8 @@ fn fresh(f: &mut Panel) {
 pub(super) fn header(f: &Panel, p: P) -> El {
     let title = if f.history {
         "Chats"
+    } else if f.fix_mode.is_some() {
+        "Fix with AI"
     } else if f.focus.is_empty() {
         "Ask AI"
     } else {
@@ -503,6 +506,127 @@ fn composer(f: &Panel, p: P) -> El {
     )
 }
 
+fn fix_chooser(f: &Panel, p: P, mode: actions::FixMode) -> El {
+    use actions::FixMode::{Code, Proposal};
+    let small = |value: String| {
+        text(value)
+            .wrap()
+            .w_full()
+            .font(TextStyle::new(12., 400.).lh(17.))
+            .color(p.sub)
+    };
+    let chip = |title: String| {
+        label(title.clone(), 11., 500., p.fg)
+            .h(22.)
+            .px(7.)
+            .fill(p.ctrl)
+            .radius(6.)
+            .help(title)
+    };
+    let mut body = col()
+        .key("fix-chooser")
+        .w_full()
+        .padding(14.)
+        .gap(11.)
+        .child(label(format!("Fix: {}", f.name()), 13., 600., p.fg))
+        .child(small(f.first.text.clone()))
+        .child(
+            row()
+                .w_full()
+                .gap(6.)
+                .child(chip(f.cluster.clone()))
+                .child(chip(f.chat_resource())),
+        )
+        .child(
+            area("fix-review", "Review attachments", p)
+                .w_full()
+                .h(20.)
+                .gap(5.)
+                .child(pic(
+                    if f.chat_preview { &i::DOWN } else { &i::RIGHT },
+                    10.,
+                    p.sub,
+                ))
+                .child(label(
+                    format!("Review attachments · {}", f.cluster),
+                    11.5,
+                    500.,
+                    p.sub,
+                ))
+                .on_press(|s: &mut Workspace| s.panel.chat_preview = !s.panel.chat_preview),
+        );
+    if f.chat_preview {
+        body = body.child(small(format!(
+            "Cluster  {}\nResource  {}\nOnly identifiers are attached. Resource YAML is excluded.",
+            f.cluster,
+            f.chat_resource()
+        )));
+    }
+    let mut tabs = row().w(310.).fill(p.ctrl).padding(2.).radius(7.).gap(2.);
+    for (key, title, choice) in [
+        ("fix-code", "Prepare code change", Code),
+        ("fix-proposal", "Propose cluster change", Proposal),
+    ] {
+        tabs = tabs.child(
+            area(key, title, p)
+                .role("tab")
+                .px(10.)
+                .h(26.)
+                .fill(if mode == choice { p.card } else { CLEAR })
+                .child(label(
+                    title,
+                    12.,
+                    500.,
+                    if mode == choice { p.fg } else { p.sub },
+                ))
+                .on_press(move |s: &mut Workspace| s.panel.fix_mode = Some(choice)),
+        );
+    }
+    body = body.child(tabs);
+    let submit = match mode {
+        Code => {
+            let info = "Recommended for GitOps. Changes belong in the repository that defines this resource.";
+            let warning = "This build cannot open a repository or start a code fix. You can prepare a cluster proposal for review instead.";
+            body = body
+                .child(small(info.into()))
+                .child(label("Code location", 12., 600., p.sub))
+                .child(small(warning.into()));
+            primary("fix-start", "Start code fix", p, false)
+                .disabled(true)
+                .opacity(0.45)
+        }
+        Proposal => {
+            let warning = "Prepare a question for the agent to review. This opens an unsent draft. This build cannot dry-run or apply an agent's patch.";
+            body = body.child(small(warning.into()));
+            primary("fix-draft", "Review proposal draft", p, false).on_press(|s: &mut Workspace| {
+                let f = &mut s.panel;
+                if f.fix_mode == Some(Proposal) {
+                    f.fix_mode = None;
+                    f.chat_preview = false;
+                    let proposal = "Propose the change for the live cluster as a kanivet-patch block so I can review a dry-run diff and approve it.";
+                    f.first = TextEdit::new(format!("{}\n\n{proposal}", f.first.text));
+                }
+            })
+        }
+    };
+    body = body.child(
+        row()
+            .w_full()
+            .gap(6.)
+            .center_y()
+            .child(space())
+            .child(
+                button("fix-cancel", "Cancel", p).on_press(|s: &mut Workspace| fresh(&mut s.panel)),
+            )
+            .child(submit),
+    );
+    fill()
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(body)
+}
+
 pub(super) fn body(f: &Panel, p: P) -> El {
     if f.history {
         return history(f, p).fill(p.bg);
@@ -520,6 +644,9 @@ pub(super) fn body(f: &Panel, p: P) -> El {
                     .help(permission.to_owned()),
             );
         }
+    }
+    if let Some(mode) = f.fix_mode {
+        return out.child(fix_chooser(f, p, mode).fill(p.bg));
     }
     out.child(thread(f, p))
         .child(hline(p))

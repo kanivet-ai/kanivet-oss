@@ -162,6 +162,7 @@ function renderer() {
     if (prop === 'first' || prop === 'text') return text(e);
     if (prop === 'lv-on') return e.classList.contains('lv-on');
     if (prop === 'checked') return e.checked;
+    if (prop === 'draft') return e instanceof HTMLTextAreaElement ? e.value : null;
     return e.getAttribute(prop);
   };
   let clicked = false,
@@ -384,6 +385,8 @@ async function play(route) {
           'logs.only',
           'topology.open',
           'inspector.more',
+          'draft-fix.prompt',
+          'draft-fix.ask',
           'inspector.History',
           'pane-horizontal.open',
           'pane-vertical.open',

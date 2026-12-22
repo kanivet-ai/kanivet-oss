@@ -8,6 +8,7 @@ Use the pinned desktop fixture, the same source and data as the pixel captures. 
 | Header and tree | Show controls, open and dismiss the new-tab picker, search and clear shortcuts, open command search, toggle sidebar sections and expand resource groups | Buttons, palette, resource labels |
 | Resource list | Sort columns, select individual rows and all rows, clear, filter, open and close both pane splits and open Compare | Sort marker, checked rows, counts, pane count and picker names |
 | Comparison | Swap the two fixture objects, toggle status and metadata, switch layouts, switch live and last applied | Picker identities and active controls |
+| Inspector drafts | Open Explain and Optimize separately. Open Fix, review attachments, switch modes and cancel | Exact prompt for the selected Pod, attachment visibility, active mode and dismissal. Do not select a directory, start a fix or submit a message. |
 | Inspector | Toggle sections, History and Overview, More, topology and read-only AI panels | Expanded states, contents, menu items, selected view |
 | Log viewer | Filter by severity, toggle display options, pause and resume, search, cycle matches, follow latest, previous logs, request review without a selection and dismiss, close logs | Counts, active position, warning and dismissal |
 | Topology | Open the sample resource graph, change graph display controls | Node count, minimap state or overlays |

@@ -109,6 +109,18 @@ table('pixels.csv',['Frame','Total pixels','Changed pixels','Max channel differe
       ((x['id'],x['pixels'],x['changed'],x['over8']) for x in pairs))
 links = ' · '.join(f'<a href="{f.name}">{escape(f.stem)}</a>' for f in sorted(HERE.glob('*.md')))
 ids = sorted(todo)
+source = ROOT/'target/component-audit/source'
+source_link = ''
+if (source/'summary.json').is_file():
+    summary = read(source/'summary.json')
+    if (summary['reference'], summary['native']) == (review['revision'], review['nativeRevision']):
+        (DEST/'source').mkdir(exist_ok=True)
+        for name in ['index.html','summary.json','components.csv','files.csv','controls.csv','observations.csv']:
+            shutil.copyfile(source/name, DEST/'source'/name)
+        source_link = (' <a href="source/index.html">Search the source inventory</a> · '
+                       + str(sum(summary['owners'].values())) + ' named components · '
+                       + format(summary['candidates'], ',') + ' potential interaction sites. '
+                       + 'These are source counts. Several sites can render the same button.')
 html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kanivet • Desktop transition review</title>
 <style>
@@ -134,9 +146,10 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <li><strong>Controls.</strong> Check the revised Containers sort, compact Helm and Argo headers, shortcut filtering, Back and Forward, and the empty graph reset. Shortcut editing, resource context menus and Shift selection need more work.</li>
 <li><strong>Terminal.</strong> Search, match navigation, highlights and keyboard controls run against synthetic output. Review soft wrapping, regex differences, text selection, tabs, splits and sustained throughput.</li>
 <li><strong>Reconnect.</strong> The sign-in prompt and disabled contexts have synthetic tests. Real login, disabling and watch release still need a disposable lab. No credential helper ran.</li>
-<li><strong>Visual follow-up.</strong> Review the largest differences first. The inspector overflow menu exposes different actions and placement. The chat attachment preview, composer spacing and Compare view still differ.</li>
+<li><strong>Inspector drafts.</strong> Explain and Optimize reproduce the initial prompt. Fix opens a separate chooser. Rune can prepare an unsent proposal. It lacks repository access, code editing and approval of patch dry-runs.</li>
+<li><strong>Visual follow-up.</strong> Review the largest differences first. The More menu now opens under the button and preserves extra native shortcuts below a divider. Check attachment previews, the fix chooser, composer spacing and Compare.</li>
 </ol>
-<p><strong>Source review</strong> · {len(components)} Electron files · {' · '.join(f'{v} {escape(k.lower())}' for k,v in sorted(review_counts.items()))}. <a href="components.csv">Open the component backlog</a>.</p>
+<p><strong>Source review</strong> · {len(components)} Electron files · {' · '.join(f'{v} {escape(k.lower())}' for k,v in sorted(review_counts.items()))}. <a href="components.csv">Open the component backlog</a>.{source_link}</p>
 <h2>Open cases</h2>
 <p>{states['failed']} failed · {states['preexisting']} already true · {states['blocked']} blocked · {states['observed']} clicks without a verified transition · {states['disabled']} disabled-state checks without clicks.</p>
 <section><table><thead><tr><th>Route</th><th>Control</th><th>Width</th><th>Result</th><th>Expected or reason</th></tr></thead><tbody>{samples}</tbody></table></section>

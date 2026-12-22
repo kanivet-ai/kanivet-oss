@@ -166,6 +166,8 @@ fn facts(rt: &Rt) -> Map {
         "chooser":f.space.chooser,"selectionMode":s.manager.assign.as_deref().unwrap_or(""),
         "projects":f.argo.project_menu,"grouping":f.argo.group_menu,
         "shortcuts":s.shortcuts_open,"palette":s.commands.is_some(),
+        "draft":if f.page == actions::Page::Chat {f.first.text.as_str()} else {""},
+        "fixMode":format!("{:?}",f.fix_mode),
     }
     fields! {
         "graphHidden":format!("{:?}",f.graph.hidden),"graphIdle":f.graph.idle,
@@ -526,6 +528,45 @@ fn direct_role_and_binding_inspectors_require_matching_identity() {
         frame(&mut rt);
         assert!(rt.state.selected_rbac().is_none());
         assert!(rt.find("inspect-group-rbac-matrix").is_none());
+    }
+}
+
+#[test]
+fn inspector_drafts_preserve_identity_and_never_submit() {
+    for compact in [false, true] {
+        let mut rt = open("detail", compact);
+        enter(&mut rt, "more").unwrap();
+        rt.key(KeyEvent::from(Key::Escape));
+        frame(&mut rt);
+        assert_eq!(rt.state.panel.page, actions::Page::Closed);
+        for action in ["draft-explain", "draft-optimize", "draft-fix"] {
+            enter(&mut rt, "more").unwrap();
+            let target = rt.state.panel.target.clone();
+            let cluster = rt.state.panel.cluster.clone();
+            enter(&mut rt, action).unwrap();
+            let f = &rt.state.panel;
+            assert_eq!(f.page, actions::Page::Chat);
+            assert_eq!(f.target, target);
+            assert_eq!(f.cluster, cluster);
+            assert!(f.first.text.contains(&f.chat_resource()));
+            assert!(f.pending.is_none() && f.focus.is_empty() && f.error.is_empty());
+            if action == "draft-fix" {
+                assert!(rt.find("send-chat").is_none());
+                enter(&mut rt, "fix-proposal").unwrap();
+                assert!(rt.find("send-chat").is_none());
+                enter(&mut rt, "fix-draft").unwrap();
+                let f = &rt.state.panel;
+                assert!(f.first.text.contains("kanivet-patch"));
+                assert_eq!(f.target, target);
+                assert!(f.pending.is_none() && f.focus.is_empty() && f.error.is_empty());
+            }
+            enter(&mut rt, "panel-close").unwrap();
+        }
+        enter(&mut rt, "more").unwrap();
+        enter(&mut rt, "draft-fix").unwrap();
+        enter(&mut rt, "fix-cancel").unwrap();
+        let f = &rt.state.panel;
+        assert!(f.fix_mode.is_none() && f.target.is_null() && f.first.text.is_empty());
     }
 }
 

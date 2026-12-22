@@ -6,6 +6,7 @@ Local Apple silicon preview 0.11.0 for the native port of Kanivet OSS at `d1089e
 
 ## Review changes in 0.11
 
+- Open More in the resource inspector to draft a YAML explanation or a workload optimization question. Fix with AI lets you review the attached identifiers, switch modes and prepare an unsent proposal. This build cannot start repository edits, dry-run an agent patch or apply one. Extra native shortcuts remain below the menu separator.
 - Use the [read-only audit](parity/readonly/PLAN.md) to test against synthetic contexts. It has a separate runner for isolated pointer checks and an offline visual comparison. The broader acceptance suites below include writes and are outside that audit.
 - The six built-in sidebar categories now open their resource lists in the active pane. The new tables observe scope and version, including autoscaling/v2. Node utilization still needs the separate load report.
 - Open a Role or binding in a list or follow a permission grant from a service account. Review the grouped rules, subjects and permission matrix. Test deleting or replacing objects only in a separate, authorized lab.

@@ -34,7 +34,7 @@ A workflow is complete only when actions, state transitions, relevant read reque
 
 The baseline above records where the work started. GitHub main advanced to `d1089ef` during the review. The final reference build, interaction checks and screenshots use that revision. See [the reconnect changes](reconnect.md) for the behaviors added upstream.
 
-On macOS, run from `frontend-rune` with the locked Rust dependencies cached, a compatible Python 3, Node, GitHub CLI and Electron installed. Set `ELECTRON_BIN` to an absolute executable path if Electron is outside the adjacent frontend. The first two commands verify the pin and prepare dependencies. The interaction runners use isolated fixtures. A fresh checkout needs a local copy of the pinned Git object.
+On macOS, run from `frontend-rune` with the locked Rust dependencies cached, Python 3.11 or newer, Node, GitHub CLI and Electron installed. Set `ELECTRON_BIN` to an absolute executable path if Electron is outside the adjacent frontend. The first two commands verify the pin and prepare dependencies. The interaction runners use isolated fixtures. A fresh checkout needs a local copy of the pinned Git object.
 
 ```sh
 node parity/check-main.cjs
@@ -43,10 +43,11 @@ bash parity/readonly/electron.sh
 python3 parity/readonly/run.py
 cargo build --offline --release --locked --bin kanivet-workspace
 python3 parity/readonly/visual.py
+node parity/components/report.cjs
 python3 parity/readonly/report.py
 ```
 
-Open `target/readonly/report/index.html`. Set `KANIVET_NATIVE_BIN` for screenshots of a packaged binary. Keep the tests and screenshots from the same revision together. Check the component inventory separately with `node parity/components/audit.cjs`. When the revision changes, review the source and refresh the component evidence before publishing a report.
+Open `target/readonly/report/index.html`. Set `KANIVET_NATIVE_BIN` for screenshots of a packaged binary. Keep the tests and screenshots from the same revision together. The component inventory step validates the source and adds a searchable index. When the revision changes, review the source and refresh the component evidence before publishing a report.
 
 Each entry in `native.json` specifies a starting scene, navigation steps and control expectations. An expectation of `?` records delivery only. A disabled-state check must leave the target untouched. The test allowlist in `tests.json` includes only synthetic cases. Review the reachable code before adding any action. Never use a broad suite as a substitute for this list.
 

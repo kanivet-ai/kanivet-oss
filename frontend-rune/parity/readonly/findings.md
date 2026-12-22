@@ -46,3 +46,7 @@ The Mac replay verified 1,600 native transitions over 194 routes and two layouts
 The packaged 0.11 build and Electron produced 18 corresponding screenshots at 2880 × 1800. None matched exactly. The share of pixels with a channel difference above eight dropped from 24.67% to 3.48% for the shortcuts dialog. The largest remaining differences by that measure were the chat review panel (5.35%), comparison (4.51%) and inspector overflow (4.20%). Inspect the menu behavior first. Small controls can be functionally wrong with little effect on a full-window metric.
 
 Next, match the inspector menu actions and placement, and add assertions for the current detail tab, comparison jumps, repeated selections and logo. Align the chat and comparison panels, cover keyboard rebinding and reset in a separate preference test, and expand paired journeys to the remaining components. Keep live provider, authentication and watch recovery validation separate from this replay. No production cluster is eligible for testing.
+
+## Inspector overflow reproduction
+
+Opening More on the checkout Pod puts a titled dialog to the right of the trigger. Electron places the menu below the trigger and offers Delete, Compare, Explain this YAML, Optimize resources and Fix with AI. Rune lacks the last three drafts and has four additional tools in this location. Preserve access to those tools while comparing the first five actions. Compare exact prompt text and resource identity across renderers. Only the composer may open. A message submission, CLI launch or external request is a failure.

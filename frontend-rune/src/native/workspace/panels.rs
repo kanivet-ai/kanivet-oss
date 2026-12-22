@@ -96,60 +96,149 @@ fn health(v: &Value, p: P) -> Color {
 }
 #[path = "editor.rs"]
 mod editor;
-fn actions_menu(f: &Panel, p: P) -> El {
-    let mut body = fill().gap(1.);
-    for (page, key, visible) in [
-        (Edit, "edit-yaml", true),
+fn actions_menu(s: &Workspace, p: P, w: f32, h: f32) -> El {
+    use actions::ResourcePrompt;
+    let f = &s.panel;
+    let kind = f.kind();
+    let workload = matches!(
+        kind,
+        "Deployment"
+            | "StatefulSet"
+            | "DaemonSet"
+            | "ReplicaSet"
+            | "Job"
+            | "CronJob"
+            | "Pod"
+            | "Rollout"
+    );
+    let entry = |key: &'static str, title: &'static str, icon: &'static Icon, danger| {
+        area(key, title, p)
+            .role("menuitem")
+            .w_full()
+            .h(26.)
+            .px(8.)
+            .gap(6.)
+            .child(pic(icon, 13., if danger { p.red } else { p.blue }))
+            .child(label(title, 12., 500., if danger { p.red } else { p.fg }))
+    };
+    let mut list = col()
+        .w_full()
+        .gap(2.)
+        .child(
+            entry("delete", "Delete", &i::BULK_DELETE, true)
+                .on_press(|s: &mut Workspace| s.open_panel(Delete)),
+        )
+        .child(
+            entry("compare-resource", "Compare", &i::BULK_COMPARE, false)
+                .on_press(|s: &mut Workspace| s.compare_inspected()),
+        );
+    let mut count = 2;
+    if !f.name().is_empty() && !kind.is_empty() {
+        for (key, title, prompt, show) in [
+            (
+                "draft-explain",
+                "Explain this YAML",
+                ResourcePrompt::Explain,
+                true,
+            ),
+            (
+                "draft-optimize",
+                "Optimize resources",
+                ResourcePrompt::Optimize,
+                workload,
+            ),
+            ("draft-fix", "Fix with AI", ResourcePrompt::Fix, true),
+        ] {
+            if show {
+                list = list.child(
+                    entry(key, title, &i::AI, false)
+                        .on_press(move |s: &mut Workspace| s.resource_prompt(prompt)),
+                );
+                count += 1;
+            }
+        }
+    }
+    // Preserve the existing native routes until their dedicated inspector sections are available.
+    list = list.child(hline(p));
+    for (page, key, icon, visible) in [
+        (Edit, "edit-yaml", &i::EDIT, true),
         (
             Scale,
             "scale",
-            matches!(f.kind(), "Deployment" | "StatefulSet" | "ReplicaSet"),
+            &i::SIZE,
+            matches!(kind, "Deployment" | "StatefulSet" | "ReplicaSet"),
         ),
         (
             Restart,
             "restart",
-            matches!(f.kind(), "Deployment" | "StatefulSet" | "DaemonSet"),
+            &i::WORKLOADS,
+            matches!(kind, "Deployment" | "StatefulSet" | "DaemonSet"),
         ),
         (
             Forward,
             "open-forward",
-            matches!(f.kind(), "Pod" | "Service"),
+            &i::NET,
+            matches!(kind, "Pod" | "Service"),
         ),
-        (Metrics, "metrics", f.kind() == "Pod"),
-        (Topology, "neighbors", true),
-        (Compare, "compare-resource", true),
-        (Delete, "delete", true),
+        (Metrics, "metrics", &i::CHART, kind == "Pod"),
+        (Topology, "neighbors", &i::NODES, true),
     ] {
-        if !visible {
-            continue;
-        }
-        body = body.child(
-            area(key, page.title(), p)
-                .h(28.)
-                .w_full()
-                .px(10.)
-                .fill(p.card)
-                .child(label(
-                    page.title(),
-                    13.,
-                    500.,
-                    if page == Delete { p.red } else { p.fg },
-                ))
-                .child(space())
-                .on_press(move |s: &mut Workspace| {
+        if visible {
+            list = list.child(entry(key, page.title(), icon, false).on_press(
+                move |s: &mut Workspace| {
                     if page == Topology {
                         s.resource_topology()
-                    } else if page == Compare {
-                        s.compare_inspected()
                     } else {
                         s.open_panel(page)
                     }
-                }),
-        )
+                },
+            ));
+            count += 1;
+        }
     }
-    body.scroll(ScrollSpec {
-        stick_bottom: false,
-    })
+    let [x, y, bw, bh] = s.more_bounds;
+    let width = 160_f32.min((w - 8.).max(1.));
+    let left = (x + bw - width).clamp(4., (w - width - 4.).max(4.));
+    let full = count as f32 * 28. + 11.;
+    let below = h - y - bh - 8.;
+    let above = y - 8.;
+    let up = below < full && above > below;
+    let height = full.min(if up { above } else { below }).max(1.);
+    let top = if up { y - height - 4. } else { y + bh + 4. };
+    let menu = col()
+        .key("workspace-panel")
+        .role("menu")
+        .label("More actions")
+        .absolute(0., 0.)
+        .size(width, height)
+        .padding(4.)
+        .radius(8.)
+        .fill(p.card)
+        .border(1., p.line)
+        .box_shadow(tab_shadow(true, p))
+        .child(
+            fill()
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(list),
+        );
+    // Keep the trigger clickable inside the modal. Outside clicks and Escape dismiss it too.
+    let close = area("panel-close", "More actions", p)
+        .size(bw, bh)
+        .px(8.)
+        .gap(6.)
+        .fill(p.ctrl)
+        .child(pic(&i::MORE, 13., p.blue))
+        .child(label("More", 12., 500., p.fg))
+        .on_press(|s: &mut Workspace| s.panel_close());
+    el().absolute(0., 0.).size(w, h).child(
+        el().absolute(left, top)
+            .size(width, height)
+            .modal(true, |s: &mut Workspace| s.panel_close())
+            .child(close.absolute(x - left, y - top))
+            .child(menu),
+    )
 }
 fn operation(f: &Panel, p: P) -> El {
     let mut body = fill()
@@ -679,7 +768,9 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
                 | Rightsizing
                 | FinOps
         );
-    let menu = f.page == Actions && f.confirm.is_none();
+    if f.page == Actions && f.confirm.is_none() {
+        return actions_menu(s, p, w, h);
+    }
     let (x, y, width, height) = if docked {
         (
             center.x,
@@ -691,15 +782,6 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         (w - 492., 60., 480., h - 96.)
     } else if in_center {
         (center.x, 80., center.w, h - 80.)
-    } else if menu {
-        let mh = if matches!(f.kind(), "Deployment" | "StatefulSet") {
-            218.
-        } else if matches!(f.kind(), "Pod") {
-            190.
-        } else {
-            172.
-        };
-        (w - 198., 237., 182., mh + 29.)
     } else {
         ((w - width) / 2., (h - height) / 2., width, height)
     };
@@ -756,12 +838,6 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
             .child(space());
     } else if chat_drawer {
         title = chat_view::header(f, p);
-    } else if menu {
-        title = bar()
-            .px(6.)
-            .h(28.)
-            .child(label("More actions", 11.5, 600., p.sub))
-            .child(space())
     } else if s.demo {
         title = title.child(label("Offline demo", 11.5, 500., p.orange))
     }
@@ -788,20 +864,8 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         .size(width, height)
         .role("dialog")
         .modal(true, |s: &mut Workspace| s.panel_close())
-        .padding(if docked || chat_drawer {
-            0.
-        } else if menu {
-            4.
-        } else {
-            12.
-        })
-        .gap(if docked || chat_drawer {
-            0.
-        } else if menu {
-            3.
-        } else {
-            10.
-        })
+        .padding(if docked || chat_drawer { 0. } else { 12. })
+        .gap(if docked || chat_drawer { 0. } else { 10. })
         .fill(if docked || in_center {
             p.bg
         } else if chat_drawer {
@@ -810,13 +874,7 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
             p.card
         })
         .border(if docked || in_center { 0. } else { 1. }, p.line)
-        .radius(if docked || in_center {
-            0.
-        } else if menu {
-            8.
-        } else {
-            14.
-        })
+        .radius(if docked || in_center { 0. } else { 14. })
         .box_shadow(tab_shadow(true, p))
         .child(title)
         .child(hline(p));
@@ -867,7 +925,7 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
             Argo => argo_view::render(s, p, width),
             Postgres => cnpg_view::render(s, p, width),
             Edit | Create => editor::render(s, p, width, height, docked),
-            Actions => actions_menu(f, p),
+            Actions => unreachable!("actions use the anchored menu"),
             Bulk => selection_view::review(f, p),
             Compare => selection_view::compare(s, p, width),
             Forward | Delete | Scale | Restart => operation(f, p),
@@ -888,13 +946,11 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
     };
     el().absolute(0., 0.)
         .size(w, h)
-        .fill(
-            rgb(0x000000).alpha(if docked || in_center || menu || chat_drawer {
-                0.
-            } else {
-                0.32
-            }),
-        )
+        .fill(rgb(0x000000).alpha(if docked || in_center || chat_drawer {
+            0.
+        } else {
+            0.32
+        }))
         .child(panel.child(body))
 }
 
