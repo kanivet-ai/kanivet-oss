@@ -19,6 +19,7 @@ export interface ClusterGroup {
 }
 
 export interface ClusterInfo {
+  disabled?: boolean;
   name: string;
   kubeconfig: string;
   /** Where the cluster runs, from its API server or credential plugin. */

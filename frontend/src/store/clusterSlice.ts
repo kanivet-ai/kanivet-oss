@@ -44,7 +44,7 @@ export const createClusterSlice: StateCreator<StoreState, [], [], ClusterSlice> 
 
   loadClusters: async () => {
     const clusterInfos = await api.getClusters();
-    const clusters = clusterInfos.map((c) => c.name);
+    const clusters = clusterInfos.filter((c) => !c.disabled).map((c) => c.name);
     const clusterProviders: Record<string, 'aws' | 'gcp' | 'azure'> = {};
     for (const c of clusterInfos) if (c.provider) clusterProviders[c.name] = c.provider;
     set({ clusters, clusterProviders });
@@ -90,6 +90,9 @@ export const createClusterSlice: StateCreator<StoreState, [], [], ClusterSlice> 
     if (ready && !(await ready)) return;
     try {
       const status = await api.getClusterStatus(cluster, force);
+      if (status.errorCode && ['login_required', 'login_failed', 'context_disabled'].includes(status.errorCode)) {
+        get().setClusterError(cluster, status.errorCode, status.error || 'Sign-in required', true);
+      }
       set((state) => ({ clusterStatuses: { ...state.clusterStatuses, [cluster]: status } }));
     } catch (error: any) {
       console.warn(`Failed to get status for cluster ${cluster}:`, error.message);

@@ -10,6 +10,8 @@ import { getClusterStatusPresentation } from '../utils/clusterStatusPresentation
 
 interface ClusterItemProps {
   cluster: string;
+  disabled?: boolean;
+  onToggle?: (cluster: string, disabled: boolean) => Promise<void>;
   alias?: string;
   kubeconfig?: string;
   status?: any;
@@ -28,6 +30,8 @@ interface ClusterItemProps {
 
 export const ClusterItem: React.FC<ClusterItemProps> = ({
   cluster,
+  disabled = false,
+  onToggle,
   alias,
   kubeconfig,
   status,
@@ -45,6 +49,7 @@ export const ClusterItem: React.FC<ClusterItemProps> = ({
 }) => {
   const clusterInfo = parseClusterName(cluster, alias);
   const statusPresentation = getClusterStatusPresentation(status, isLoading);
+  const [saving, setSaving] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(clusterInfo.displayName);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -63,7 +68,7 @@ export const ClusterItem: React.FC<ClusterItemProps> = ({
 
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!isEditing) {
+    if (!isEditing && !disabled) {
       onSelect(cluster);
     }
   };
@@ -239,6 +244,20 @@ export const ClusterItem: React.FC<ClusterItemProps> = ({
           )}
         </div>
         <div className="cluster-status-container">
+          {onToggle && (
+            <button
+              className="context-toggle"
+              disabled={saving}
+              title={disabled ? 'Enable context' : 'Disable context and close its tab'}
+              onClick={async (event) => {
+                event.stopPropagation();
+                setSaving(true);
+                try { await onToggle(cluster, !disabled); } finally { setSaving(false); }
+              }}
+            >
+              {disabled ? 'Enable' : 'Disable'}
+            </button>
+          )}
           {isOpened && (
             <span className="cluster-opened-indicator" title="Cluster is open in a tab">●</span>
           )}
@@ -246,7 +265,11 @@ export const ClusterItem: React.FC<ClusterItemProps> = ({
             className={`cluster-status ${statusPresentation.className}`}
             title={statusPresentation.title}
           />
-          {status?.responseTimeMs !== undefined && (
+          {disabled ? <span className="cluster-latency">Disabled</span> : status?.errorCode === 'login_required' ? (
+            <span className="cluster-latency" title={status.error}>Sign in</span>
+          ) : status?.errorCode === 'login_failed' ? (
+            <span className="cluster-latency" title={status.error}>Auth failed</span>
+          ) : status?.responseTimeMs !== undefined && (
             <span className="cluster-latency">{status.responseTimeMs}ms</span>
           )}
         </div>

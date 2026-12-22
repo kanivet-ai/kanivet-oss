@@ -617,6 +617,12 @@ func main() {
 	{
 		v1.GET("/clusters", apiHandler.ListClusters)
 		v1.POST("/clusters/refresh", apiHandler.RefreshClusters)
+		releaseCluster := func(name string) {
+			watcherService.StopAllForCluster(name)
+			if el := apiHandler.GetEventListener(); el != nil {
+				el.StopListening(name)
+			}
+		}
 		v1.POST("/clusters/release", func(c *gin.Context) {
 			var req struct {
 				Cluster string `json:"cluster"`
@@ -625,13 +631,12 @@ func main() {
 				c.JSON(400, gin.H{"error": "cluster is required"})
 				return
 			}
-			watcherService.StopAllForCluster(req.Cluster)
-			if el := apiHandler.GetEventListener(); el != nil {
-				el.StopListening(req.Cluster)
-			}
+			releaseCluster(req.Cluster)
 			log.Printf("Released cluster %s: idle watches reaped, event stream stopped", req.Cluster)
 			c.JSON(200, gin.H{"status": "released"})
 		})
+		v1.POST("/cluster/login", apiHandler.LoginCluster)
+		v1.PUT("/cluster/disabled", func(c *gin.Context) { apiHandler.SetContextDisabled(c, releaseCluster) })
 		v1.GET("/cluster/status", apiHandler.GetClusterStatusQuery)
 		v1.POST("/clusters/status/batch", apiHandler.GetBatchClusterStatus)
 		v1.GET("/cluster/dashboard", apiHandler.GetClusterDashboard)

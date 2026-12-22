@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/kanivet/backend/internal/crossplane"
+	"github.com/kanivet/backend/internal/k8s"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
@@ -604,4 +605,65 @@ func (h *Handler) TraceCrossplaneResource(c *gin.Context) {
 		return
 	}
 	h.respond(c, http.StatusOK, gin.H{"trace": trace}, nil)
+}
+
+// LoginCluster is separate from force refreshes, which also run automatically.
+func (h *Handler) LoginCluster(c *gin.Context) {
+	name, ok := h.requireCluster(c)
+	if !ok {
+		return
+	}
+	client := h.k8s.(*k8s.Client)
+	if client.KubeconfigPathForContext(name) == "" {
+		c.JSON(404, gin.H{"error": "Unknown context"})
+		return
+	}
+	// GetClusterStatus reads the same login result and classifies failures for the UI.
+	_ = client.Login(c.Request.Context(), name)
+	h.refreshContextStatus(c, name)
+}
+
+func (h *Handler) SetContextDisabled(c *gin.Context, release func(string)) {
+	name, ok := h.requireCluster(c)
+	if !ok {
+		return
+	}
+	var body struct {
+		Disabled *bool `json:"disabled" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(400, gin.H{"error": "disabled is required"})
+		return
+	}
+	client := h.k8s.(*k8s.Client)
+	if client.KubeconfigPathForContext(name) == "" {
+		c.JSON(404, gin.H{"error": "Unknown context"})
+		return
+	}
+	if err := h.db.SetContextDisabled(name, *body.Disabled); err != nil {
+		h.respond(c, 500, nil, err)
+		return
+	}
+	client.SetContextDisabled(name, *body.Disabled)
+	if *body.Disabled {
+		release(name)
+	}
+	h.cache.Delete("clusters")
+	if clusters, err := client.ListClusters(); err == nil {
+		h.BroadcastClustersRefreshed(clusters, "context_preference")
+	}
+	h.refreshContextStatus(c, name)
+}
+
+func (h *Handler) refreshContextStatus(c *gin.Context, name string) {
+	h.cache.Delete(h.cache.BuildKey("status", name))
+	status := h.statusManager.RefreshCluster(name)
+	if status == nil {
+		c.JSON(500, gin.H{"error": "Could not check cluster status"})
+		return
+	}
+	if !status.Healthy {
+		h.broadcastStatusError(name, status)
+	}
+	h.respond(c, 200, status, nil)
 }

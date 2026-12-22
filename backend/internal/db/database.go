@@ -114,7 +114,7 @@ func New() (*DB, error) {
 	sqlDB.SetMaxOpenConns(10) // Allow multiple readers
 	sqlDB.SetMaxIdleConns(5)
 
-	if err := db.AutoMigrate(&ClusterGroup{}, &ClusterAssignment{}, &ClusterAlias{}, &SSOSession{}, &ClusterMetricsSettings{}, &ClusterAWSBinding{}); err != nil {
+	if err := db.AutoMigrate(&ClusterGroup{}, &ClusterAssignment{}, &ClusterAlias{}, &SSOSession{}, &ClusterMetricsSettings{}, &ClusterAWSBinding{}, &DisabledContext{}); err != nil {
 		return nil, err
 	}
 
@@ -503,4 +503,23 @@ func (db *DB) UpdateSSOSessionExpiry(startURL string, expiresAt int64) error {
 
 func (db *DB) DeleteSSOSession(startURL string) error {
 	return db.DB.Where("start_url = ?", startURL).Delete(&SSOSession{}).Error
+}
+
+// DisabledContext is a local preference keyed by kubeconfig context name.
+type DisabledContext struct {
+	Cluster string `gorm:"primaryKey"`
+}
+
+func (db *DB) DisabledContexts() ([]string, error) {
+	var names []string
+	err := db.Model(&DisabledContext{}).Pluck("cluster", &names).Error
+	return names, err
+}
+
+func (db *DB) SetContextDisabled(name string, disabled bool) error {
+	row := DisabledContext{Cluster: name}
+	if disabled {
+		return db.FirstOrCreate(&row).Error
+	}
+	return db.Delete(&row).Error
 }

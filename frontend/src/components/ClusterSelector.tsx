@@ -7,7 +7,7 @@ import { GroupForm } from './GroupForm';
 import { ClusterGroup as ClusterGroupComponent } from './ClusterGroup';
 import { PlusIcon, ResetIcon } from './icons';
 import { parseClusterName } from '../utils/clusterUtils';
-import { getCachedBatchClusterStatus } from '../services/api/clusters';
+import { getCachedBatchClusterStatus, setContextDisabled } from '../services/api/clusters';
 import './ClusterSelector.css';
 
 const STATUS_REFRESH_INTERVAL_MS = 10000;
@@ -359,6 +359,20 @@ export const ClusterSelector: React.FC<ClusterSelectorProps> = ({
     [draggedCluster, assignments],
   );
 
+  const toggleContext = async (cluster: string, disabled: boolean) => {
+    try {
+      const status = await setContextDisabled(cluster, disabled);
+      setClusters((rows) => rows.map((row) => row.name === cluster ? { ...row, disabled } : row));
+      useStore.setState((state) => ({ clusterStatuses: { ...state.clusterStatuses, [cluster]: status } }));
+      if (disabled && openTabIds.includes(cluster)) useStore.getState().closeTab(cluster);
+      if (status.healthy) useStore.getState().clearClusterError(cluster);
+      setRefreshError(null);
+    } catch {
+      setRefreshError('Could not update context');
+    }
+  };
+
+  const disabledContexts = new Set(clusters.filter((c) => c.disabled).map((c) => c.name));
   const renderClusterItem = (cluster: string, showRemoveBtn = false) => {
     const isOpened = openTabIds.includes(cluster);
     const isCheckingStatus = isLoadingClusters && !clusterStatuses[cluster];
@@ -366,6 +380,8 @@ export const ClusterSelector: React.FC<ClusterSelectorProps> = ({
       <ClusterItem
         key={cluster}
         cluster={cluster}
+        disabled={disabledContexts.has(cluster)}
+        onToggle={toggleContext}
         alias={aliases[cluster]}
         kubeconfig={clusterKubeconfigs[cluster]}
         status={clusterStatuses[cluster]}
