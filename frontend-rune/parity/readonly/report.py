@@ -1,6 +1,7 @@
 """Assemble raw evidence and a local, searchable report. No server or network."""
 from collections import Counter, defaultdict
 import csv
+import hashlib
 from html import escape
 import json
 from pathlib import Path
@@ -30,12 +31,20 @@ for f in ['native.json','electron.json','pixels.json']:
 for f in HERE.glob('*.md'):
     shutil.copyfile(f, DEST/f.name)
 shutil.copyfile(HERE/'native.json', DEST/'routes.json')
+captures = {r['id']: r for r in electron['results'] if r['status'] == 'passed'}
 for side in ('electron', 'native', 'delta'):
     folder = side + '-shots'
     (DEST/folder).mkdir(exist_ok=True)
     for pair in frames:
         assert pair['id'].replace('.','').replace('-','').isalnum()
         f = OUT / folder / (pair['id'] + '.png')
+        measured = hashlib.sha256(f.read_bytes()).hexdigest()
+        if pair.get('hashes', {}).get(side) != measured:
+            raise SystemExit(f'Stale comparison input {f}. Run visual.py again.')
+        if side == 'electron':
+            action = captures.get(pair['id'], {})
+            if action.get('frame') != folder+'/'+f.name or action.get('sha256') != measured:
+                raise SystemExit(f'Unmatched reference frame {f}. Refresh both replays.')
         shutil.copyfile(f, DEST/folder/f.name)
 
 def table(file, header, rows):

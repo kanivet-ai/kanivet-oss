@@ -388,6 +388,7 @@ async function play(route) {
           'logs.only',
           'topology.open',
           'inspector.more',
+          'path.check',
           'path.review',
           'draft-fix.prompt',
           'draft-fix.ask',
@@ -403,7 +404,12 @@ async function play(route) {
         ].includes(id)
       ) {
         row.frame = path.basename(shots) + '/' + id + '.png';
-        fs.writeFileSync(path.join(out, row.frame), (await wc.capturePage()).toPNG());
+        // Link each capture to the exact successful step that produced it.
+        // Old files in a reused output directory are never valid evidence.
+        await wc.executeJavaScript('document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))');
+        const png = (await wc.capturePage()).toPNG();
+        row.sha256 = require('node:crypto').createHash('sha256').update(png).digest('hex');
+        fs.writeFileSync(path.join(out, row.frame), png);
       }
     }
     inventory.push({ scope, scene, buttons: [...items.values()] });

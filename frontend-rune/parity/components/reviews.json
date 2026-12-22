@@ -1,6 +1,6 @@
 {
   "revision": "dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45",
-  "nativeRevision": "c9093cea665ed35722bb32a4f4d4d3fd50172cce",
+  "nativeRevision": "0d03a97f22e1d3ba6789a07f1bd062c4fd4ce14d",
   "nativeBlobs": {
     "backend/actions.go": "eb928eda85f5bad973bcf79092733a2697bec392",
     "backend/argo.go": "29d1d150db6cb2e7cf41b2a38c7e458b69bd609d",
@@ -121,6 +121,7 @@
     "src/native/workspace/inspector_templates.rs": "f9d406e4e59f86eb347d2294076513eb3e79546c",
     "src/native/workspace/inspector_view.rs": "4963bbe080bad55d201a34101e74e4cec0d7b994",
     "src/native/workspace/integration.rs": "39bce216bbd454edf8e4bd4a729b0ef4cc1cc7cd",
+    "src/native/workspace/journeys.rs": "8c5f0315b6a6b142bbf3c61b898e7d31c518017e",
     "src/native/workspace/kube_icons.rs": "bc00ebd00d25de6d632763e0b1c21351fd865cd7",
     "src/native/workspace/layout.rs": "a3f502f436cce4e72191cafc39e0b931c622f47d",
     "src/native/workspace/log_review.rs": "01dfdcff39c5875d44a8527d90ae5bd9af9cbadf",
@@ -136,7 +137,7 @@
     "src/native/workspace/panels.rs": "bdb34eb5ebec997fde11a26e122b81b39745d753",
     "src/native/workspace/panes.rs": "dc0a8eb935378012c3baf975b44f2b56e31eae0f",
     "src/native/workspace/picker.rs": "ab3e3d37edb08566253da85be9f979490c17900f",
-    "src/native/workspace/readonly.rs": "97affdb42a1de7b98fabcde640cb93e50c9b17d9",
+    "src/native/workspace/readonly.rs": "5c0f3bea9daef6bbedb253019eb8dd8d5493f476",
     "src/native/workspace/reconnect.rs": "ec1a4a9f68f70016196920986086e0ae33d7ffbd",
     "src/native/workspace/report_links.rs": "64a0463931de0b81c758d8d203f06fea1188a0e0",
     "src/native/workspace/reports.rs": "38389270794f5dc066e7d224bbb5ad9b855c5a92",
@@ -167,7 +168,7 @@
     "src/native/workspace/updates.rs": "cd7be1f961292cc54eaa645d500187da5898bd1c",
     "src/native/workspace/upgrade.rs": "3e44da35f0231201fb77e9947d087ae352edecf1",
     "src/native/workspace/vclusters.rs": "928fc654b2cb488e81e97ef1f1721130d856238a",
-    "src/native/workspace/view.rs": "12276b52e9bc7e98002121f8f2e2b4ad16ea0ff2",
+    "src/native/workspace/view.rs": "a6cd666a9f75737d30b8786fcf923d98b0dcd764",
     "src/native/workspace/yaml.rs": "181c3b4fc4952af64a4061800ba9d8328db09fea"
   },
   "files": {

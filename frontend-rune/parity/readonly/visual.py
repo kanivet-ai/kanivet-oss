@@ -1,5 +1,6 @@
 """Capture known read-only fixture journeys in Rune. No live startup or Go process."""
 import json
+import hashlib
 import os
 from pathlib import Path
 import subprocess as sp
@@ -44,7 +45,7 @@ def main():
     reference = json.loads((OUT/'electron.json').read_text())
     native = json.loads((OUT/'native.json').read_text())
     seen = {x['key'] for x in native['results'] if x['status'] == 'passed' and x['width'] == 1440}
-    baseline = {x['id'] for x in reference['results'] if x['status'] == 'passed'}
+    baseline = {x['id']: x for x in reference['results'] if x['status'] == 'passed'}
     dest = OUT/'native-shots'
     dest.mkdir(exist_ok=True)
     (OUT/'pixels.json').unlink(missing_ok=True)
@@ -56,7 +57,11 @@ def main():
         profile = f"""(version 1) (allow default) (deny network*) (deny process-fork)
             (deny file-write*) (allow file-write* (subpath {json.dumps(str(lab))}))"""
         for name, (scene, clicks, landmark) in PAIRS.items():
-            assert name in baseline and (OUT/'electron-shots'/f'{name}.png').is_file(), name
+            expected = f'electron-shots/{name}.png'
+            record = baseline.get(name, {})
+            if (record.get('frame') != expected or not (OUT / expected).is_file()
+                    or hashlib.sha256((OUT / expected).read_bytes()).hexdigest() != record.get('sha256')):
+                raise SystemExit(f'Missing or stale reference frame {name}. Run electron.sh again.')
             assert set(clicks.split()) <= seen, (name, set(clicks.split()) - seen)
             actions = [dict(t=round(.25 + .35*i, 2), type='click', key=k)
                        for i, k in enumerate(clicks.split())]

@@ -3,12 +3,14 @@ const {app, nativeImage} = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const srgb = require('../png-profile.cjs');
+const digest = bytes => require('node:crypto').createHash('sha256').update(bytes).digest('hex');
 const root = path.resolve(__dirname, '../../target/readonly');
 app.setPath('userData', process.cwd());
 app.disableHardwareAcceleration();
-function bitmap(client, id) {
+function bitmap(client, id, hashes) {
   const file = path.join(root, client + '-shots', id + '.png');
   const bytes = fs.readFileSync(file);
+  hashes[client] = digest(bytes);
   srgb(bytes, file);
   const image = nativeImage.createFromBuffer(bytes);
   const {width, height} = image.getSize();
@@ -22,7 +24,8 @@ app.whenReady().then(() => {
   fs.mkdirSync(maps, {recursive: true});
   const rows = process.argv.slice(at + 1).map(id => {
     if (!/^[\w.-]+$/.test(id)) throw Error('Invalid capture id');
-    const a = bitmap('electron', id), b = bitmap('native', id);
+    const hashes = {};
+    const a = bitmap('electron', id, hashes), b = bitmap('native', id, hashes);
     const deltaMap = Buffer.alloc(a.length);
     let changed = 0, over8 = 0;
     // The full-window percentage can hide a missing control. All 360 tiles
@@ -41,12 +44,14 @@ app.whenReady().then(() => {
       deltaMap.writeUInt32LE(delta > 8 ? 0xffff674e : delta ? 0xff4a6279 : 0xff101923, i);
     }
     const mask = nativeImage.createFromBitmap(deltaMap, {width: 2880, height: 1800});
-    fs.writeFileSync(path.join(maps, id + '.png'), mask.toPNG());
+    const png = mask.toPNG();
+    hashes.delta = digest(png);
+    fs.writeFileSync(path.join(maps, id + '.png'), png);
     if (counts.reduce((sum, n) => sum + n, 0) !== over8) throw Error('Unexpected region count');
     const regions = Array.from(counts, (n, index) => ({
       x: (index % 24) * 120, y: Math.floor(index / 24) * 120, over8: n,
     })).sort((a, b) => b.over8 - a.over8).slice(0, 3);
-    return {id, pixels: a.length / 4, changed, over8, regions};
+    return {id, pixels: a.length / 4, changed, over8, regions, hashes};
   });
   fs.writeFileSync(path.join(root, 'pixels.json'), JSON.stringify(rows, null, 2));
   app.exit(0);
