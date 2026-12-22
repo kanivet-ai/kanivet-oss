@@ -75,34 +75,26 @@ fn navigate(s: &mut Workspace, nodes: &[Node], e: &rune::KeyEvent, tx: &mut rune
         tx.scroll_into_view(key.to_owned());
         true
     };
-    if !e.mods.ctrl && !e.mods.cmd && !e.mods.alt && matches!(&e.key, Key::Text(t) if t=="/") {
-        tx.focus("tree-search", false);
-        return true;
-    }
-    if e.key == Key::Enter {
-        current.open(s, true, e.mods.alt);
-        return true;
-    }
-    if e.mods.alt || e.mods.shift || (e.mods.cmd && !e.mods.ctrl) {
+    let Some(action) = s.bindings.resolve("tree.", e) else {
         return false;
-    }
-    let letter = match &e.key {
-        Key::Text(t) if t.len() == 1 => t.chars().next(),
-        Key::Command(c) if e.mods.ctrl => Some(*c),
-        _ => None,
     };
-    let delta = if e.mods.ctrl {
-        match letter {
-            Some('d') => 10,
-            Some('u') => -10,
-            _ => return false,
+    match action {
+        "tree.search" | "tree.find" => {
+            tx.focus("tree-search", false);
+            return true;
         }
-    } else if e.key == Key::Down || letter == Some('j') {
-        1
-    } else if e.key == Key::Up || letter == Some('k') {
-        -1
-    } else {
-        0
+        "tree.split" | "tree.open" => {
+            current.open(s, true, action == "tree.split");
+            return true;
+        }
+        _ => {}
+    }
+    let delta = match action {
+        "tree.pageDown" => 10,
+        "tree.pageUp" => -10,
+        "tree.down" | "tree.j" => 1,
+        "tree.up" | "tree.k" => -1,
+        _ => 0,
     };
     if delta != 0 {
         let index = match (delta > 0, at) {
@@ -112,7 +104,7 @@ fn navigate(s: &mut Workspace, nodes: &[Node], e: &rune::KeyEvent, tx: &mut rune
         };
         return focus(&nodes[index].id, tx);
     }
-    if e.key == Key::Left || letter == Some('h') {
+    if matches!(action, "tree.left" | "tree.h") {
         if matches!(current.action, Action::Toggle(_, true)) {
             current.open(s, false, false);
         } else if let Some(parent) = current.parent {
@@ -120,7 +112,7 @@ fn navigate(s: &mut Workspace, nodes: &[Node], e: &rune::KeyEvent, tx: &mut rune
         }
         return true;
     }
-    if e.key == Key::Right || letter == Some('l') {
+    if matches!(action, "tree.right" | "tree.l") {
         if let Action::Toggle(id, true) = current.action {
             if let Some(next) = nodes.get(at + 1)
                 && next.parent == Some(id)
@@ -146,6 +138,15 @@ fn append(tree: El, (node, row): (Node, El), path: &mut Vec<Node>) -> El {
             .help("Not detected on this cluster")
     } else {
         row.on_press(move |s: &mut Workspace| action.open(s, false, false))
+    };
+    let row = if node.id == "Rightsizing" {
+        row.chain_on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
+            if s.tour.step == Some(crate::feature_tour::Step::Sidebar) {
+                s.tour_next(tx, false);
+            }
+        })
+    } else {
+        row
     };
     path.push(node);
 
@@ -303,8 +304,22 @@ pub(super) fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
             let name = val(r, "name");
             let group = val(r, "group");
             let kind = KINDS.into_iter().find(|k| k.1 == name && k.2 == group);
-            let active = !matches!(s.panel.page, Page::Topology | Page::Compare)
-                && s.grid.pane_of(s.grid.highlighted).is_some()
+            let active = !matches!(
+                s.panel.page,
+                Page::Topology
+                    | Page::Compare
+                    | Page::Network
+                    | Page::Audit
+                    | Page::Issues
+                    | Page::Rightsizing
+                    | Page::FinOps
+                    | Page::Certificates
+                    | Page::Overview
+                    | Page::Changes
+                    | Page::Incidents
+                    | Page::Upgrade
+                    | Page::Access
+            ) && s.grid.pane_of(s.grid.highlighted).is_some()
                 && Some(s.list(s.grid.highlighted).current().kind) == kind;
             let number = s
                 .count(group, name)
@@ -581,13 +596,15 @@ pub(super) fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
         (6, "Cluster settings", &i::SETTINGS, Page::Settings),
     ] {
         if matches(name) {
-            let item = leaf(
-                name,
-                name,
-                icon,
-                0,
-                page == Page::Topology && s.panel.page == page,
-            );
+            let mut item = leaf(name, name, icon, 0, s.panel.page == page);
+            if page == Page::Network {
+                let active = s.forwards.count(&s.desk.current().cluster);
+                if active > 0 {
+                    item = item.child(
+                        label(active.to_string(), 12., 500., p.blue).help("Active port forwards"),
+                    )
+                }
+            }
             let item = if base == 6 {
                 item
             } else {

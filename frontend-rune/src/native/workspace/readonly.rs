@@ -95,6 +95,61 @@ fn press(rt: &mut Rt, (x, y): (f32, f32)) {
 }
 
 fn enter(rt: &mut Rt, step: &str) -> Result<(), String> {
+    // Fixture preparation is separate from the click and its postcondition.
+    if step == "@focus-source" {
+        assert!(rt.state.grid.leaves.contains_key(&0) && rt.state.grid.leaves.len() == 2);
+        rt.update(|s, _| s.grid.focus = 0);
+        frame(rt);
+        return Ok(());
+    }
+    if step == "@stale-report" {
+        assert_eq!(rt.state.panel.page, actions::Page::Upgrade);
+        rt.update(|s, _| s.panel.error = "Temporary read failure".into());
+        frame(rt);
+        return Ok(());
+    }
+    if step == "@long-comparison" {
+        use rune_kit::diff::{LineRef, Side};
+        assert_eq!(rt.state.panel.page, Page::Compare);
+        rt.update(|s, _| {
+            let side = |prefix: &str| {
+                let mut yaml = String::from("kind: ConfigMap\ndata:\n");
+                for i in 0..180 {
+                    yaml.push_str(&format!("  item-{i}: {prefix}-{i}\n"));
+                }
+                json!({"yaml":yaml})
+            };
+            s.compare_response(json!({"a":side("a"),"b":side("b"),"stats":{"changed":180}}));
+        });
+        frame(rt);
+        rt.update(|s, tx| {
+            s.panel
+                .comparison
+                .diff
+                .scroll_to_line(0, LineRef::new(Side::Old, 150), tx)
+        });
+        frame(rt);
+        if rt.state.panel.comparison.diff.visible_rows().start < 40 {
+            return Err("long comparison did not scroll".into());
+        }
+        return Ok(());
+    }
+    if matches!(step, "@partial-cluster" | "@partial-name") {
+        let i = if step == "@partial-cluster" { 0 } else { 5 };
+        if rt.state.panel.comparison.edit.is_none() {
+            return Err("comparison side editor missing".into());
+        }
+        rt.update(move |s, _| {
+            let text = s.panel.comparison.fields[i]
+                .text
+                .chars()
+                .take(3)
+                .collect::<String>();
+            s.panel.comparison.fields[i] = TextEdit::new(text);
+        });
+        frame(rt);
+        return Ok(());
+    }
     let (key, query) = step.split_once('=').unwrap_or((step, ""));
     let pos = target(rt, key)?;
     press(rt, pos);
@@ -108,6 +163,10 @@ fn enter(rt: &mut Rt, step: &str) -> Result<(), String> {
                 | "yaml-find"
                 | "topo-search"
                 | "shortcut-search"
+                | "command-input"
+                | "net-filter"
+                | "panel-filter"
+                | "net-query"
         ));
         if !rt
             .elements()
@@ -128,9 +187,25 @@ fn facts(rt: &Rt) -> Map {
     let id = s.grid.active().unwrap_or(0);
     let d = s.list(id);
     let t = d.current();
+    let net = &f.network;
     let mut m = Map::new();
     macro_rules! fields { ($($k:literal:$v:expr),*$(,)?) => {$(m.insert($k.into(),($v).to_string());)*} }
     fields! {
+        "clusterPrompt":if f.page==actions::Page::Overview { f.first.text.as_str() } else {""},
+        "incSeverities":format!("{:?}",f.changes.timeline.severities),"incRoutine":f.changes.timeline.routine,
+        "incRange":f.changes.timeline.range,"incFrozen":f.changes.timeline.frozen.is_some(),
+        "incMenu":f.changes.timeline.menu.unwrap_or(""),"incSearch":f.changes.timeline.search,
+        "certStatus":f.reports.status,"certSource":f.reports.source,"certSort":f.reports.sort,
+        "certBin":format!("{:?}",f.reports.bin),"facet":f.cost.facet,
+        "savings":f.cost.savings,"sizingSort":f.cost.sort,"sizingGroup":f.cost.group,
+        "sizingCollapsed":f.cost.collapsed.len(),"sizingSelected":f.cost.selected.len(),"dismissed":f.cost.dismissed,
+        "sizingFilters":format!("{:?}",f.cost.values),
+        "upgradeTarget":inventory::val(&f.data,"targetVersion"),
+        "netTab":format!("{:?}",net.tab),"netWindow":net.window,"netPolicies":net.policies,
+        "netProtocol":net.protocol,"netPicker":format!("{:?}",net.picker),
+        "netSrc":inventory::val(&net.source,"name"),"netDst":inventory::val(&net.dest,"name"),
+        "netResult":inventory::val(&net.result,"verdict"),"netHop":format!("{:?}",net.hops),
+        "netNs":f.namespace,"netOpen":format!("{:?}",net.expanded),
         "page":format!("{:?}",f.page),"kind":t.kind.1,"cluster":s.desk.current().cluster,
         "ns":t.ns,"sort":format!("{:?}",t.sort),"desc":t.desc,"selection":d.selected.as_deref().unwrap_or(""),
         "checked":s.filter(id).map_or(0,|x|x.checked.len()),"pinned":s.grid.pinned.contains(&id),
@@ -153,6 +228,7 @@ fn facts(rt: &Rt) -> Map {
         "error":f.error,"notice":s.notice.as_deref().unwrap_or(""),
     }
     fields! {
+        "focusedPane":s.grid.focus,
         "graphSelection":f.graph.selected, "graphMenu":f.graph.menu,"minimap":f.graph.minimap,
         "graphExpanded":format!("{:?}",f.graph.expanded),"graphSystem":f.graph.show_system,
         "graphUnused":f.graph.unused,"graphCollapse":f.graph.collapsed,
@@ -175,6 +251,7 @@ fn facts(rt: &Rt) -> Map {
         "compareSource":f.comparison.source,"sourceA":inventory::val(&f.comparison.sides[0],"source"),
         "sourceB":inventory::val(&f.comparison.sides[1],"source"),
         "shortcutQuery":s.shortcut_query.text,"expanded":format!("{:?}",s.grid.sidebar.expanded),
+        "compareCluster":f.comparison.fields[0].text,"firstChangeVisible":f.comparison.diff.visible_rows().contains(&3),
         "operation":s.operation_id,"compareName":f.comparison.fields[5].text,
         "historyDepth":s.grid.back.len(),"futureDepth":s.grid.forward.len(),
         "reportOpen":f.second.text,"unchanged":f.comparison.unchanged,
@@ -268,8 +345,23 @@ fn observe(rt: &mut Rt, key: &str, rule: &str) -> Value {
         } else {
             "failed"
         }
+    } else if rule == "focus-only" {
+        if matches!(key, "kanivet-logo" | "detail-tab")
+            && after.facts.get("focused").map(String::as_str) == Some(key)
+            && changed.len() == 1
+            && changed.keys().any(|key| key.as_str() == "focused")
+            && before.keys == after.keys
+        {
+            "preserved"
+        } else {
+            "failed"
+        }
     } else if rule == "?" {
         "observed"
+    } else if key.starts_with("cluster-prompt-")
+        && after.facts.get("focused").map(String::as_str) != Some("cluster-question")
+    {
+        "failed"
     } else if !matches(&after, rule) {
         "failed"
     } else if matches(&before, rule) {
@@ -467,11 +559,16 @@ fn sidebar_watch_and_detail_contract() {
         assert_eq!(seen, ["watch", "details"], "{name}");
         assert_eq!(d.current().ns, "shop");
     }
+    let catalog_only = KINDS
+        .iter()
+        .map(|k| k.1)
+        .filter(|name| !names.contains(name))
+        .collect::<BTreeSet<_>>();
     assert_eq!(
-        names.len() + 1,
-        KINDS.len(),
-        "ReplicaSets are not in the default sidebar"
+        catalog_only,
+        BTreeSet::from(["replicasets", "customresourcedefinitions"])
     );
+    assert_eq!(names.len() + catalog_only.len(), KINDS.len());
 }
 
 #[test]
@@ -645,4 +742,103 @@ fn cached_login_status_and_disabled_restore_are_passive() {
     assert!(!resumed.can_restore_cluster("demo-west"));
     assert!(resumed.can_restore_cluster("demo-east"));
     assert!(resumed.desk.tx.is_none());
+}
+
+#[test]
+fn shortcut_capture_conflict_cancel_and_tree_dispatch() {
+    for compact in [false, true] {
+        let mut rt = open("pods", compact);
+        for key in ["toggle-controls", "shortcuts", "edit-shortcut-tree.search"] {
+            enter(&mut rt, key).unwrap();
+        }
+        rt.key(KeyEvent::from(Key::Text("j".into())));
+        frame(&mut rt);
+        assert!(rt.state.bindings.conflicts().len() >= 2);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("Conflicts detected!"))
+        );
+        rt.key(KeyEvent::from(Key::Escape));
+        frame(&mut rt);
+        assert!(rt.state.shortcuts_open && rt.state.bindings.editing.is_none());
+        assert!(rt.state.bindings.custom.is_empty());
+        enter(&mut rt, "close-shortcuts").unwrap();
+        rt.update(|s, _| s.bindings.restore(&json!({"tree.search":"x"})));
+        enter(&mut rt, "deployments").unwrap();
+        rt.key(KeyEvent::from(Key::Text("/".into())));
+        frame(&mut rt);
+        assert!(
+            !rt.elements()
+                .iter()
+                .any(|e| e.focused && e.key.as_deref() == Some("tree-search"))
+        );
+        rt.key(KeyEvent::from(Key::Text("x".into())));
+        frame(&mut rt);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.focused && e.key.as_deref() == Some("tree-search"))
+        );
+    }
+}
+
+#[test]
+fn network_uses_snapshot_reads_and_rejects_late_replies() {
+    use actions::network::Tab;
+    use engine::Request;
+    let mut s = Workspace::default();
+    fixture::open(&mut s, "pods", true);
+    let (tx, rx) = std::sync::mpsc::channel();
+    s.demo = false;
+    s.desk.ready = true;
+    s.desk.tx = Some(tx);
+    let next = || match rx.try_recv().expect("expected one read") {
+        Request::Operation(id, path, body) => (id, path, body),
+        _ => panic!("only snapshot requests expected"),
+    };
+    s.open_panel(Page::Network);
+    let (id, path, body) = next();
+    assert_eq!(path, "network/targets?cluster=demo%2Dwest");
+    assert!(body.is_none());
+    s.panel_response(id, Ok(json!({"data":{"namespaces":["shop"]}})));
+    let n = &mut s.panel.network;
+    n.source = json!({"kind":"Pod","namespace":"shop","name":"front"});
+    n.dest = json!({"kind":"Service","namespace":"shop","name":"api"});
+    n.port = TextEdit::new("99999");
+    s.network_check();
+    assert!(!s.panel.error.is_empty() && rx.try_recv().is_err());
+    s.panel.network.port = TextEdit::new("443");
+    s.network_check();
+    let (path_id, path, body) = next();
+    assert_eq!(path, "network/path?cluster=demo%2Dwest");
+    let payload = body.unwrap();
+    assert_eq!(payload["port"], 443);
+    assert_eq!(payload["protocol"], "TCP");
+    assert_eq!(payload["source"]["name"], "front");
+    assert_eq!(payload["destination"]["name"], "api");
+    s.panel_response(path_id, Ok(json!({"data":{"verdict":"partial","hops":[]}})));
+    s.panel.namespace = "shop".into();
+    s.network_switch(Tab::Coverage);
+    let (cov, path, body) = next();
+    assert!(body.is_none());
+    assert_eq!(path, "network/coverage?cluster=demo%2Dwest&namespace=shop");
+    s.panel_response(path_id, Ok(json!({"data":{"pods":123}})));
+    assert!(s.panel.pending.is_some() && s.panel.data.is_null());
+    s.panel_response(cov, Err("denied".into()));
+    assert_eq!(s.panel.error, "denied");
+    s.network_switch(Tab::Traffic);
+    let (flow, path, body) = next();
+    assert_eq!(
+        path,
+        "network/flows?cluster=demo%2Dwest&namespace=shop&windowMinutes=5"
+    );
+    assert!(body.is_none());
+    s.panel_response(flow, Ok(json!({"data":{"available":false,"sources":[]}})));
+    assert!(s.panel.error.is_empty());
+    s.panel_close();
+    s.open_forwards();
+    let (_, path, body) = next();
+    assert_eq!(path, "cluster/portforwards?cluster=demo%2Dwest");
+    assert!(body.is_none() && rx.try_recv().is_err());
 }

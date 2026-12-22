@@ -1,8 +1,18 @@
 # Kanivet Workspace
 
-Local Apple silicon preview 0.11.0 for the native port of Kanivet OSS at `d1089ef32fbb678efb5fe23d6f141866c208a059`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
+Local Apple silicon preview 0.12.0 for the native port of Kanivet OSS at `d1089ef32fbb678efb5fe23d6f141866c208a059`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
 
 **Use a disposable context.** The standalone live app can create, update and delete resources. It runs terminals with your local or pod permissions. Cloud Discovery can use installed credentials, start sign-in helpers, change saved portal settings and write kubeconfig entries on import. Use the offline launch below for a walkthrough without kubeconfig, terminal sessions, agent CLIs, or cluster requests.
+
+## Review changes in 0.12
+
+- Start with the [offline checks](parity/readonly/PLAN.md). The fixture uses synthetic contexts and a disabled transport. The local demo launcher creates an isolated home and supplies an absent kubeconfig. Opening the application bundle directly starts live mode.
+- In Network, choose the checkout Deployment as the source, then the cart Service as the destination and check TCP port 80. Inspect the verdict and hop explanations, then try Policy coverage, Traffic and Port forwards. Other demo pairs intentionally lack modelled data. Live probes are unavailable. In live mode the TCP buttons in a Pod or Service inspector start or stop real local forwards.
+- The shortcut editor and runtime use one registry. Try editing and cancelling a binding. Review conflict handling before changing a preference. Restore tests check split ratios, selected tabs, pins, filters and log placement in memory.
+- Inspect Nodes, Endpoints, referenced ConfigMaps, Secret key metadata and custom resource definitions. The node list joins fresh load data by watch and resource identity. The inspector has range controls for Nodes and workloads.
+- From Overview, open investigations, Audit, CIS or Argo CD applications. Check Changes, compare retained revisions and freeze an incident timeline. Investigations and Argo pins currently live in memory. Argo topology uses local destinations. Check catalog objects for Crossplane trees.
+- Explore the Rightsizing introduction, recommendations and evidence, FinOps grouping and costs, certificate expiry bins and upgrade targets. Review files, changes, revision history and suggestions in Spaces.
+- Choose one of the three suggestions on Overview to populate a question. Send and Enter explicitly submit through the active provider in live mode. Chat can display structured findings, activity and proposed patches. Code location setup, editing and patch approval are unavailable.
 
 ## Review changes in 0.11
 

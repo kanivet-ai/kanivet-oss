@@ -2,6 +2,9 @@
 //! Starting an agent requires an explicit selection followed by a launch.
 use super::*;
 use serde_json::json;
+#[path = "spaces_review.rs"]
+mod review;
+use actions::spaces_model::View;
 
 fn choose_machine(s: &mut Workspace, machine: &str) {
     if s.panel.pending.is_some() {
@@ -19,6 +22,9 @@ fn choose_machine(s: &mut Workspace, machine: &str) {
 
 pub(super) fn render(s: &Workspace, p: P, mut body: El) -> El {
     let f = &s.panel;
+    if f.space.review.is_open() {
+        return review::repository(s, p, body);
+    }
     if f.console.is_some() {
         return body
             .child(
@@ -212,7 +218,12 @@ pub(super) fn render(s: &Workspace, p: P, mut body: El) -> El {
                 .child(options),
         );
     }
-    body = body.child(searchbar(f, p));
+    body = body.child(
+        bar().child(searchbar(f, p).w(0.).grow(1.)).child(
+            button("space-suggestions", "Resource suggestions", p)
+                .on_press(|s: &mut Workspace| s.space_repository("", "", View::Suggestions)),
+        ),
+    );
     let query = f.filter.text.trim().to_lowercase();
     let mut items: Vec<_> = list(&f.data, "terminals")
         .iter()
@@ -254,10 +265,18 @@ pub(super) fn render(s: &Workspace, p: P, mut body: El) -> El {
         if prior != Some(group) {
             prior = Some(group);
             let session = t.clone();
+            let open = |view: View, title: &str| {
+                let (addr, cwd) = (addr.clone(), val(t, "cwd").to_owned());
+                button(&format!("space-{}-{addr}", view.key()), title, p)
+                    .disabled(cwd.is_empty())
+                    .on_press(move |s: &mut Workspace| s.space_repository(&addr, &cwd, view))
+            };
             rows = rows.child(
                 bar()
                     .child(label(val(t, "space"), 13., 600., p.fg).min_w(0.).grow(1.))
                     .child(label(group.1, 12., 500., p.sub))
+                    .child(open(View::Files, "Files"))
+                    .child(open(View::Working, "Changes"))
                     .child(button(&format!("space-add-{addr}"), "New tab", p).on_press(
                         move |s: &mut Workspace| {
                             if s.panel.pending.is_some() {

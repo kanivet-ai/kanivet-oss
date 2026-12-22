@@ -43,7 +43,7 @@ Before the follow-up, opening More on the checkout Pod put a titled dialog to th
 
 The first two actions create unsent prompts. The first attempt to verify Fix as a third composer failed. The reference actually opens a distinct chooser. Test that the exact resource appears in each prompt, review attachments, switch the fix mode in both directions and cancel. Check that the selected resource and cluster survive opening the chooser and that cancellation clears the fix request. The native chooser can prepare an unsent proposal, with no repository selection, agent patch dry-run or approval. These remain functional gaps. The additional native shortcuts still appear below a separator.
 
-## Final pass at d1089ef
+## 0.11 pass at d1089ef
 
 The upstream manual-login change made a saved context different from a signed-in context. Surface the cached status on restoration, show the reconnect action, and distinguish disabled rows without initiating login. [Reconnect notes](reconnect.md) cover the remaining lab checks.
 
@@ -51,7 +51,7 @@ The Mac replay verified 1,618 native transitions over 197 routes and two layouts
 
 The packaged 0.11 build and Electron produced 22 corresponding screenshots at 2880 × 1800. None matched exactly. The share of pixels with a channel difference above eight dropped from 24.67% to 3.38% for the shortcuts dialog. Correcting the inspector menu reduced the same measure from 4.20% to 3.76%. The largest remaining differences were the two fix modes (6.28% and 6.20%) and attachment review (5.35%). Small controls can be functionally wrong with little effect on a full-window metric.
 
-## Remaining work in priority order
+## 0.11 backlog before the [continuation](continuation.md)
 
 1. Reconcile the 67 missing, 168 partially implemented and 30 unverified Electron source files in the component review. The other 15 are support files. Start with the controls reachable from the default inspector, the resource table and the cluster selector. Keep the 1,697 source interaction sites separate from actual pointer outcomes. Some sites are conditionally rendered or share a single control.
 2. Add meaningful preconditions for comparison jumps, repeated selections, the current detail tab and the logo. Verify the prediction for each route, including intended no-ops. Pair the same cases across clients, including empty and failed reads, recovery and restoration. Cover the remaining extension, provider and access routes.

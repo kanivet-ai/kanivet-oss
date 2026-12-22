@@ -15,6 +15,13 @@ pub struct Link {
     pub uid: String,
 }
 
+#[path = "inspector_host.rs"]
+pub(super) mod host;
+#[path = "inspector_reads.rs"]
+pub(super) mod reads;
+#[path = "inspector_series.rs"]
+pub(super) mod series;
+
 const RBAC_API: &str = "rbac.authorization.k8s.io/v1";
 
 impl Link {
@@ -142,6 +149,8 @@ impl Link {
 
 #[derive(Default)]
 pub struct State {
+    pub reads: reads::Reads,
+    pub series: series::Series,
     pub active: Option<Link>,
     pub pins: Vec<Link>,
     pub data: Option<Response>,
@@ -172,6 +181,8 @@ impl State {
             .collect();
     }
     pub fn suspend(&mut self) {
+        self.reads.clear();
+        self.series = Default::default();
         self.pending = None;
         self.data = None;
         self.clear_matrix();
@@ -184,6 +195,8 @@ impl State {
     }
     pub fn leave(&mut self) {
         if self.active.take().is_some() {
+            self.reads.clear();
+            self.series = Default::default();
             self.pending = None;
             self.pin_after_load = false;
             self.data = None;
@@ -261,6 +274,8 @@ impl Workspace {
         self.operation_id += 1;
         let id = self.operation_id;
         self.grid.inspection.data = None;
+        self.grid.inspection.reads.clear();
+        self.grid.inspection.series = Default::default();
         if link.api == RBAC_API {
             self.grid.inspection.clear_matrix();
         }
@@ -287,6 +302,9 @@ impl Workspace {
         }
     }
     pub fn inspection_response(&mut self, id: u64, res: &Response) -> bool {
+        if self.receive_inspector_read(id, res) || self.receive_inspector_metrics(id, res) {
+            return true;
+        }
         let state = &mut self.grid.inspection;
         if state.pending == Some(id) {
             state.pending = None;
@@ -300,7 +318,7 @@ impl Workspace {
                 if state
                     .active
                     .as_ref()
-                    .is_some_and(|link| link.api == RBAC_API)
+                    .is_some_and(|link| link.api == RBAC_API || link.kind == "Node")
                 {
                     self.sync_inspection();
                 }
@@ -399,6 +417,8 @@ impl Workspace {
         let state = &mut self.grid.inspection;
         if subject != state.subject {
             state.subject = subject;
+            state.reads.clear();
+            state.series = Default::default();
             state.containers.clear();
             state.folds.clear();
             state.permission_query = TextEdit::default();
@@ -406,6 +426,7 @@ impl Workspace {
             state.grant = None;
             state.role_rules = false;
         }
+        self.poll_node_pods();
         // Linked RBAC matrices load only after the object identity has been
         // checked. A failed or superseded read must not leave the old matrix.
         let target = self

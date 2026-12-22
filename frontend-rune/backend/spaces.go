@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -386,6 +387,7 @@ func runSpace(ctx context.Context, input spaceInput) error {
 }
 
 func spaces(v *gin.RouterGroup) {
+	v.POST("/workspace/spaces/review", reviewSpace)
 	v.GET("/workspace/spaces", func(c *gin.Context) {
 		result, err := spaceRequest(c.Request.Context(), "terminal.list", gin.H{})
 		if err != nil {
@@ -564,4 +566,237 @@ func spaces(v *gin.RouterGroup) {
 			}
 		}
 	})
+}
+
+// Review a currently listed terminal's own checkout. Never accept a command,
+// root directory, machine or revision expression from the renderer.
+type spaceReview struct {
+	Address, Cwd, Root, View, File, Commit, Group string
+}
+
+var reviewCommit = regexp.MustCompile("^[0-9a-f]{40}([0-9a-f]{24})?$")
+
+func reviewPath(path string) bool {
+	if len(path) > 4096 || !utf8.ValidString(path) || strings.ContainsAny(path, "\x00\\:") {
+		return false
+	}
+	for _, part := range strings.Split(path, "/") {
+		if part == "" || part == ".." || part == "." || strings.EqualFold(part, ".git") {
+			return false
+		}
+	}
+	return true
+}
+func (r spaceReview) valid() bool {
+	if !spaceAddress.MatchString(r.Address) || r.Cwd == "" || len(r.Cwd) > 8192 || len(r.Root) > 8192 {
+		return false
+	}
+	switch r.View {
+	case "working", "files", "history":
+		return true
+	case "commit":
+		return reviewCommit.MatchString(r.Commit)
+	case "file":
+		return reviewPath(r.File)
+	case "diff":
+		if !reviewPath(r.File) {
+			return false
+		}
+		switch r.Group {
+		case "working", "staged", "untracked", "conflict":
+			return true
+		case "commit":
+			return reviewCommit.MatchString(r.Commit)
+		}
+	}
+	return false
+}
+
+func reviewSpace(c *gin.Context) {
+	var r spaceReview
+	if c.ShouldBindJSON(&r) != nil || !r.valid() {
+		c.JSON(400, gin.H{"error": "Invalid repository review."})
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 27*time.Second)
+	defer cancel()
+	result, err := spaceRequest(ctx, "terminal.list", gin.H{})
+	var data struct{ Terminals []spaceSession }
+	if err != nil || json.Unmarshal(result, &data) != nil {
+		c.JSON(502, gin.H{"error": "Refresh Spaces and check the connection to Herdr Core."})
+		return
+	}
+	for _, t := range data.Terminals {
+		if t.Address != r.Address {
+			continue
+		}
+		info := t.summary()
+		if info["cwd"] != r.Cwd {
+			break
+		}
+		var machine any
+		if host := info["machine"].(string); host != "" {
+			if !spaceMachine.MatchString(host) {
+				break
+			}
+			machine = host
+		}
+		reply, err := r.read(ctx, machine)
+		if err != nil {
+			c.JSON(422, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(200, reply)
+		return
+	}
+	c.JSON(409, gin.H{"error": "The terminal or its folder has changed. Close this review and refresh Spaces."})
+}
+
+func (r spaceReview) read(ctx context.Context, machine any) (gin.H, error) {
+	cwd := r.Cwd
+	run := func(allowDiff bool, args ...string) (string, error) {
+		argv := append([]string{"git", "--no-pager", "--no-optional-locks", "--literal-pathspecs", "--no-lazy-fetch", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "diff.external="}, args...)
+		result, err := spaceRequest(ctx, "machine.exec", gin.H{"on": machine, "cwd": cwd, "timeout": 8, "argv": argv})
+		if err != nil {
+			return "", err
+		}
+		var status struct {
+			Code      *int
+			TimedOut  bool `json:"timed_out"`
+			Truncated bool
+			Stdout    []byte
+		}
+		if json.Unmarshal(result, &status) != nil || status.Code == nil || status.TimedOut {
+			return "", errors.New("Git did not respond. Refresh to try again.")
+		}
+		if status.Truncated {
+			return "", errors.New("Git output is too large to preview.")
+		}
+		if *status.Code != 0 && !(allowDiff && *status.Code == 1) {
+			return "", errors.New("Git could not read this checkout. Check the project and refresh.")
+		}
+		if !utf8.Valid(status.Stdout) {
+			return "", errors.New("Unsupported file encoding.")
+		}
+		return string(status.Stdout), nil
+	}
+	git := func(args ...string) (string, error) { return run(false, args...) }
+	raw, err := git("rev-parse", "--show-toplevel")
+	if err != nil {
+		return nil, err
+	}
+	cwd = strings.TrimSuffix(strings.TrimSuffix(raw, "\n"), "\r")
+	if cwd == "" || strings.ContainsAny(cwd, "\x00\r\n") || (r.Root != "" && r.Root != cwd) {
+		return nil, errors.New("The checkout changed. Reopen this review.")
+	}
+	out := gin.H{"root": cwd}
+	shared := []string{"--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "--no-color", "--no-renames"}
+	rev := append([]string{"show", "--format=", "--diff-merges=first-parent"}, shared...)
+	rev = append(rev, r.Commit)
+	var text string
+	switch r.View {
+	case "files", "working":
+		text, err = git("status", "--porcelain=v1", "-bz", "--no-renames", "--untracked-files=all", "--ignore-submodules=all")
+		if err != nil {
+			return nil, err
+		}
+		out["status"] = text
+		if r.View == "files" {
+			out["tracked"], err = git("ls-files", "--cached", "-z")
+		}
+	case "history":
+		out["history"], err = git("log", "-n", "50", "-z", "--format=%H%x00%s%x00%an%x00%as", "--")
+	case "commit":
+		out["commit"], err = git(append(rev, "--name-status", "-z", "--")...)
+	case "file", "diff":
+		if r.View == "file" || r.Group == "untracked" {
+			args := []string{"ls-files", "--others", "--exclude-standard", "-z"}
+			if r.View == "file" {
+				args = append(args, "--cached")
+			}
+			paths, e := git(append(args, "--", r.File)...)
+			if e != nil {
+				return nil, e
+			}
+			ok := false
+			for _, f := range strings.Split(paths, "\x00") {
+				if f == r.File {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				return nil, errors.New("File unavailable. Refresh Files.")
+			}
+			if machine == nil {
+				return reviewLocalFile(cwd, r.File, out)
+			}
+			text, err = run(true, "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "-U1000000", "--", "/dev/null", r.File)
+		} else {
+			args := append([]string{"diff"}, shared...)
+			switch r.Group {
+			case "commit":
+				args = rev
+			case "staged":
+				args = append(args, "--cached")
+			case "conflict":
+				args = append(args, "--ours")
+			}
+			text, err = git(append(args, "-U1000000", "--", r.File)...)
+		}
+		if len(text) > 1500000 {
+			out["notice"] = "This diff is too large to preview."
+		} else {
+			out["patch"] = text
+		}
+	}
+	return out, err
+}
+
+// Resolve the whole name beneath the checkout, reject symlinks in every
+// component, then verify the opened file still has the identity we inspected.
+func reviewLocalFile(cwd, path string, out gin.H) (gin.H, error) {
+	root, err := os.OpenRoot(cwd)
+	if err != nil {
+		return nil, errors.New("The checkout is unavailable.")
+	}
+	defer root.Close()
+	check := filepath.FromSlash(path)
+	bad := errors.New("Only regular project files can be previewed.")
+	var info os.FileInfo
+	for part := check; part != "."; part = filepath.Dir(part) {
+		st, e := root.Lstat(part)
+		if e != nil || st.Mode()&os.ModeSymlink != 0 {
+			return nil, bad
+		}
+		if part == check {
+			info = st
+		}
+	}
+	if info == nil || !info.Mode().IsRegular() {
+		return nil, bad
+	}
+	if info.Size() > 1500000 {
+		out["notice"] = "This file is too large to preview."
+		return out, nil
+	}
+	f, err := root.Open(check)
+	if err != nil {
+		return nil, bad
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !os.SameFile(info, st) {
+		return nil, errors.New("File changed. Refresh Files.")
+	}
+	buf, err := io.ReadAll(io.LimitReader(f, 1500001))
+	if err != nil || int64(len(buf)) != info.Size() {
+		return nil, errors.New("File changed. Refresh Files.")
+	}
+	if !utf8.Valid(buf) || strings.ContainsRune(string(buf), 0) {
+		out["notice"] = "Binary file or unsupported encoding"
+	} else {
+		out["text"] = string(buf)
+	}
+	return out, nil
 }

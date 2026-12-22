@@ -253,34 +253,143 @@ fn taints(v: &Value) -> String {
     text
 }
 
-// The compact watcher has allocatable capacities, but only a separate node
-// load report has observations. Do not equate missing samples with zero.
+// Column order follows the compact node schema above. Keep the unrounded
+// observations for sorting and thresholds even when display text is equal.
+pub const LOAD_COLUMNS: std::ops::Range<usize> = 6..11;
+const NAMES: [&str; 5] = [
+    "cpuUsage",
+    "cpuRequests",
+    "memoryUsage",
+    "memoryRequests",
+    "pods",
+];
+#[derive(Clone, Debug, PartialEq)]
+pub struct NodeMeters {
+    total: [f64; 5],
+    values: [Option<f64>; 5],
+    usage_error: String,
+}
+
+fn quantity(v: &Value, key: &str) -> f64 {
+    let raw = val(v, key);
+    let scale = if key == "cpu" { 1000. } else { 1. };
+    if let Some(number) = v[key].as_f64() {
+        return number * scale;
+    }
+    let units: &[(&str, f64)] = match key {
+        "cpu" => &[("m", 1.), ("u", 1e-3), ("n", 1e-6)],
+        "memory" => &[
+            ("Ki", 1024.),
+            ("Mi", 1048576.),
+            ("Gi", 1073741824.),
+            ("Ti", 1099511627776.),
+            ("k", 1e3),
+            ("K", 1e3),
+            ("M", 1e6),
+            ("G", 1e9),
+            ("T", 1e12),
+        ],
+        _ => &[],
+    };
+    let (value, multiplier) = units
+        .iter()
+        .find_map(|(suffix, m)| raw.strip_suffix(suffix).map(|s| (s, *m)))
+        .unwrap_or((raw, scale));
+    value.parse::<f64>().unwrap_or_default() * multiplier
+}
+
+impl NodeMeters {
+    pub fn from(v: &Value) -> Self {
+        let alloc = &v["allocatable"];
+        let cpu = quantity(alloc, "cpu");
+        let memory = quantity(alloc, "memory");
+        let mut meters = Self {
+            total: [cpu, cpu, memory, memory, quantity(alloc, "pods")],
+            values: [None; 5],
+            usage_error: String::new(),
+        };
+        if let Some(load) = v.get("load").filter(|v| v.is_object()) {
+            meters.update(Some(load), val(load, "usageError"));
+        }
+        meters
+    }
+    pub fn update(&mut self, load: Option<&Value>, error: &str) -> bool {
+        // A successful report omitting this node implies no assigned pods.
+        // CPU and memory usage are still unknown until a sample exists.
+        let values = match load {
+            Some(load) => NAMES.map(|key| load[key].as_f64().filter(|v| v.is_finite() && *v >= 0.)),
+            None => [None, Some(0.), None, Some(0.), Some(0.)],
+        };
+        if self.values == values && self.usage_error == error {
+            return false;
+        }
+        self.values = values;
+        self.usage_error = error.to_owned();
+        true
+    }
+    pub fn inherit(&mut self, previous: &Self) {
+        self.values = previous.values;
+        self.usage_error.clone_from(&previous.usage_error);
+    }
+    pub fn percent(&self, column: usize) -> Option<f64> {
+        let idx = column.checked_sub(LOAD_COLUMNS.start)?;
+        let total = *self.total.get(idx)?;
+        let used = self.values[idx]?;
+        let fraction = used / total * 100.;
+        (total.is_finite() && total > 0. && fraction.is_finite()).then_some(fraction)
+    }
+    pub fn text(&self, column: usize) -> String {
+        let Some(percent) = self.percent(column) else {
+            return "-".into();
+        };
+        if column == 10 {
+            format!("{}/{}", self.values[4].unwrap_or_default(), self.total[4])
+        } else {
+            format!("{}%", percent.round())
+        }
+    }
+    pub fn help(&self, column: usize) -> String {
+        let i = column - LOAD_COLUMNS.start;
+        let name = [
+            "CPU used",
+            "CPU requested",
+            "Memory used",
+            "Memory requested",
+            "Pods",
+        ][i];
+        let total = self.total[i];
+        if total <= 0. || !total.is_finite() {
+            return "Allocatable capacity is unavailable".into();
+        }
+        let Some(used) = self.values[i] else {
+            return if matches!(i, 0 | 2) && !self.usage_error.is_empty() {
+                format!("No usage from metrics-server · {}", self.usage_error)
+            } else if matches!(i, 0 | 2) {
+                "No usage from metrics-server for this node".into()
+            } else {
+                format!("{name} unavailable")
+            };
+        };
+        let (divisor, unit, precision) = match i {
+            0 | 1 => (1000., " cores", 2),
+            2 | 3 => (1073741824., " GiB", 1),
+            _ => (1., "", 0),
+        };
+        let format = |n: f64| {
+            let scale = 10f64.powi(precision);
+            (n / divisor * scale).round() / scale
+        };
+        format!(
+            "{name}: {} of {}{unit} allocatable",
+            format(used),
+            format(total)
+        )
+    }
+}
+
 fn node_cells(v: &Value, k: Kind) -> Vec<String> {
     let labels = &v["labels"];
-    let alloc = &v["allocatable"];
-    let cpu = val(alloc, "cpu");
-    let cpu = match cpu.strip_suffix('m') {
-        Some(m) => m.parse::<f64>().unwrap_or_default(),
-        None => cpu.parse::<f64>().unwrap_or_default() * 1000.,
-    };
-    let memory = val(alloc, "memory");
-    let bytes = ["Ki", "Mi", "Gi", "Ti"]
-        .iter()
-        .enumerate()
-        .find_map(|(i, suffix)| memory.strip_suffix(suffix).map(|s| (s, i + 1)))
-        .unwrap_or((memory, 0));
-    let bytes = bytes.0.parse::<f64>().unwrap_or_default() * 1024_f64.powi(bytes.1 as i32);
-    let load = &v["load"];
-    let percent = |key: &str, total: f64| match load[key].as_f64() {
-        Some(used) if total.is_finite() && total > 0. => {
-            format!("{}%", ((used / total) * 100.).round())
-        }
-        _ => "-".into(),
-    };
-    let pods = match (load["pods"].as_u64(), val(alloc, "pods").parse::<u64>()) {
-        (Some(used), Ok(total)) if total > 0 => format!("{used}/{total}"),
-        _ => "-".into(),
-    };
+    let meters = NodeMeters::from(v);
     let version = match val(v, "version") {
         "" => first(&v["nodeInfo"], &["kubeletVersion"]),
         version => version,
@@ -316,11 +425,11 @@ fn node_cells(v: &Value, k: Kind) -> Vec<String> {
             ],
         )
         .into(),
-        percent("cpuUsage", cpu),
-        percent("cpuRequests", cpu),
-        percent("memoryUsage", bytes),
-        percent("memoryRequests", bytes),
-        pods,
+        meters.text(6),
+        meters.text(7),
+        meters.text(8),
+        meters.text(9),
+        meters.text(10),
         taints(v),
         version.into(),
     ]

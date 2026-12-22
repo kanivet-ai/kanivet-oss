@@ -457,6 +457,7 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
             .child(tool("shortcuts", "Keyboard shortcuts", &i::SHORTCUTS, p)
                 .on_press(|s: &mut Workspace| {
                     s.shortcut_query = TextEdit::default();
+                    s.bindings.cancel();
                     s.shortcuts_open = true;
                 }))
             .child(el().w(2.))
@@ -1171,7 +1172,14 @@ fn resource_row(s: &Workspace, p: P, item: &Item, cols: &[Column], w: f32, n: us
         let check = key.clone();
         let cell = if let Some(Sort::Field(index)) = sort {
             let value = resources::display(item, index, name, fixture::clock(s));
-            label(&value, 12.5, 400., fg).help(value.clone())
+            if resources::LOAD_COLUMNS.contains(&index)
+                && let Some(meters) = &item.node_meters
+            {
+                table_view::node_meter(meters, index, &value, p, fg, selected)
+                    .key(key_in(id, &format!("node-load-{n}-{index}")))
+            } else {
+                label(&value, 12.5, 400., fg).help(value.clone())
+            }
         } else {
             match name {
                 "" => area(key_in(id, &format!("check-{n}")), "Select row", p)
@@ -1539,7 +1547,7 @@ fn detail(s: &Workspace, item: &Item, p: P, w: f32) -> El {
         .px(15.)
         .gap(4.)
         .child(pair(
-            if k == POD {
+            if Desk::log_resource(k).is_some() {
                 action("logs", "Logs", Some(&i::LOG), p).on_press(|s: &mut Workspace| s.show_logs())
             } else {
                 action("refresh", "Refresh", Some(&i::LOG), p).on_press(|s: &mut Workspace| {
@@ -2072,9 +2080,10 @@ fn dock(s: &Workspace, item: &Item, p: P, w: f32, h: f32, center: Bounds, center
     let mut find = search(
         field(&t.query, "log-search", "Find in logs…  (⌘F)", p, 24.)
             .on_key_preview(|s: &mut Workspace, e: &rune::KeyEvent, tx: &mut rune::Tx| {
-                match e.key {
-                    Key::Enter => goto_match(s, e.mods.shift, tx),
-                    Key::Escape => clear_log_search(s),
+                match s.bindings.resolve("logs.", e) {
+                    Some("logs.next") => goto_match(s, false, tx),
+                    Some("logs.prev") => goto_match(s, true, tx),
+                    _ if e.key == Key::Escape => clear_log_search(s),
                     _ => return false,
                 }
                 true
@@ -2270,11 +2279,16 @@ fn dock(s: &Workspace, item: &Item, p: P, w: f32, h: f32, center: Bounds, center
         );
     toolbar = toolbar.child(row().h(25.).w_full().scroll_x().child(filters));
     let show_time = s.timestamps;
+    let source_width = if d.current().kind != POD {
+        (w * 0.24).clamp(72., 140.)
+    } else {
+        0.
+    };
     let count = rows.records.len();
     let content_width = if s.wrap {
         w
     } else {
-        w.max(rows.max_width + if show_time { 94. } else { 0. })
+        w.max(rows.max_width + source_width + if show_time { 94. } else { 0. })
     };
     // Unwrapped rows are already indexed. Only wrapping needs a mapping from a
     // visual row back to a byte range in the original UTF-8 message.
@@ -2282,7 +2296,7 @@ fn dock(s: &Workspace, item: &Item, p: P, w: f32, h: f32, center: Bounds, center
     if s.wrap {
         for (pos, &(n, l, _)) in rows.records.iter().enumerate() {
             let (_, msg) = parts(t.feed.log.line(n).unwrap().text());
-            let columns = log_columns(w, l, show_time);
+            let columns = log_columns((w - source_width).max(0.), l, show_time);
             visual.extend(segments(msg, columns).map(|range| (pos, range)));
         }
     }
@@ -2371,6 +2385,19 @@ fn dock(s: &Workspace, item: &Item, p: P, w: f32, h: f32, center: Bounds, center
                             r = r.child(
                                 mono(if continued { "" } else { stamp }, 11., 400., p.dim).w(94.),
                             )
+                        }
+                        if source_width > 0. {
+                            let source = line.text().splitn(3, "  ").nth(1).unwrap_or_default();
+                            let pod = source.split('/').next().unwrap_or_default();
+                            let short = pod
+                                .rmatch_indices('-')
+                                .nth(1)
+                                .map_or(pod, |(pos, _)| &pod[pos + 1..]);
+                            r = r.child(
+                                mono(if continued { "" } else { short }, 11., 400., p.blue)
+                                    .w(source_width)
+                                    .help(source.to_owned()),
+                            );
                         }
                         r.child(
                             mono(
@@ -2543,6 +2570,8 @@ fn dock(s: &Workspace, item: &Item, p: P, w: f32, h: f32, center: Bounds, center
         .child(hline(p))
         .child(footer)
 }
+#[path = "feature_tour_view.rs"]
+mod feature_tour_view;
 pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     let (w, h) = cx.window_size();
     let p = colors(s.dark.unwrap_or(cx.system_dark()));
@@ -2739,6 +2768,9 @@ pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     }
     if s.mcp.open {
         root = root.child(external_mcp::settings(s, p, w, h));
+    }
+    if let Some(tour) = feature_tour_view::overlay(s, cx, p) {
+        root = root.child(tour);
     }
     root
 }

@@ -508,6 +508,8 @@ fn popover(f: &Panel, p: P, w: f32, h: f32) -> El {
     let height = (h - 90.).clamp(72., 438.);
     el().absolute(0., 0.)
         .size(w, h)
+        .key("graph-dismiss-filter")
+        .label("Close topology filters")
         .on_press(|s: &mut Workspace| s.panel.graph.menu = false)
         .child(
             col()

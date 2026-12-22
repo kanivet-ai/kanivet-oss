@@ -34,9 +34,13 @@ The result's `distinctTargets` counts unique activated selectors. Some are input
 
 The initial 156-step plan produced 117 passes, five failed outcomes and 34 blocked steps, including dependent steps stopped after a failure. The following observations refine the replay.
 
-- Manage Groups renders Cancel as an icon with a title. Cloud Accounts opens on pointer-down, which consumes the later click. Its sole pointer-down exception requires the account list to appear.
+- Manage Groups renders Cancel as an icon with a title. Cloud Accounts opens on pointer-down, which consumes the later click. The original pointer-down exception requires the account list to appear.
 - Sorting shows uppercase headers. Specification starts expanded. More keeps a hidden menu mounted. Closing a split leaves a close button on the remaining pane, so the check counts pane leaves.
 - A new log search starts with no selection. Next jumps to the last match, wraps around on another Next, and Previous returns to the last match.
 - Integrations has only Helm in this fixture. A disabled integration is needed to exercise the two Not detected transitions. They remain listed as unavailable. Added separate journeys for New Tab and shortcut search, and checked Follow latest after match navigation.
 
 Actions that require a live connection, unrepresented fixture states, other window sizes, keyboard navigation and visual equivalence remain separate checks. The replay verifies the named state changes in the reference renderer only.
+
+## 0.12 replay
+
+The full reference run now covers 25 journeys with 183 confirmed clicks and three pointer-down activations, including two Network target selections. The matcher hovers before locating the input or edit control and checks the real activation target. The shortcut editor enters capture mode, then cancels. Network checks all four tabs, selects both targets and verifies the cached-path verdict. The fixture captures navigation history in memory, and uses synthetic targets, coverage, flows and path data. The network guard stays active throughout the run.

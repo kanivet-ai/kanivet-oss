@@ -2,6 +2,15 @@ use super::*;
 use crate::inspection::Link;
 use serde_json::Value;
 
+#[path = "inspector_charts.rs"]
+mod inspector_charts;
+
+#[path = "inspector_resources.rs"]
+mod inspector_resources;
+
+#[path = "health_resource.rs"]
+mod health_resource;
+
 #[path = "inspector_rbac.rs"]
 mod inspector_rbac;
 
@@ -40,12 +49,36 @@ pub(super) fn properties(s: &Workspace, item: &Item, p: P) -> El {
     let data = match &d.detail {
         Some(Ok(v)) => v,
         Some(Err(e)) => return body.child(label(e, 12., 500., p.red)),
-        None => return body.child(label("Loading…", 12., 400., p.sub)),
+        None => return body.child(inspector_resources::skeleton(s, &item.ns, &item.uid, p)),
     };
     let group = || group_for(p);
     let divider = || line(p);
-    body = body.child(metadata(s, data, Some(item), p));
     let kind = d.current().kind;
+    let specialized = matches!(
+        kind.1,
+        "endpoints" | "secrets" | "customresourcedefinitions" | "nodes" | "configmaps"
+    );
+    if specialized {
+        let m = &data["metadata"];
+        if item.uid.is_empty()
+            || val(m, "uid") != item.uid
+            || val(m, "name") != item.name
+            || val(m, "namespace") != item.ns
+            || val(data, "kind") != kind.3
+            || val(data, "apiVersion") != kind.api_version()
+        {
+            return body.child(paragraph("Resource changed. Refresh the list.", p.red));
+        }
+        body = body.child(inspector_resources::details(s, data, Some(item), p));
+    } else {
+        body = body.child(metadata(s, data, Some(item), p));
+    }
+    if !matches!(kind.3, "Node" | "Pod") && crate::inspection::series::supports(kind.3) {
+        body = body.child(inspector_charts::card(s, data, p));
+    }
+    if let Some(health) = health_resource::resource_section(s, p) {
+        body = body.child(health);
+    }
     let rbac = kind.2 == "rbac.authorization.k8s.io";
     if rbac {
         if s.selected_rbac().is_none() {
@@ -65,48 +98,38 @@ pub(super) fn properties(s: &Workspace, item: &Item, p: P) -> El {
         body = body
             .child(detail)
             .child(inspector_rbac::probe(s, binding, p));
-    } else if kind != POD {
+    } else if kind != POD && !specialized {
         body = body.child(section(s, "resource", kind.3, center::kind_icon(kind), p));
     }
-    if kind != POD && !rbac && s.section_open("resource") {
+    if kind != POD && !rbac && !specialized && s.section_open("resource") {
         let mut card = group();
-        if kind.1 == "configmaps" {
-            let mut keys: Vec<_> = ["data", "binaryData"]
-                .into_iter()
-                .filter_map(|k| data[k].as_object())
-                .flat_map(|m| m.keys())
-                .collect();
-            keys.sort();
-            card = card.child(prop("Keys", &keys.len().to_string(), p.sub, p));
-            for key in keys {
-                card = card.child(divider()).child(prop("Key", key, p.fg, p));
+        if resources::schema(kind).is_empty() {
+            card = card
+                .child(prop("Ready", &item.ready, p.sub, p))
+                .child(divider())
+                .child(prop("Status", &item.status, p.sub, p));
+        }
+        for (index, &(name, _)) in resources::schema(kind).iter().enumerate() {
+            if index > 0 {
+                card = card.child(divider());
             }
-        } else {
-            if resources::schema(kind).is_empty() {
-                card = card
-                    .child(prop("Ready", &item.ready, p.sub, p))
-                    .child(divider())
-                    .child(prop("Status", &item.status, p.sub, p));
-            }
-            for (index, &(name, _)) in resources::schema(kind).iter().enumerate() {
-                if index > 0 {
-                    card = card.child(divider());
-                }
-                let value = if kind.1 == "ingresses" && name == "Ports" {
-                    if list(&data["spec"], "tls").is_empty() {
-                        "80".to_owned()
-                    } else {
-                        "80, 443".to_owned()
-                    }
+            let value = if kind.1 == "ingresses" && name == "Ports" {
+                if list(&data["spec"], "tls").is_empty() {
+                    "80".to_owned()
                 } else {
-                    resources::display(item, index, name, fixture::clock(s))
-                };
-                card = card.child(prop(name, &value, p.sub, p).help(value.clone()));
-            }
+                    "80, 443".to_owned()
+                }
+            } else {
+                resources::display(item, index, name, fixture::clock(s))
+            };
+            card = card.child(prop(name, &value, p.sub, p).help(value.clone()));
         }
         body = body.child(card).child(el().h(14.)).child(hline(p));
     }
-    if kind == POD {
+    if !s.demo && kind == POD {
+        body = body.child(inspector_charts::card(s, data, p));
+    }
+    if s.demo && kind == POD {
         body = body.child(section(s, "metrics", "Metrics", &i::CHART, p));
         if !s.section_open("metrics") {
             body = body.child(el().h(14.)).child(hline(p));
@@ -171,13 +194,27 @@ pub(super) fn properties(s: &Workspace, item: &Item, p: P) -> El {
             .child(el().h(14.))
             .child(hline(p));
     }
+    if kind.3 == "Service" && !list(&data["spec"], "ports").is_empty() {
+        body = body.child(section(s, "ports", "Ports", &i::NETWORK, p));
+        if s.section_open("ports") {
+            let mut rows = group_for(p);
+            for (index, port) in list(&data["spec"], "ports").iter().enumerate() {
+                rows = rows.child(port_row(s, data, port, format!("service-{index}"), p));
+            }
+            body = body.child(rows).child(el().h(14.)).child(divider());
+        }
+    }
     if kind == POD {
         body = body
             .child(permissions(s, p))
             .child(containers(s, data, p))
+            .child(inspector_resources::pod_maps(s, data, p))
             .child(specification(s, data, p));
     }
-    body = body.child(conditions(s, data, p));
+    body = body.child(panels::resource_reports(s, data, p));
+    if kind.1 != "customresourcedefinitions" {
+        body = body.child(conditions(s, data, p));
+    }
     if matches!(&d.events,Some(Ok(v)) if v.as_array().is_none_or(|a|a.is_empty())) {
         return body;
     }
@@ -412,6 +449,7 @@ fn metadata(s: &Workspace, data: &Value, item: Option<&Item>, p: P) -> El {
                     p,
                 ));
             }
+            rows.extend(inspector_resources::host_rows(s, p));
             let ip = val(&data["status"], "podIP");
             if !ip.is_empty() {
                 rows.push(prop("Pod IP", ip, p.sub, p));
@@ -504,6 +542,81 @@ fn token(title: &str, ink: Color) -> El {
         .radius(5.)
         .fill(ink.alpha(0.16))
         .child(label(title, 11., 500., ink))
+}
+fn port_row(s: &Workspace, detail: &Value, port: &Value, key: String, p: P) -> El {
+    use actions::inline_forwards::Target;
+    let protocol = port["protocol"].as_str().unwrap_or("TCP");
+    let mut name = if detail["kind"] == "Service" {
+        let mut title = format!("{}", port["port"]);
+        if !port["targetPort"].is_null() {
+            title.push_str(&format!(
+                " → {}",
+                port["targetPort"].to_string().trim_matches('"')
+            ))
+        }
+        title
+    } else {
+        format!("{}", port["containerPort"])
+    };
+    name.push_str(&format!(" / {protocol}"));
+    if !val(port, "name").is_empty() {
+        name.push_str(&format!(" · {}", val(port, "name")))
+    }
+    let mut item = row()
+        .w_full()
+        .h(35.)
+        .center_y()
+        .px(14.)
+        .gap(8.)
+        .child(label("Port", 12., 400., p.sub))
+        .child(space())
+        .child(label(name, 12., 400., p.fg));
+    if let Some(target) = Target::from_detail(&s.desk.current().cluster, detail, port) {
+        let current = s.forwards.find(&target);
+        let expected = current.map(|r| (val(r, "id").to_owned(), r["active"] == true));
+        let active = current.is_some_and(|r| r["active"] == true);
+        let disabled =
+            s.demo || !s.forwards.ready(&target) || current.is_some_and(|r| r["busy"] == true);
+        let text = if current.is_some_and(|r| r["busy"] == true) {
+            "…".to_owned()
+        } else if active {
+            current.unwrap()["localPort"].to_string()
+        } else {
+            "Forward".to_owned()
+        };
+        let hint = if active {
+            format!("Stop forwarding 127.0.0.1:{text}")
+        } else {
+            "Forward port and manage it in Network → Port forwards".into()
+        };
+        item = item.child(
+            area(format!("inline-forward-{key}"), &hint, p)
+                .help(hint)
+                .h(24.)
+                .px(8.)
+                .fill(p.ctrl)
+                .disabled(disabled)
+                .child(label(
+                    text,
+                    12.,
+                    500.,
+                    if disabled {
+                        p.dim
+                    } else if active {
+                        p.green
+                    } else {
+                        p.blue
+                    },
+                ))
+                .on_press(move |s: &mut Workspace| {
+                    s.inline_forward(
+                        &target,
+                        expected.as_ref().map(|(id, active)| (id.as_str(), *active)),
+                    )
+                }),
+        );
+    }
+    item
 }
 fn containers(s: &Workspace, data: &Value, p: P) -> El {
     let entries = [
@@ -637,13 +750,8 @@ fn containers(s: &Workspace, data: &Value, p: P) -> El {
                         }
                     }
                 }
-                for port in list(c, "ports") {
-                    sub = sub.child(prop(
-                        "Port",
-                        &format!("{} / {}", port["containerPort"], val(port, "protocol")),
-                        p.fg,
-                        p,
-                    ))
+                for (index, port) in list(c, "ports").iter().enumerate() {
+                    sub = sub.child(port_row(s, data, port, format!("{name}-{index}"), p))
                 }
                 for (key, title) in [("command", "Command"), ("args", "Arguments")] {
                     if !list(c, key).is_empty() {
@@ -719,7 +827,7 @@ fn specification(s: &Workspace, data: &Value, p: P) -> El {
                 .child(label("Port forwards", 12., 500., p.blue))
                 .child(space())
                 .child(pic(&i::RIGHT, 13., p.sub))
-                .on_press(|s: &mut Workspace| s.open_panel(Page::Network)),
+                .on_press(|s: &mut Workspace| s.open_forwards()),
         );
         body = body.child(card)
     }
@@ -839,8 +947,19 @@ pub(super) fn linked(s: &Workspace, link: &Link, p: P, w: f32) -> El {
                 .child(inspector_rbac::binding(s, v, p))
                 .child(inspector_rbac::probe(s, true, p));
         }
+        Some(Ok(v)) if matches!(link.kind.as_str(), "ConfigMap" | "Node") => {
+            body = body
+                .child(inspector_resources::details(s, v, None, p))
+                .child(conditions(s, v, p));
+        }
         Some(Ok(v)) => {
             body = body.child(metadata(s, v, None, p));
+            if crate::inspection::series::supports(&link.kind) {
+                body = body.child(inspector_charts::card(s, v, p));
+            }
+            if link.kind == "Pod" {
+                body = body.child(inspector_resources::pod_maps(s, v, p));
+            }
             if link.kind == "ServiceAccount" {
                 body = body.child(permissions(s, p))
             }
@@ -895,7 +1014,14 @@ pub(super) fn linked(s: &Workspace, link: &Link, p: P, w: f32) -> El {
             body = body.child(conditions(s, v, p));
         }
         Some(Err(e)) => body = body.child(paragraph(e, p.red)),
-        None => body = body.child(paragraph("Loading…", p.sub)),
+        None => {
+            body = body.child(inspector_resources::skeleton(
+                s,
+                &link.namespace,
+                &link.uid,
+                p,
+            ))
+        }
     }
     col()
         .w(w)

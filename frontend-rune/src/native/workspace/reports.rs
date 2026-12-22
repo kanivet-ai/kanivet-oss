@@ -1,6 +1,16 @@
 //! Native views of the reports served by Kanivet's shared Go services.
 use super::*;
 
+#[path = "changes.rs"]
+mod changes;
+
+#[path = "cost.rs"]
+mod cost;
+#[path = "health.rs"]
+pub(super) mod health;
+#[path = "reports_security.rs"]
+pub(super) mod security;
+
 fn first<'a>(item: &'a Value, keys: &[&str]) -> &'a str {
     keys.iter()
         .map(|k| val(item, k))
@@ -26,7 +36,7 @@ fn section(name: &str, key: &'static str, selected: &str, p: P) -> El {
             s.panel.section = key.into();
             s.panel.filter = TextEdit::default();
             s.panel.second = TextEdit::default();
-            if matches!(s.panel.page, Access | FinOps) {
+            if s.panel.page == Access {
                 s.panel.data = Value::Null;
                 s.panel_load()
             }
@@ -307,28 +317,32 @@ const ISSUE_GROUPS: [(&str, &str); 4] = [
 ];
 
 fn issue_group_header(key: &'static str, title: &str, count: usize, hidden: bool, p: P) -> El {
-    area(format!("issues-group-{key}"), &format!("{title} {count}"), p)
-        .w_full()
-        .h(30.)
-        .gap(7.)
-        .px(8.)
-        .child(pic(if hidden { &i::RIGHT } else { &i::DOWN }, 12., p.sub))
-        .child(dot(
-            7.,
-            if key == "info" {
-                p.blue
-            } else {
-                status(key, p)
-            },
-        ))
-        .child(label(title, 13., 600., p.fg))
-        .child(label(count.to_string(), 12., 500., p.dim))
-        .on_press(move |s: &mut Workspace| {
-            let hidden = &mut s.panel.issue_hidden;
-            if !hidden.remove(key) {
-                hidden.insert(key);
-            }
-        })
+    area(
+        format!("issues-group-{key}"),
+        &format!("{title} {count}"),
+        p,
+    )
+    .w_full()
+    .h(30.)
+    .gap(7.)
+    .px(8.)
+    .child(pic(if hidden { &i::RIGHT } else { &i::DOWN }, 12., p.sub))
+    .child(dot(
+        7.,
+        if key == "info" {
+            p.blue
+        } else {
+            status(key, p)
+        },
+    ))
+    .child(label(title, 13., 600., p.fg))
+    .child(label(count.to_string(), 12., 500., p.dim))
+    .on_press(move |s: &mut Workspace| {
+        let hidden = &mut s.panel.issue_hidden;
+        if !hidden.remove(key) {
+            hidden.insert(key);
+        }
+    })
 }
 
 fn issue_row(n: usize, v: &Value, f: &Panel, p: P) -> El {
@@ -397,12 +411,15 @@ fn issue_row(n: usize, v: &Value, f: &Panel, p: P) -> El {
             };
         }));
     if open {
-        block = block.child(description(v, p).key(format!("issue-details-{n}")));
+        block = block
+            .child(description(v, p).key(format!("issue-details-{n}")))
+            .child(health::case_actions(n, v, p));
     }
     block
 }
 
-fn issues(f: &Panel, p: P) -> El {
+fn issues(s: &Workspace, p: P) -> El {
+    let f = &s.panel;
     let entries = list(&f.data, "issues");
     let q = f.filter.text.to_lowercase();
     let mut grouped: [Vec<(usize, &Value)>; 4] = Default::default();
@@ -462,6 +479,9 @@ fn issues(f: &Panel, p: P) -> El {
         );
     }
     let mut results = col().w_full().gap(4.);
+    if let Some(shelf) = health::shelf(s, p) {
+        results = results.child(shelf);
+    }
     if matched == 0 {
         let (key, title) = if f.data.is_null() && !f.error.is_empty() {
             ("issues-load-error", "Could not load issues")
@@ -505,13 +525,15 @@ fn issues(f: &Panel, p: P) -> El {
     body
 }
 
-pub(super) fn render(f: &Panel, p: P) -> El {
-    let data = if matches!(f.page, Certificates | FinOps | Rightsizing) {
-        &f.data["data"]
-    } else {
-        &f.data
-    };
+pub(super) fn render(s: &Workspace, p: P) -> El {
+    let f = &s.panel;
+    let data = &f.data;
     let mut body = fill().gap(8.);
+    if matches!(f.page, Changes | Incidents)
+        && let Some(link) = health::case_link(s, p)
+    {
+        body = body.child(link);
+    }
     let default = match f.page {
         Access => {
             body = body.child(choose(
@@ -552,58 +574,9 @@ pub(super) fn render(f: &Panel, p: P) -> El {
             }
             "subjects"
         }
-        FinOps => {
-            let summary = &data["summary"];
-            if let Some(cost) = summary["monthlyCost"].as_f64() {
-                body = body.child(label(
-                    format!(
-                        "Estimated monthly cost   $ {cost:.2}     ·     {} nodes     ·     {} pods",
-                        inventory::num(summary, "nodeCount"),
-                        inventory::num(summary, "podCount")
-                    ),
-                    15.,
-                    600.,
-                    p.fg,
-                ));
-            }
-            body = body.child(choose(
-                f,
-                p,
-                &[
-                    ("Namespaces", "namespaces"),
-                    ("Nodes", "nodes"),
-                    ("Pods", "pods"),
-                    ("Workloads", "workloads"),
-                    ("Recommendations", "recommendations"),
-                ],
-            ));
-            "namespaces"
-        }
-        Rightsizing => {
-            let mut profiles = bar();
-            for choice in ["conservative", "balanced", "aggressive", "7d", "14d", "28d"] {
-                let selected = f.metric == choice || f.range == choice;
-                profiles = profiles.child(
-                    button(&format!("sizing-{choice}"), choice, p)
-                        .fill(if selected { p.blue.alpha(0.28) } else { p.ctrl })
-                        .on_press(move |s: &mut Workspace| {
-                            if choice.ends_with('d') && choice.as_bytes()[0].is_ascii_digit() {
-                                s.panel.range = choice.into()
-                            } else {
-                                s.panel.metric = choice.into()
-                            }
-                            s.panel.second = TextEdit::default();
-                            s.panel_load()
-                        }),
-                );
-            }
-            body = body.child(profiles);
-            if let Some(reason) = data["message"].as_str() {
-                body = body.child(label(reason, 12., 500., p.sub))
-            }
-            "workloads"
-        }
-        Issues => return issues(f, p),
+        FinOps | Rightsizing => return cost::render(f, p),
+        Issues => return issues(s, p),
+        Audit if f.section == "cis" => return health::cis(s, p),
         Audit => {
             body = body
                 .child(label(
@@ -616,65 +589,25 @@ pub(super) fn render(f: &Panel, p: P) -> El {
                     600.,
                     p.fg,
                 ))
-                .child(choose(
-                    f,
-                    p,
-                    &[
-                        ("Findings", "findings"),
-                        ("Checks", "checks"),
-                        ("Namespaces", "namespaces"),
-                    ],
-                ));
+                .child(
+                    choose(
+                        f,
+                        p,
+                        &[
+                            ("Findings", "findings"),
+                            ("Checks", "checks"),
+                            ("Namespaces", "namespaces"),
+                        ],
+                    )
+                    .child(
+                        button("report-cis", "CIS benchmark", p)
+                            .on_press(Workspace::health_open_cis),
+                    ),
+                );
             "findings"
         }
-        Upgrade => {
-            let mut select = bar().child(label(
-                format!(
-                    "Kubernetes {}     →    {}",
-                    val(data, "currentVersion"),
-                    val(data, "targetVersion")
-                ),
-                13.,
-                600.,
-                p.fg,
-            ));
-            for target in list(data, "availableTargets")
-                .iter()
-                .filter_map(Value::as_str)
-                .take(6)
-            {
-                let value = target.to_owned();
-                select = select.child(button(&format!("target-{target}"), target, p).on_press(
-                    move |s: &mut Workspace| {
-                        s.panel.namespace = value.clone();
-                        s.panel.data = Value::Null;
-                        s.panel.second = TextEdit::default();
-                        s.panel_load()
-                    },
-                ))
-            }
-            body = body.child(select).child(choose(
-                f,
-                p,
-                &[
-                    ("Checks", "checks"),
-                    ("APIs", "apis"),
-                    ("Nodes", "nodes"),
-                    ("CRDs", "crds"),
-                ],
-            ));
-            "checks"
-        }
-        Certificates => "certificates",
-        Incidents => {
-            body = body.child(label(
-                "Opening this timeline starts local event history for the selected cluster.",
-                12.,
-                500.,
-                p.sub,
-            ));
-            "entries"
-        }
+        Upgrade | Certificates => return security::render(f, p),
+        Incidents | Changes => return changes::render(s, p, body),
         _ => "entries",
     };
     let section = if f.section.is_empty() {
@@ -710,8 +643,6 @@ pub(super) fn render(f: &Panel, p: P) -> El {
         let obj = match f.page {
             Access if v["subject"].is_object() => &v["subject"],
             Audit if v["resource"].is_object() => &v["resource"],
-            Certificates => &v["owner"],
-            Changes => &v["subject"],
             _ => v,
         };
         let severity = first(v, &["status", "severity", "source", "verdict"]);
@@ -730,7 +661,7 @@ pub(super) fn render(f: &Panel, p: P) -> El {
             ],
         )
         .to_owned();
-        let mut subtitle = resource(obj);
+        let subtitle = resource(obj);
         let mut side = first(
             v,
             &[
@@ -753,32 +684,6 @@ pub(super) fn render(f: &Panel, p: P) -> El {
                     title = first(v, &["message", "description", "risk"]).to_owned()
                 }
             }
-            Rightsizing => {
-                title = val(v, "name").to_owned();
-                side = val(v, "confidence").into()
-            }
-            FinOps => {
-                title = first(
-                    v,
-                    &[
-                        "nodeName",
-                        "podName",
-                        "workloadName",
-                        "resource",
-                        "name",
-                        "namespace",
-                        "type",
-                    ],
-                )
-                .to_owned();
-                subtitle = first(v, &["description", "instanceType", "kind", "namespace"]).into();
-                if let Some(cost) = v["monthlyCost"].as_f64() {
-                    side = format!("$ {cost:.2} / mo");
-                }
-                if v["priceMissing"] == true {
-                    side = "Price unavailable".into()
-                }
-            }
             Audit if section == "checks" => {
                 side = format!(
                     "{} failed    {} passed",
@@ -793,15 +698,6 @@ pub(super) fn render(f: &Panel, p: P) -> El {
                     inventory::num(v, "resources")
                 )
             }
-            Certificates => {
-                if title.is_empty() {
-                    title = val(obj, "name").to_owned()
-                }
-                if v["notAfter"].is_string() || v["daysLeft"].is_number() {
-                    side = format!("{} days left", v["daysLeft"])
-                }
-            }
-            Incidents => title = val(v, "reason").to_owned(),
             _ => {}
         }
         if !q.is_empty()
@@ -856,7 +752,7 @@ pub(super) fn render(f: &Panel, p: P) -> El {
         }
         results = results.child(item);
         if open {
-            results = results.child(if matches!(f.page, FinOps | Rightsizing | Access) {
+            results = results.child(if f.page == Access {
                 inspect(v, p).h(212.)
             } else {
                 description(v, p)

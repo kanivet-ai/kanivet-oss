@@ -486,3 +486,62 @@ mod tests {
         assert!(rt.find("loading-resources").is_some());
     }
 }
+
+// Electron NodeLoadMeter uses pressure colors for usage alone. A fully
+// requested node can still be healthy and requests can exceed allocatable.
+pub(super) fn node_meter(
+    meters: &resources::NodeMeters,
+    column: usize,
+    value: &str,
+    p: P,
+    ink: Color,
+    selected: bool,
+) -> El {
+    let Some(percent) = meters.percent(column) else {
+        return label("-", 12.5, 400., if selected { ink } else { p.sub })
+            .help(meters.help(column));
+    };
+    let usage = matches!(column, 6 | 8);
+    let color = if !usage {
+        p.blue
+    } else if percent >= 90. {
+        p.red
+    } else if percent >= 75. {
+        p.orange
+    } else {
+        p.green
+    };
+    let mut bar =
+        row()
+            .w(24.)
+            .h(4.)
+            .radius(2.)
+            .fill(if selected { WHITE.alpha(0.26) } else { p.ctrl });
+    if percent > 0. {
+        bar = bar.child(
+            el().w((percent.min(100.) * 0.24) as f32)
+                .h(4.)
+                .radius(2.)
+                .fill(if selected && !usage { WHITE } else { color }),
+        );
+    }
+    row()
+        .min_w(0.)
+        .center_y()
+        .gap(5.)
+        .help(meters.help(column))
+        .child(bar)
+        .child(
+            label(
+                value,
+                12.5,
+                400.,
+                if usage && percent >= 90. && !selected {
+                    p.red
+                } else {
+                    ink
+                },
+            )
+            .font(TextStyle::new(12.5, 400.).features("'tnum' 1")),
+        )
+}

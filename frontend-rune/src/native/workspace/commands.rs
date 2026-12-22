@@ -100,6 +100,7 @@ pub(crate) fn commands(s: &Workspace) -> Vec<Command> {
 }
 fn dismiss(s: &mut Workspace) {
     s.commands = None;
+    s.bindings.cancel();
     s.shortcuts_open = false
 }
 pub(super) fn modal(s: &Workspace, p: P, w: f32, h: f32) -> El {
@@ -238,6 +239,17 @@ pub(super) fn modal(s: &Workspace, p: P, w: f32, h: f32) -> El {
                 .pr(14.)
                 .child(label("Keyboard Shortcuts", 15., 600., p.fg))
                 .child(space())
+                .child(
+                    area("reset-shortcuts", "Reset all to defaults", p)
+                        .gap(5.)
+                        .h(26.)
+                        .px(8.)
+                        .child(pic(&i::BULK_REFRESH, 14., p.sub))
+                        .child(label("Reset All", 12., 500., p.sub))
+                        .on_press(|s: &mut Workspace| {
+                            s.bindings.confirm = Some(bindings::Confirmation::Reset)
+                        }),
+                )
                 .child(tool("close-shortcuts", "Close", &i::X, p).on_press(dismiss)),
         );
         let query = s.shortcut_query.text.to_lowercase();
@@ -268,99 +280,182 @@ pub(super) fn modal(s: &Workspace, p: P, w: f32, h: f32) -> El {
             .child(hline(p))
             .child(row().h(48.).w_full().center_y().px(20.).child(input))
             .child(hline(p));
-        // Keep this list limited to bindings dispatched by the native workspace.
-        const GROUPS: &[(&str, &[(&str, &str)])] = &[
-            (
-                "Tree",
-                &[
-                    ("/", "Focus tree search"),
-                    ("⌘ F", "Focus tree search (alt)"),
-                    ("⌥ ↵", "Open in split pane"),
-                    ("J", "Navigate tree (j)"),
-                    ("K", "Navigate tree (k)"),
-                    ("↓", "Navigate tree (down)"),
-                    ("↑", "Navigate tree (up)"),
-                    ("⌃ D", "Navigate tree (ctrl+d)"),
-                    ("⌃ U", "Navigate tree (ctrl+u)"),
-                    ("H", "Collapse / go to parent"),
-                    ("←", "Collapse / go to parent (arrow)"),
-                    ("L", "Expand / go to first child"),
-                    ("→", "Expand / go to first child (arrow)"),
-                    ("↵", "Open resource"),
-                ],
-            ),
-            (
-                "Resource List",
-                &[
-                    ("↓", "Navigate list (down)"),
-                    ("↑", "Navigate list (up)"),
-                    ("⌘ R", "Refresh"),
-                    ("⌘ \\", "Split vertically"),
-                    ("⌘ ⇧ \\", "Split horizontally"),
-                ],
-            ),
-            (
-                "Tabs",
-                &[
-                    ("⌘ T", "New tab"),
-                    ("⌘ W", "Close tab"),
-                    ("⌘ ⇧ W", "Close all tabs"),
-                    ("⌘ ⌥ T", "Close other tabs"),
-                    ("⌘ [", "Back"),
-                    ("⌘ ]", "Forward"),
-                ],
-            ),
-            (
-                "Logs and terminal",
-                &[
-                    ("⌘ F", "Find"),
-                    ("↵", "Next match"),
-                    ("⇧ ↵", "Previous match"),
-                ],
-            ),
-            (
-                "General",
-                &[("⌘ K", "Search"), ("⌘ J", "Ask AI"), ("esc", "Close")],
-            ),
-        ];
+        let shortcuts = &s.bindings;
+        let editing = shortcuts.editing;
+        content =
+            content.on_key_preview(|s: &mut Workspace, e: &rune::KeyEvent, tx: &mut rune::Tx| {
+                if s.bindings.capture(e) {
+                    return true;
+                }
+                if e.is_command('f') {
+                    tx.focus("shortcut-search", false);
+                    return true;
+                }
+                false
+            });
+        if let Some(confirm) = shortcuts.confirm {
+            let reset = confirm == bindings::Confirmation::Reset;
+            let mut box_ = col().padding(20.).w_full().gap(10.).child(label(
+                if reset {
+                    "Reset all shortcuts to defaults?"
+                } else {
+                    "This shortcut conflicts with"
+                },
+                15.,
+                600.,
+                p.fg,
+            ));
+            if !reset {
+                for b in shortcuts.conflicts() {
+                    box_ = box_.child(label(
+                        format!("{} ({})", b.label, b.group),
+                        13.,
+                        400.,
+                        p.sub,
+                    ));
+                }
+            }
+            content = content.child(
+                box_.child(
+                    row()
+                        .w_full()
+                        .gap(8.)
+                        .child(space())
+                        .child(
+                            area("cancel-shortcut-confirm", "Cancel", p)
+                                .h(28.)
+                                .px(10.)
+                                .fill(p.ctrl)
+                                .child(label("Cancel", 12., 500., p.fg))
+                                .on_press(|s: &mut Workspace| s.bindings.confirm = None),
+                        )
+                        .child(
+                            area("accept-shortcut-confirm", "Confirm", p)
+                                .h(28.)
+                                .px(10.)
+                                .fill(p.blue)
+                                .child(label(
+                                    if reset { "Reset All" } else { "Proceed anyway" },
+                                    12.,
+                                    500.,
+                                    WHITE,
+                                ))
+                                .on_press(|s: &mut Workspace| s.bindings.accept()),
+                        ),
+                ),
+            );
+            return el()
+                .absolute(0., 0.)
+                .size(w, h)
+                .fill(rgb(0x000000).alpha(0.38))
+                .child(content);
+        }
         let mut choices = col().w_full().px(20.).pt(16.).pb(20.).gap(16.);
         let mut height = 36.;
         let mut groups = 0;
-        for &(name, keys) in GROUPS {
-            let category_match = name.to_lowercase().contains(&query);
+        for chunk in bindings::ALL.chunk_by(|a, b| a.group == b.group) {
+            let name = chunk[0].group;
             let mut list = col()
                 .w_full()
                 .radius(10.)
                 .fill(p.card)
                 .child(label(name, 11.5, 600., p.sub).h(32.).px(14.));
             let mut count = 0;
-            for &(binding, description) in keys {
-                if !category_match
-                    && !description.to_lowercase().contains(&query)
-                    && !binding.to_lowercase().replace(' ', "").contains(&query)
+            for b in chunk {
+                let current = shortcuts.keys(b);
+                let keys = current.split('+').map(bindings::keycap).collect::<Vec<_>>();
+                if ![b.label, b.default, current, name, &keys.join("")]
+                    .iter()
+                    .any(|part| part.to_lowercase().contains(&query))
                 {
                     continue;
                 }
                 count += 1;
                 let mut item = row()
+                    .hover_group()
                     .w_full()
                     .h(36.)
                     .pl(14.)
-                    .pr(44.)
+                    .pr(10.)
                     .gap(3.)
                     .center_y()
-                    .child(label(description, 12.5, 400., p.fg))
+                    .child(label(b.label, 12.5, 400., p.fg))
                     .child(space());
-                for cap in binding.split_whitespace() {
+                if editing == Some(b.id) {
+                    let conflicts = !shortcuts.conflicts().is_empty();
+                    let draft = shortcuts
+                        .draft
+                        .split('+')
+                        .map(bindings::keycap)
+                        .collect::<Vec<_>>()
+                        .join(" + ");
+                    let ink = if conflicts { p.red } else { p.blue };
+                    if conflicts {
+                        item = item.child(label("Conflicts detected!", 11., 500., ink));
+                    }
+                    item = item
+                        .child(
+                            area("shortcut-capture", "Press keys", p)
+                                .role("textbox")
+                                .px(10.)
+                                .h(26.)
+                                .min_w(110.)
+                                .border(1., ink)
+                                .fill(p.bg)
+                                .child(label(
+                                    if draft.is_empty() {
+                                        "Press keys..."
+                                    } else {
+                                        &draft
+                                    },
+                                    12.,
+                                    500.,
+                                    p.fg,
+                                )),
+                        )
+                        .child(
+                            tool("save-shortcut", "Save (Enter)", &i::TABLE_CHECK, p)
+                                .disabled(shortcuts.draft.is_empty())
+                                .on_press(|s: &mut Workspace| s.bindings.save()),
+                        )
+                        .child(
+                            tool("cancel-shortcut", "Cancel (Esc)", &i::X, p)
+                                .on_press(|s: &mut Workspace| s.bindings.cancel()),
+                        );
+                } else {
+                    for cap in keys {
+                        item = item.child(
+                            el().min_w(18.)
+                                .px(5.)
+                                .h(16.)
+                                .center()
+                                .radius(4.)
+                                .fill(p.ctrl)
+                                .child(label(cap, 10.5, 400., p.sub)),
+                        );
+                    }
                     item = item.child(
-                        el().min_w(18.)
-                            .px(5.)
-                            .h(16.)
+                        area(format!("edit-shortcut-{}", b.id), "Edit shortcut", p)
+                            .size(28., 24.)
                             .center()
-                            .radius(4.)
-                            .fill(p.ctrl)
-                            .child(label(cap, 10.5, 400., p.sub)),
+                            .group_opacity(0., 1.)
+                            .child(pic(&i::EDIT, 13., p.sub))
+                            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                                s.bindings.begin(b);
+                                tx.focus_when_shown("shortcut-capture", true);
+                            }),
                     );
+                    if current != b.default {
+                        item = item.child(
+                            area(format!("reset-shortcut-{}", b.id), "Reset to default", p)
+                                .size(22., 24.)
+                                .center()
+                                .child(pic(&i::BULK_REFRESH, 13., p.sub))
+                                .on_press(move |s: &mut Workspace| {
+                                    s.bindings.custom.remove(b.id);
+                                }),
+                        );
+                    }
                 }
                 list = list.child(hline(p)).child(item);
             }

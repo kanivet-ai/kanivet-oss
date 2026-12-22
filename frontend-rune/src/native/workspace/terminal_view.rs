@@ -197,12 +197,19 @@ fn route(s: &mut Workspace, e: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     let Some(t) = s.panel.console.as_mut() else {
         return false;
     };
-    if console::search::shortcut(e) || (t.find.is_some() && e.key == Key::Escape) {
+    let action = s.bindings.resolve("logs.", e);
+    if action == Some("logs.find") || (t.find.is_some() && e.key == Key::Escape) {
         toggle(s, tx);
         return true;
     }
-    if tx.focused() == Some(FIELD) && e.key == Key::Enter && t.find.is_some() {
-        t.move_find(e.mods.shift);
+    if console::search::shortcut(e) {
+        return true;
+    }
+    if tx.focused() == Some(FIELD)
+        && matches!(action, Some("logs.next" | "logs.prev"))
+        && t.find.is_some()
+    {
+        t.move_find(action == Some("logs.prev"));
         return true;
     }
     tx.focused() == Some("terminal-screen") && t.key(e)

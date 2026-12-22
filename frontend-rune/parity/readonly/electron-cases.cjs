@@ -90,6 +90,8 @@ route('pods', 'shortcuts', 'KeyboardShortcutsEditor.tsx', (s) => {
   s('open', '.tab-bar [aria-label="Keyboard shortcuts"]', exists('.kse-modal'), 'shortcuts');
   s('search', '.kse-search-input', exists('.kse-search-clear'), null, { type: 'logs' });
   s('clear', '.kse-search-clear', gone('.kse-search-clear'));
+  s('edit', '.kse-edit-btn', exists('.kse-edit-input'), 'edit-shortcut-tree.search', { index: 0, hover: true });
+  s('cancel', '.kse-cancel-btn', gone('.kse-edit-input'), 'cancel-shortcut');
   s('close', '.kse-close', gone('.kse-modal'));
 });
 route('pods', 'sections', 'TreeSidebar.tsx', (s) => {
@@ -115,6 +117,23 @@ route('pods', 'tree', 'TreeNode.tsx', (s) => {
     s(key + (open ? '-open' : '-close'), sel, n(label, +open), key);
     s(key + (open ? '-close' : '-open'), sel, n(label, +!open), key);
   }
+});
+route('pods', 'network', 'network/NetworkPage.tsx', (s) => {
+  const view = (name) => '.net-views [role=tab]|' + name;
+  s('open', '.tree-node-label|Network', attr(view('Path check'), 'aria-selected', 'true'), 'Network');
+  for (const [id, label] of [['coverage','Policy coverage'], ['traffic','Traffic'], ['forwards','Port forwards'], ['path','Path check']]) {
+    const sel = view(label);
+    s(id, sel, attr(sel,'aria-selected','true'), 'net-' + id);
+  }
+});
+route('pods', 'path', 'network/TargetPicker.tsx', (s) => {
+  s('open', '.tree-node-label|Network', exists('.net-checker'), 'Network');
+  const from = '.net-picker-input[aria-label="From"]', to = '.net-picker-input[aria-label="To"]';
+  s('from',from, n('.net-picker-option',1),'net-source',{type:'checkout'});
+  s('checkout','.net-picker-option',attr('.net-picker-value','contains','checkout'),'net-target-0',{ index: 0, activation: 'pointerdown' });
+  s('to',to,n('.net-picker-option',1),'net-destination',{type:'cart'});
+  s('cart','.net-picker-option', n('.net-picker-value',2),'net-target-1',{ index: 0, activation: 'pointerdown' });
+  s('check','.net-form button.net-check-btn',n('.net-strip-node',3),'net-check');
 });
 route('pods', 'sorting', 'ResourceTable.tsx', (s) => {
   for (const [index, name] of [
@@ -325,6 +344,8 @@ route('logs', 'review', 'logs/LogViewer.tsx', (s) => {
 });
 // Components responsible for targets outside a route's default source.
 const sources = {
+  'TreeNode.tsx': ['network.open', 'path.open'],
+  'network/PathChecker.tsx': ['path.check'],
   'ClusterSelector.tsx': ['cloud.open', 'cloud.close', 'new-tab.dismiss'],
   'TabBar.tsx': ['shortcuts.show', 'shortcuts.open'],
   'common/ResourceControlsBar.tsx': ['filter.checkout', 'filter.clear'],

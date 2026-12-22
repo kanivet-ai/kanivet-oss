@@ -173,11 +173,11 @@ func nativeMCPRoutes(v *gin.RouterGroup) {
 		return
 	}
 	// Restrict the upstream control surface to explicitly implemented actions.
-	// Client configuration writes and suggestion endpoints remain unavailable.
+	// Allow only listing proposals. Client configuration writes and dismissal remain unavailable.
 	controls := v.Group("", func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 		switch c.Request.Method + " " + c.Request.URL.Path {
-		case "GET /api/v1/mcp/status", "PUT /api/v1/mcp/settings", "POST /api/v1/mcp/token/rotate":
+		case "GET /api/v1/mcp/suggestions", "GET /api/v1/mcp/status", "PUT /api/v1/mcp/settings", "POST /api/v1/mcp/token/rotate":
 			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
 		default:
 			c.AbortWithStatus(http.StatusNotFound)

@@ -2,6 +2,8 @@
 // tabs are drawn, so moving a tab does not replace its watch or log stream.
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
+#[path = "node_load.rs"]
+mod node_load;
 pub type Id = u32;
 #[derive(Clone, Debug)]
 pub enum Node {
@@ -167,6 +169,7 @@ pub struct LogTab {
     pub options: LogOptions,
 }
 pub struct Grid {
+    node_load: node_load::State,
     pub images: BTreeMap<u64, images::ImageTab>,
     pub inspection: inspection::State,
     pub comparison: Option<Box<actions::Panel>>,
@@ -194,6 +197,7 @@ pub struct Grid {
 impl Default for Grid {
     fn default() -> Self {
         Self {
+            node_load: Default::default(),
             inspection: Default::default(),
             images: Default::default(),
             comparison: None,
@@ -398,6 +402,7 @@ impl Workspace {
         self.grid.filters.entry((id, k)).or_default()
     }
     pub fn freeze_grid(&mut self) {
+        self.grid.node_load = Default::default();
         self.freeze_vcluster();
         for tab in self.grid.images.values_mut() {
             tab.suspend()
@@ -463,6 +468,9 @@ impl Workspace {
                 continue;
             }
             if let engine::Update::Operation(id, res) = msg {
+                if self.node_load_result(id, &res) {
+                    continue;
+                }
                 if self.mcp_response(id, &res) || self.log_review_response(id, &res) {
                     continue;
                 }
@@ -497,6 +505,7 @@ impl Workspace {
                 msg => (msg, None),
             };
             if matches!(msg, engine::Update::Reset(_) | engine::Update::Ready(_)) {
+                self.grid.node_load = Default::default();
                 self.grid.sidebar.suspend();
                 self.grid.inspection.suspend();
                 self.reset_vcluster_requests();
@@ -808,7 +817,8 @@ impl Workspace {
         }
     }
     pub fn show_logs(&mut self) {
-        if self.inspected().current().kind != POD {
+        let kind = self.inspected().current().kind;
+        if Desk::log_resource(kind).is_none() {
             return;
         }
         let Some(item) = self.inspected().item().cloned() else {
@@ -824,7 +834,7 @@ impl Workspace {
             return;
         }
         let id = self.new_id();
-        let mut d = self.desk.secondary(id, POD);
+        let mut d = self.desk.secondary(id, kind);
         d.follow_pod(&item);
         if self.demo {
             fixture::populate_list(&mut d)

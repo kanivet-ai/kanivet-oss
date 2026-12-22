@@ -26,6 +26,23 @@ Compare Electron at 8c80f71 (0.9.1) with the native Rune workspace starting at d
 | Inspectors | Resource drilldowns | Read-only details and regression tests |
 | Terminal | Search within captured output | Search and navigation with a synthetic buffer only |
 
+## 0.12 work and evidence
+
+[The continuation plan](continuation.md) records the gaps found before implementation. Match the source pin against GitHub and compare the build from the draft branch. Keep each click local to its isolated fixture. The fixture replaces Electron navigation history and the Network report APIs with in-memory data. The transport guard still rejects unknown mutations.
+
+| Area | Replay and remaining checks |
+| --- | --- |
+| Navigation, shortcuts, tabs and Network | [Control and state checks](continuation.md) |
+| Inspectors, metrics and topology | [Scope checks](inspectors15.md) |
+| Changes and incidents | [Revision snapshots and timeline filters](changes15.md) |
+| Investigations and CIS | [Health](health15.md) |
+| FinOps, Rightsizing and onboarding | [Cost and evidence](reports15.md) and [tour](feature-tour15.md) |
+| Certificates and upgrade readiness | [Report filters and resource identities](security-reports15.md) |
+| Argo CD | [Overview, review and application navigation](argo-widget15.md) |
+| Spaces | [Repository, files and suggestions](spaces15.md) |
+
+Use the report to distinguish actual state changes from disabled controls, excluded effects and focus-only clicks. A focus-only case must gain the intended keyboard focus, retain all other observed state and belong to the explicit allowlist. Counts by key apply to the inventoried fixture states only. Some components can only be reached with a different provider, resource, role, error or history.
+
 ## Exit criteria
 
 A workflow is complete only when actions, state transitions, relevant read requests, keyboard behavior, errors, close and recovery all agree. Compare visual output separately. Retain the list of remaining work and report anything that could not be exercised. Destructive or external paths need a separate test scope.

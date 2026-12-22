@@ -110,7 +110,18 @@ const selected = pods[2];
 // Render the real focus graph, not the network-error state from a blocked request.
 const client = apiClient.getAxios();
 const realGet = client.get.bind(client);
+const navigation: unknown[] = [];
 client.get = (async (path, config) => {
+  if (['/network/targets','/network/coverage','/network/flows','/network/policy'].includes(path)) {
+    const key = path.slice('/network/'.length);
+    const result = structuredClone(data.network[key]);
+    if (config?.params?.namespace === 'platform') {
+      if (key === 'flows') result.flows = [];
+      if (key === 'coverage') Object.assign(result, { workloads: [], policies: [], pods: 0, ingressIsolated: 0 });
+    }
+    return { data: { data: result } };
+  }
+  if (path === '/cluster/portforwards') return { data: { portForwards: [] } };
   if (!path.startsWith('/cluster/topology/neighbors/')) return realGet(path, config);
   const focus = path.split('/').slice(-3).map(decodeURIComponent).join('/');
   const edges = data.topology.edges.filter(e => e.target === focus || e.source === focus);
@@ -122,6 +133,13 @@ client.get = (async (path, config) => {
 // Live comparison runs through the upstream Go service in integration.sh.
 const realPost = client.post.bind(client);
 client.post = (async (path, body, config) => {
+  if (path === '/network/path') {
+    const pair = data.network.targets.targets;
+    const matches = (ref, index) => ['kind','namespace','name'].every((k) => ref?.[k] === pair[index].ref[k]);
+    if (!matches(body.source, 0) || !matches(body.destination, 1) || body.protocol !== 'TCP' || ![0,80].includes(body.port))
+      throw new Error('No matching path in the network fixture');
+    return { data: { data: data.network.path } };
+  }
   if (path !== '/compare') return realPost(path, body, config);
   const { a, b } = body;
   const side = (ref) => ({
@@ -155,6 +173,8 @@ const statuses = Object.fromEntries(
 );
 Object.assign(api, {
   waitForBackend: nil,
+  // Keep the history of this isolated renderer in RAM. No desktop API is called.
+  addNavigationEntry: async (_tab, _cluster, entry) => { navigation.push(entry); },
   getNamespaces: async () => data.namespaces,
   getResourceDetails: async () => selected,
   getResourceEvents: async () => events,

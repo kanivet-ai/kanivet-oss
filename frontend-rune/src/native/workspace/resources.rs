@@ -4,6 +4,7 @@ use super::*;
 
 #[path = "resource_columns.rs"]
 mod extra;
+pub use extra::{LOAD_COLUMNS, NodeMeters};
 
 // The integration control plane seeds only these eleven kinds.
 pub const SEEDED: [Kind; 11] = [
@@ -25,7 +26,7 @@ pub const SEEDED: [Kind; 11] = [
     Kind("Ingresses", "ingresses", "networking.k8s.io", "Ingress"),
 ];
 
-pub const ALL: [Kind; 34] = [
+pub const ALL: [Kind; 35] = [
     SEEDED[0],
     SEEDED[1],
     SEEDED[2],
@@ -127,6 +128,12 @@ pub const ALL: [Kind; 34] = [
         "rbac.authorization.k8s.io",
         "ClusterRoleBinding",
     ),
+    Kind(
+        "CustomResourceDefinitions",
+        "customresourcedefinitions",
+        "apiextensions.k8s.io",
+        "CustomResourceDefinition",
+    ),
     Kind("Nodes", "nodes", "", "Node"),
     Kind("Namespaces", "namespaces", "", "Namespace"),
     Kind(
@@ -160,6 +167,7 @@ impl Kind {
                 | "persistentvolumes"
                 | "storageclasses"
                 | "volumeattachments"
+                | "customresourcedefinitions"
                 | "clusterroles"
                 | "clusterrolebindings"
                 | "nodes"

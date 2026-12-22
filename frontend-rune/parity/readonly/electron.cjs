@@ -243,7 +243,8 @@ function renderer() {
     if (action.emptySelection && window.getSelection().toString()) return { blocked: 'unexpected selection' };
     if (!arm) {
       e.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-      return {};
+      const rect = e.getBoundingClientRect();
+      return { x: Math.floor(rect.left + rect.width / 2), y: Math.floor(rect.top + rect.height / 2) };
     }
     const r = e.getBoundingClientRect(),
       x = Math.floor(r.left + r.width / 2),
@@ -263,6 +264,7 @@ function renderer() {
       y,
       label: label(e),
       role: e.getAttribute('role') || e.tagName,
+      element: e.tagName,
       before: observe(action.check),
     };
   };
@@ -325,6 +327,7 @@ async function play(route) {
       let pos;
       for (let i = 0; i < 18; i++) {
         pos = await call('target', step, false);
+        if (!pos.blocked && step.hover) wc.sendInputEvent({ type: 'mouseMove', x: pos.x, y: pos.y });
         await sleep(42);
         if (!pos.blocked) pos = await call('target', step, true);
         if (!pos.blocked) break;
@@ -343,7 +346,7 @@ async function play(route) {
         continue;
       }
       if (step.type) {
-        assert.equal(row.role, 'INPUT');
+        assert.equal(pos.element, 'INPUT');
         row.input = step.type;
       }
       const { x, y } = pos;
@@ -391,6 +394,9 @@ async function play(route) {
           'pane-horizontal.open',
           'pane-vertical.open',
           'shortcuts.open',
+          'shortcuts.edit',
+          'network.open',
+          'network.forwards',
           'accounts.open',
           'groups.form',
         ].includes(id)

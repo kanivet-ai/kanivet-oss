@@ -2,6 +2,8 @@
 use super::*;
 use rune_kit::diff::{DiffMode, DiffState, FileDiff};
 use std::collections::{BTreeMap, BTreeSet};
+#[path = "argo_stats.rs"]
+pub mod stats;
 
 // From frontend/src/components/icons/ArgoIcon.tsx.
 pub static ICON: rune::Icon = rune::Icon {
@@ -18,8 +20,16 @@ pub static ICON: rune::Icon = rune::Icon {
   "###,
 };
 
+#[path = "argo_topology.rs"]
+pub mod topology;
+
 #[derive(Default)]
 pub struct State {
+    pub stats: Option<stats::Stats>,
+    pub pinned: Vec<Value>,
+    pub focus_uid: String,
+    pub preview: bool,
+    pub row_menu: Option<(Value, f32, f32)>,
     pub poll: Option<u64>,
     pub refreshed: Option<std::time::Instant>,
     pub stale: bool,
@@ -38,6 +48,7 @@ pub struct State {
     pub differences: Value,
     pub diff: DiffState,
     pub file: usize,
+    pub graph: topology::Graph,
 }
 
 #[derive(Default)]
@@ -209,6 +220,16 @@ impl Workspace {
     // Keep filters, selection and focus in place during the ten-second poll.
     // An inspect, review or explicit reload invalidates the background token.
     pub fn poll_argo(&mut self) {
+        if (self.panel.page == Argo && self.panel.section == "topology")
+            || (self.panel.page == Catalog && self.panel.argo.graph.trace.is_some())
+        {
+            self.poll_application_tree(false);
+            return;
+        }
+        if self.panel.page == Overview {
+            self.poll_argo_overview();
+            return;
+        }
         let f = &mut self.panel;
         if self.demo
             || f.page != Argo
@@ -236,6 +257,10 @@ impl Workspace {
     }
 
     pub fn argo_background_result(&mut self, res: Response) {
+        if self.panel.argo.graph.pending_request() {
+            self.receive_application_tree(res);
+            return;
+        }
         let f = &mut self.panel;
         f.argo.poll = None;
         if f.pending.is_some()
@@ -261,6 +286,8 @@ impl Workspace {
             return;
         }
         self.panel.target = t;
+        self.panel.argo.preview = false;
+        self.panel.argo.graph = Default::default();
         self.panel.section.clear();
         self.panel.second = TextEdit::default();
         self.panel.argo.differences = Value::Null;
@@ -284,6 +311,15 @@ impl Workspace {
                 .map(|r| f.argo_target(r))
                 .collect()
         };
+        self.begin_argo_review(action, prune, history, targets);
+    }
+    pub(crate) fn begin_argo_review(
+        &mut self,
+        action: &str,
+        prune: bool,
+        history: Option<i64>,
+        targets: Vec<Value>,
+    ) {
         if targets.is_empty() {
             return;
         }
@@ -358,6 +394,12 @@ impl Workspace {
             self.panel_load();
         } else if f.target.is_null() {
             f.argo.stale = false;
+            f.argo.pinned.retain(|pin| {
+                pin["cluster"] == f.cluster
+                    && list(&result, "items")
+                        .iter()
+                        .any(|t| t["uid"] == pin["uid"] && key(t) == key(pin))
+            });
             f.argo
                 .selected
                 .retain(|uid| list(&result, "items").iter().any(|t| t["uid"] == *uid));

@@ -313,6 +313,8 @@ pub(super) fn group(s: &Workspace, p: P, node: &Node, b: Bounds, center: Bounds)
                     fill()
                         .center()
                         .gap(4.)
+                        .key(key_in(pane, "focus-empty"))
+                        .label("Focus empty pane")
                         .child(label("No tabs open in this pane", 16., 400., p.sub))
                         .child(el().h(4.))
                         .child(label(

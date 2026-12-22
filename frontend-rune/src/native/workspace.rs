@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 #[path = "workspace/actions.rs"]
 mod actions;
+#[path = "workspace/bindings.rs"]
+mod bindings;
 #[path = "workspace/console.rs"]
 mod console;
 #[path = "workspace/log_review.rs"]
@@ -38,6 +40,8 @@ enum Menu {
 #[cfg(test)]
 #[path = "workspace/benchmark.rs"]
 mod benchmark;
+#[path = "workspace/feature_tour.rs"]
+mod feature_tour;
 #[path = "workspace/fixture.rs"]
 mod fixture;
 #[path = "workspace/icons.rs"]
@@ -79,6 +83,7 @@ const ENVIRONMENTS: [&str; 6] = [
 ];
 #[derive(Default)]
 struct Workspace {
+    tour: feature_tour::Tour,
     panel: actions::Panel,
     mcp: view::external_mcp::State,
     log_review: log_review::State,
@@ -105,6 +110,10 @@ struct Workspace {
     controls_manual: bool,
     previous_session: Option<serde_json::Value>,
     shortcuts_open: bool,
+    bindings: bindings::Registry,
+    health: actions::health_state::State,
+    report_links: actions::report_links::State,
+    forwards: actions::inline_forwards::Registry,
     shortcut_query: TextEdit,
     commands: Option<TextEdit>,
     command_index: usize,
@@ -348,6 +357,9 @@ impl Workspace {
             .collect()
     }
     fn move_row(&mut self, down: bool) -> Option<String> {
+        self.move_by(if down { 1 } else { -1 })
+    }
+    fn move_by(&mut self, delta: isize) -> Option<String> {
         let id = self.grid.active()?;
         let keys = self.visible();
         if keys.is_empty() {
@@ -356,10 +368,10 @@ impl Workspace {
         let current = keys
             .iter()
             .position(|k| self.list(id).selected.as_deref() == Some(*k));
-        let next = if down {
-            current.map_or(0, |i| (i + 1).min(keys.len() - 1))
+        let next = if delta > 0 {
+            current.map_or(0, |i| i.saturating_add_signed(delta).min(keys.len() - 1))
         } else {
-            current.map_or(keys.len() - 1, |i| i.saturating_sub(1))
+            current.map_or(keys.len() - 1, |i| i.saturating_add_signed(delta))
         };
         let name = keys[next].to_owned();
         self.select(&name);
@@ -379,6 +391,9 @@ impl Workspace {
             return true;
         }
         if self.shortcuts_open {
+            if self.bindings.capture(e) {
+                return true;
+            }
             if e.key == Key::Escape {
                 self.shortcuts_open = false;
                 return true;
@@ -407,10 +422,6 @@ impl Workspace {
                 }
                 _ => return false,
             }
-            return true;
-        }
-        if e.is_command('k') && self.desk.picker.is_none() {
-            self.search_commands();
             return true;
         }
         if e.key == Key::Escape && self.menu.take().is_some() {
@@ -449,46 +460,144 @@ impl Workspace {
                 }
                 _ => return false,
             }
-        } else if e.is_command('j') {
-            if self.grid.inspection.active.is_none() && self.inspected().item().is_some() {
-                self.resource_chat()
-            } else {
-                self.open_panel(Page::Chat)
-            }
-        } else if e.is_command('t') && e.mods.alt {
-            self.close_others(self.desk.active)
-        } else if e.is_command('t') {
-            self.pick(Picker::Cluster)
-        } else if e.is_command('\\') && !self.desk.current().cluster.is_empty() {
-            self.split(self.grid.focus, e.mods.shift)
-        } else if e.is_command('[') || e.is_command(']') {
-            self.navigate(e.is_command(']'))
-        } else if e.is_command('w') {
-            if e.mods.shift {
-                self.close_all()
-            } else {
-                self.close(self.desk.active)
-            }
-        } else if e.is_command('r') {
-            if self.grid.inspection.active.is_some() {
-                self.refresh_link()
-            } else if let Some(id) = self.grid.active() {
-                self.refresh_list(id)
-            }
-        } else if e.key == Key::Escape {
-            if let Some(link) = self.grid.inspection.active.clone() {
-                self.close_link(&link)
-            } else if self.logging() {
-                self.close_logs()
-            } else {
-                self.inspected_mut().deselect()
-            }
-        } else if let Some(i) =
-            (0..self.desk.tabs.len().min(9)).find(|i| e.is_command((b'1' + *i as u8) as char))
-        {
-            self.switch(i)
         } else {
+            let action = self.bindings.global(e);
+            match action {
+                Some("app.search" | "app.palette") => self.search_commands(),
+                Some("app.switch") => {
+                    self.search_commands();
+                    self.commands = Some(TextEdit::new(">switch cluster "));
+                }
+                Some("app.compare") => self.compare_empty(),
+                Some("app.create") if !self.desk.current().cluster.is_empty() => {
+                    self.open_panel(Page::Create)
+                }
+                Some("app.appearance") => self.open_panel(Page::Appearance),
+                Some("app.terminal") => self.open_panel(Page::Terminal),
+                Some("app.ask") => {
+                    if self.grid.inspection.active.is_none() && self.inspected().item().is_some() {
+                        self.resource_chat()
+                    } else {
+                        self.open_panel(Page::Chat)
+                    }
+                }
+                Some("app.new") => self.pick(Picker::Cluster),
+                Some("app.split" | "app.stack") if !self.desk.current().cluster.is_empty() => {
+                    self.split(self.grid.focus, action == Some("app.stack"))
+                }
+                Some("app.back" | "app.macBack" | "app.prev") => self.navigate(false),
+                Some("app.forward" | "app.macForward" | "app.next") => self.navigate(true),
+                Some("app.closeAll") => self.close_all(),
+                Some("app.close") => self.close(self.desk.active),
+                Some(a) if a.starts_with("app.tab") => {
+                    let index = (a.as_bytes()[7] - b'1') as usize;
+                    if index < self.desk.tabs.len() {
+                        self.switch(index)
+                    }
+                }
+                _ if e.is_command('t') && e.mods.alt => self.close_others(self.desk.active),
+                _ if e.is_command('r') => {
+                    if self.grid.inspection.active.is_some() {
+                        self.refresh_link()
+                    } else if let Some(id) = self.grid.active() {
+                        self.refresh_list(id)
+                    }
+                }
+                _ if e.key == Key::Escape => {
+                    if let Some(link) = self.grid.inspection.active.clone() {
+                        self.close_link(&link)
+                    } else if self.logging() {
+                        self.close_logs()
+                    } else {
+                        self.inspected_mut().deselect()
+                    }
+                }
+                _ => return false,
+            }
+        }
+        true
+    }
+
+    fn list_shortcut(&mut self, e: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+        let Some(id) = self.grid.active() else {
             return false;
+        };
+        let key = tx.focused().unwrap_or_default();
+        let in_search = key == view::key_in(id, "resource-search");
+        let in_row = key.starts_with(&view::key_in(id, "res-"));
+        if self.desk.picker.is_some() || self.menu.is_some() {
+            return false;
+        }
+        let global = self.bindings.resolve("app.", e);
+        let kind = self.list(id).current().kind;
+        let to_tree = |tx: &mut rune::Tx| tx.focus_when_shown(kind.1, true);
+        let to_detail = |tx: &mut rune::Tx| tx.focus_when_shown("detail-tab", true);
+        let to_list = |tx: &mut rune::Tx| {
+            if let Some(name) = self
+                .list(id)
+                .selected
+                .as_deref()
+                .or_else(|| self.visible().first().copied())
+            {
+                let key = view::key_in(id, &format!("res-{name}"));
+                tx.focus_when_shown(key.clone(), true);
+                tx.scroll_into_view(key);
+            } else {
+                tx.focus_when_shown(view::key_in(id, "resource-search"), true);
+            }
+        };
+        let details = self.inspected().item().is_some() && !self.collapsed;
+        if matches!(global, Some("app.focusNext" | "app.focusPrev"))
+            && (in_row || key == kind.1 || key == "detail-tab")
+        {
+            match (global == Some("app.focusNext"), in_row, key == "detail-tab") {
+                (true, true, _) if details => to_detail(tx),
+                (true, false, false) | (false, _, true) => to_list(tx),
+                (false, false, false) if details => to_detail(tx),
+                (false, false, false) => to_list(tx),
+                _ => to_tree(tx),
+            }
+            return true;
+        }
+        let Some(action) = self.bindings.resolve("list.", e) else {
+            return false;
+        };
+        if !in_row && !(in_search && action == "list.clear") {
+            return false;
+        }
+        match action {
+            "list.search" => tx.focus(view::key_in(id, "resource-search"), false),
+            "list.reload" => self.refresh_list(id),
+            "list.clear" => {
+                if !self.filter_mut(id).query.text.is_empty() {
+                    self.filter_mut(id).query = TextEdit::default();
+                } else {
+                    to_tree(tx);
+                }
+            }
+            "list.tree" => to_tree(tx),
+            "list.enter" | "list.details" => {
+                if let Some(name) = key.strip_prefix(&view::key_in(id, "res-"))
+                    && self.list(id).inventory.rows.contains_key(name)
+                {
+                    self.select(name);
+                    self.collapsed = false;
+                    to_detail(tx);
+                }
+            }
+            _ => {
+                let delta = match action {
+                    "list.up" | "list.k" => -1,
+                    "list.down" | "list.j" => 1,
+                    "list.pageUp" => -10,
+                    "list.pageDown" => 10,
+                    _ => return false,
+                };
+                if let Some(key) = self.move_by(delta) {
+                    tx.focus_when_shown(key.clone(), true);
+                    tx.scroll_into_view(key);
+                }
+            }
         }
         true
     }
@@ -513,10 +622,29 @@ fn main() {
         ],
         #[cfg(target_os = "macos")]
         families: ("System Font", "Menlo"),
-        poll: Some(Workspace::poll_cluster_click),
+        poll: Some(|s, clock, tx| {
+            let changed = s.poll_cluster_click(clock, tx);
+            s.poll_tour(clock, tx) || changed
+        }),
         on_key: Some(|s, e, tx| {
             if s.mcp.open {
                 return s.key(e);
+            }
+            if s.tour.step.is_some() && !s.tour.paused {
+                if e.key == Key::Escape {
+                    s.tour.finish();
+                    return true;
+                }
+                return false;
+            }
+            if s.panel.page == Page::Rightsizing
+                && s.panel.cost.evidence.is_none()
+                && !s.panel.cost.help
+                && tx.focused() != Some("panel-filter")
+                && matches!(&e.key, Key::Text(t) if t=="/")
+            {
+                tx.focus("panel-filter", false);
+                return true;
             }
             if s.panel.page == Page::Topology && s.desk.picker.is_none() {
                 if e.is_command('f')
@@ -544,6 +672,9 @@ fn main() {
             } else if s.panel.page != Page::Closed && s.panel.page != Page::Topology {
                 return s.panel_key(e);
             }
+            if s.shortcuts_open && s.bindings.capture(e) {
+                return true;
+            }
             if s.shortcuts_open && (e.is_command('f') || e.is_command('F')) {
                 tx.focus("shortcut-search", false);
                 return true;
@@ -555,30 +686,29 @@ fn main() {
                 }
                 return used;
             }
-            if e.is_command('f') || e.is_command('F') {
+            if s.desk.picker.is_some() && e.is_command('f') {
                 tx.focus(
-                    if s.desk.picker == Some(Picker::Cluster) && s.picker_page == 1 {
+                    if s.picker_page == 1 {
                         "group-search"
-                    } else if s.desk.picker.is_some() {
-                        "picker-search"
-                    } else if s.logging() {
-                        "log-search"
                     } else {
-                        "tree-search"
+                        "picker-search"
                     },
                     false,
                 );
                 return true;
             }
-            if s.desk.picker.is_none()
-                && matches!(e.key, Key::Up | Key::Down)
-                && tx.focused().is_some_and(|k| k.contains("res-"))
-            {
-                if let Some(key) = s.move_row(e.key == Key::Down) {
-                    tx.focus_when_shown(key.clone(), true);
-                    tx.scroll_into_view(key)
+            if s.desk.picker.is_none() {
+                if s.logging() && s.bindings.resolve("logs.", e) == Some("logs.find") {
+                    tx.focus("log-search", false);
+                    return true;
                 }
-                return true;
+                if s.list_shortcut(e, tx) {
+                    return true;
+                }
+                if s.bindings.resolve("tree.", e) == Some("tree.find") {
+                    tx.focus("tree-search", false);
+                    return true;
+                }
             }
             let used = s.key(e);
             if used && s.desk.picker.is_some() && matches!(e.key, Key::Up | Key::Down) {
@@ -646,6 +776,16 @@ fn main() {
                         w.poll_mcp();
                         w.poll_vclusters();
                         w.poll_images();
+                        w.poll_node_pods();
+                        w.poll_node_load();
+                        w.poll_forwards();
+                        w.poll_inspector_metrics();
+                        w.poll_health();
+                        w.poll_incidents();
+                        w.poll_report_links();
+                        if !w.demo && matches!(w.panel.page, Page::FinOps | Page::Rightsizing) {
+                            w.poll_cost_reports();
+                        }
                         w.poll_manager()
                     }
                     let _ = ack.send(if checkpoint {

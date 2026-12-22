@@ -54,7 +54,7 @@ fn cluster(tab: &Tab, desk: Option<&Desk>, g: &Grid, active: Option<&actions::Pa
                 .parked()
                 .map(|(_, _, c)| c)
                 .unwrap_or(&d.tail.container);
-            json!({"active":g.logs==tab.id,"key":tab.key,"uid":tab.uid,"container":container})
+            json!({"active":g.logs==tab.id,"key":tab.key,"uid":tab.uid,"kind":d.current().kind.1,"container":container})
         })
         .collect();
     let pins: Vec<_> = g
@@ -246,8 +246,18 @@ fn unpack(s: &mut Workspace, v: &Value) -> Option<(Tab, Grid)> {
         {
             continue;
         }
+        // Snapshots from before workload tabs contained Pods only.
+        let kind = stream
+            .get("kind")
+            .map_or("pods", |v| v.as_str().unwrap_or_default());
+        let Some(kind) = resources::ALL
+            .into_iter()
+            .find(|k| k.1 == kind && Desk::log_resource(*k).is_some())
+        else {
+            continue;
+        };
         let n = s.new_id();
-        let mut d = s.desk.secondary(n, POD);
+        let mut d = s.desk.secondary(n, kind);
         d.tab().cluster = name.into();
         d.parked_stream(key.into(), uid.into(), container.into());
         g.lists.insert(n, d);

@@ -15,7 +15,7 @@ fn tone(value: &str, p: P) -> Color {
 fn pretty(v: &str) -> &str {
     match v {
         "OutOfSync" => "Out of sync",
-        "" => "—",
+        "" => "–",
         _ => v,
     }
 }
@@ -123,6 +123,10 @@ fn pivots(f: &Panel, p: P, width: f32) -> El {
 fn control(id: &str, title: &str, active: bool, p: P) -> El {
     button(id, title, p).fill(if active { p.blue.alpha(0.18) } else { p.ctrl })
 }
+#[path = "argo_row.rs"]
+pub(super) mod app_row;
+#[path = "argo_navigation.rs"]
+mod navigation;
 fn applications(s: &Workspace, p: P, w: f32) -> El {
     let f = &s.panel;
     let a = &f.argo;
@@ -242,10 +246,9 @@ fn applications(s: &Workspace, p: P, w: f32) -> El {
                 ("prune", "Sync and prune", "sync", true),
                 ("refresh", "Refresh", "refresh", false),
             ] {
-                actions = actions.child(
-                    button(&format!("argo-bulk-{id}"), caption, p)
-                        .on_press(move |s: &mut Workspace| s.argo_review(op, prune, None)),
-                );
+                actions = actions.child(button(&format!("argo-bulk-{id}"), caption, p).on_press(
+                    move |s: &mut Workspace| navigation::review_visible(s, op, prune, false),
+                ));
             }
         }
         body = body.child(
@@ -256,6 +259,13 @@ fn applications(s: &Workspace, p: P, w: f32) -> El {
         );
     }
     let show_project = projects.len() > 1;
+    let single_dest = items
+        .iter()
+        .map(|r| val(r, "destNamespace"))
+        .filter(|v| !v.is_empty())
+        .collect::<BTreeSet<_>>()
+        .len()
+        == 1;
     let table_width = w.max(if show_project { 928. } else { 837. });
     let mut headers = bar()
         .fill(p.win)
@@ -345,19 +355,16 @@ fn applications(s: &Workspace, p: P, w: f32) -> El {
         for item in entries {
             let uid = val(item, "uid").to_owned();
             let selected = a.selected.contains(&uid);
+            let focused = a.focus_uid == uid;
             let id = key(item);
             let age = |k: &str| {
                 if val(item, k).is_empty() {
-                    "—".to_string()
+                    "–".to_string()
                 } else {
                     fixture::relative_age(s, inventory::timestamp(val(item, k)))
                 }
             };
-            let dest = format!(
-                "{} → {}",
-                val(item, "namespace"),
-                pretty(val(item, "destNamespace"))
-            );
+            let dest = app_row::destination(item, single_dest);
             let title = format!(
                 "{}  {}  {}",
                 dest,
@@ -369,13 +376,7 @@ fn applications(s: &Workspace, p: P, w: f32) -> El {
                 .grow(1.)
                 .gap(4.)
                 .h(35.)
-                .child(
-                    label(val(item, "name"), 13., 500., p.fg)
-                        .w(0.)
-                        .grow(1.)
-                        .min_w(0.)
-                        .help(id.clone()),
-                )
+                .child(app_row::name(item, &id, p))
                 .child(
                     label(dest, 12., 400., p.sub)
                         .w(0.)
@@ -384,13 +385,9 @@ fn applications(s: &Workspace, p: P, w: f32) -> El {
                         .help(title),
                 );
             if show_project {
-                cells = cells.child(label(val(item, "project"), 12., 400., p.sub).w(91.))
+                cells = cells.child(label(pretty(val(item, "project")), 12., 400., p.sub).w(91.))
             }
-            let sync = if matches!(val(item, "operationPhase"), "Running" | "Terminating") {
-                "Syncing"
-            } else {
-                status(item, "syncStatus")
-            };
+            let sync = status(item, "syncStatus");
             cells = cells
                 .child(badge(sync, p))
                 .child(badge(status(item, "health"), p));
@@ -411,15 +408,34 @@ fn applications(s: &Workspace, p: P, w: f32) -> El {
                 .child(label(age("lastSyncedAt"), 12., 400., p.sub).w(76.))
                 .child(label(age("createdAt"), 12., 400., p.sub).w(56.));
             let entry = item.clone();
+            let pin = entry.clone();
+            let target = f.argo_target(item);
+            let cells = cells.on_secondary_press(move |s: &mut Workspace, pos, _| {
+                s.panel.argo.row_menu = Some((target.clone(), pos.x, pos.y))
+            });
             rows = rows
                 .child(
                     bar()
                         .gap(4.)
-                        .fill(if selected { p.blue.alpha(0.11) } else { CLEAR })
+                        .fill(if focused {
+                            p.blue.alpha(0.19)
+                        } else if selected {
+                            p.blue.alpha(0.11)
+                        } else {
+                            CLEAR
+                        })
                         .child(check(&format!("argo-select-{id}"), selected, p).on_press(
                             move |s: &mut Workspace| toggle(&mut s.panel.argo.selected, &uid),
                         ))
-                        .child(cells.on_press(move |s: &mut Workspace| s.argo_open(entry.clone()))),
+                        .child(
+                            cells
+                                .on_press(move |s: &mut Workspace| {
+                                    navigation::select(s, &entry, false)
+                                })
+                                .on_double_press(move |s: &mut Workspace| {
+                                    navigation::select(s, &pin, true)
+                                }),
+                        ),
                 )
                 .child(hline(p));
         }
@@ -445,6 +461,9 @@ fn check(id: &str, active: bool, p: P) -> El {
             .child(label(if active { "✓" } else { "" }, 11., 600., WHITE)),
     )
 }
+
+#[path = "argo_topology_view.rs"]
+pub(super) mod argo_topology_view;
 
 fn detail(s: &Workspace, p: P) -> El {
     let f = &s.panel;
@@ -475,15 +494,24 @@ fn detail(s: &Workspace, p: P) -> El {
     for (section, title) in [
         ("", "Overview"),
         ("resources", "Resources"),
+        ("topology", "Topology"),
         ("diff", "Diff"),
         ("history", "History"),
     ] {
         tabs = tabs.child(
             control(&format!("argo-tab-{title}"), title, f.section == section, p).on_press(
                 move |s: &mut Workspace| {
+                    if s.panel.pending.is_some() {
+                        return;
+                    }
+                    s.panel.argo.poll = None;
+                    s.panel.argo.graph = Default::default();
+                    s.panel.argo.preview = false;
                     s.panel.section = section.into();
                     s.panel.error.clear();
-                    if section == "diff" {
+                    if section == "topology" {
+                        s.poll_application_tree(true);
+                    } else if section == "diff" {
                         s.panel.argo.differences = Value::Null;
                         s.panel_load()
                     }
@@ -494,6 +522,7 @@ fn detail(s: &Workspace, p: P) -> El {
     body = body.child(tabs);
     let mut content = col().w_full().gap(4.);
     match f.section.as_str() {
+        "topology" => return body.child(argo_topology_view::render(s, p)),
         "diff" => return body.child(differences(s, p)),
         "resources" => {
             body = body.child(
@@ -824,9 +853,5 @@ pub(super) fn render(s: &Workspace, p: P, width: f32) -> El {
     if !f.argo.feedback.is_empty() {
         body = body.child(label(&f.argo.feedback, 12., 500., p.green))
     }
-    body.child(if f.target.is_null() {
-        applications(s, p, width)
-    } else {
-        detail(s, p)
-    })
+    navigation::layout(s, body, p, width)
 }

@@ -29,6 +29,9 @@ fn tile(size: f32, p: P) -> El {
 
 fn fresh(f: &mut Panel) {
     f.fix_mode = None;
+    f.chat_expanded.clear();
+    f.chat_diff_key = None;
+    f.chat_diff = Default::default();
     f.focus.clear();
     f.chat_rename.clear();
     f.chat_delete.clear();
@@ -292,7 +295,10 @@ fn center_line(t: &str, size: f32, weight: f32, h: f32, c: Color) -> El {
         .child(label(t, size, weight, c))
 }
 
-fn thread(f: &Panel, p: P) -> El {
+#[path = "chat_evidence.rs"]
+mod evidence;
+fn thread(s: &Workspace, p: P) -> El {
+    let f = &s.panel;
     let chat = &f.data["chat"];
     if f.focus.is_empty() {
         let mut note = col().w_full();
@@ -313,7 +319,7 @@ fn thread(f: &Panel, p: P) -> El {
         );
     }
     let mut transcript = col().w_full().gap(12.).padding(14.);
-    for message in list(chat, "messages") {
+    for (idx, message) in list(chat, "messages").iter().enumerate() {
         let user = message["role"] == "user";
         let mut turn = col()
             .w_full()
@@ -330,9 +336,18 @@ fn thread(f: &Panel, p: P) -> El {
         for chip in list(message, "context") {
             turn = turn.child(label(val(chip, "label"), 11.5, 500., p.sub))
         }
+        let clean = evidence::clean(message);
         for field in ["text", "error", "status"] {
-            let value = val(message, field);
+            let value = if field == "text" {
+                &clean
+            } else {
+                val(message, field)
+            };
             if value.is_empty() || (field == "status" && value == "done") {
+                continue;
+            }
+            if !user && field == "text" {
+                turn = turn.child(markdown::markdown(value, p));
                 continue;
             }
             turn = turn.child(
@@ -347,7 +362,7 @@ fn thread(f: &Panel, p: P) -> El {
                     }),
             );
         }
-        transcript = transcript.child(turn)
+        transcript = transcript.child(evidence::render(s, turn, message, idx, p))
     }
     fill()
         .scroll(ScrollSpec { stick_bottom: true })
@@ -627,7 +642,8 @@ fn fix_chooser(f: &Panel, p: P, mode: actions::FixMode) -> El {
         .child(body)
 }
 
-pub(super) fn body(f: &Panel, p: P) -> El {
+pub(super) fn body(s: &Workspace, p: P) -> El {
+    let f = &s.panel;
     if f.history {
         return history(f, p).fill(p.bg);
     }
@@ -648,7 +664,7 @@ pub(super) fn body(f: &Panel, p: P) -> El {
     if let Some(mode) = f.fix_mode {
         return out.child(fix_chooser(f, p, mode).fill(p.bg));
     }
-    out.child(thread(f, p))
+    out.child(thread(s, p))
         .child(hline(p))
         .child(composer(f, p))
 }

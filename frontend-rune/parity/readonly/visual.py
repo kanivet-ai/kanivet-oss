@@ -9,6 +9,10 @@ from run import ROOT, OUT
 
 # Frame id -> starting scene, reviewed clicks, a required final landmark.
 PAIRS = {
+    'network.open': ('pods', 'Network', 'net-source'),
+    'network.forwards': ('pods', 'Network net-forwards', 'net-path'),
+    'path.check': ('pods', 'Network net-source net-target-0 net-destination net-target-1 net-check', 'net-verdict'),
+    'shortcuts.edit': ('pods', 'toggle-controls shortcuts edit-shortcut-tree.search', 'shortcut-capture'),
     'groups.form': ('picker', 'picker-tab-1 new-group', 'group-name'),
     'groups.quick': ('picker', 'picker-tab-1 new-group cancel-group picker-tab-0', 'choice-demo-west'),
     'cloud.open': ('picker', 'picker-tab-2', 'source-aws-demo-east'),

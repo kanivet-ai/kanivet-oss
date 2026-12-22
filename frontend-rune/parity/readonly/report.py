@@ -30,10 +30,12 @@ for f in ['native.json','electron.json','pixels.json']:
 for f in HERE.glob('*.md'):
     shutil.copyfile(f, DEST/f.name)
 shutil.copyfile(HERE/'native.json', DEST/'routes.json')
-for side in ('electron', 'native'):
+for side in ('electron', 'native', 'delta'):
     folder = side + '-shots'
     (DEST/folder).mkdir(exist_ok=True)
-    for f in (OUT/folder).glob('*.png'):
+    for pair in frames:
+        assert pair['id'].replace('.','').replace('-','').isalnum()
+        f = OUT / folder / (pair['id'] + '.png')
         shutil.copyfile(f, DEST/folder/f.name)
 
 def table(file, header, rows):
@@ -59,19 +61,21 @@ table('reference.csv',['Electron action','Source','Selector','Result','Expected'
 def classify(key):
     if not key:
         return 'No stable key'
+    if key in passes:
+        return 'Verified in at least one route'
+    if any(actual(r)==key and r['status']=='preserved' for r in rr):
+        return 'Verified focus only'
     if any(actual(r)==key and r['status']=='disabled' for r in rr):
         return 'Verified disabled'
     if key not in enabled_keys:
         return 'Only mounted disabled'
-    if key in passes:
-        return 'Verified in at least one route'
     if any(actual(r)==key and r['status']=='observed' for r in rr):
         return 'Click only'
     if key.startswith(('pin-', 'context-toggle-', 'mcp-', 'argo-bulk-', 'argo-sync', 'argo-hard-', 'argo-refresh',
                        'argo-rollback', 'gitops-reconcile', 'gitops-suspend', 'pg-backup',
                        'pg-promote', 'pg-restart', 'helm-rollback', 'helm-uninstall', 'helm-edit',
                        'save', 'delete', 'reconcile', 'toggle-theme', 'yaml-replace', 'yaml-save',
-                       'space-recovery', 'apply-', 'compare-apply')):
+                       'space-recovery', 'apply-', 'compare-apply', 'accept-shortcut-confirm', 'reset-shortcut-', 'start-forward', 'switch-forward-', 'remove-forward-')):
         return 'Excluded settings, edit or operation'
     if (key.startswith(('copy', 'send-', 'login-', 'space-agents','discover','reload-groups',
                         'terminal','new-space','shell','report-bug','explain-diff','container-image-'))
@@ -87,13 +91,15 @@ rows = sorted((classify(k), k, label, role, disabled, ' '.join(sorted(scopes)))
               for (k,label,role,disabled),scopes in inventory.items())
 table('inventory.csv',['Disposition by key','Key','Label','Role','Disabled','Mounted in routes'],rows)
 todo = {k for label,k,*_ in rows if label=='Needs review'}
+excluded = {k for label,k,*_ in rows if label.startswith('Excluded')}
+unkeyed = sum(not k for _,k,*_ in rows)
 table('reference-inventory.csv',['Route','Scene','Key','Label','Role','Disabled'],
       ((x['scope'],x['scene'],b.get('key'),b['label'],b['kind'],b.get('disabled'))
        for x in electron['inventory'] for b in x['buttons']))
 print('Transition counts', states, 'routes',len(routes),'distinct verified keys',len(passes),'unreviewed',sorted(todo))
 print('Reference',ref, 'frames',len(frames))
 
-unresolved = [r for r in rr if r['status'] not in ('passed','disabled')]
+unresolved = [r for r in rr if r['status'] not in ('passed','disabled','preserved')]
 samples = ''.join(
     f'<tr><td>{escape(r["scope"])}</td><td>{escape(r["key"])}</td><td>{r["width"]}</td>'
     f'<td>{escape(r["status"])}</td><td>{escape(r.get("reason", "") or ("No assertion" if r["expected"]=="?" else r["expected"]))}</td></tr>'
@@ -104,6 +110,7 @@ pixel_rows = ''.join(f'<tr><td>{f["id"]}</td><td>{f["changed"]/f["pixels"]:.3%}<
 review_counts = Counter(v['state'] for v in review['files'].values())
 assert all(x['id'].replace('.','').replace('-','').isalnum() for x in frames)
 components = sorted((row['state'],file,row['finding']) for file,row in review['files'].items())
+missing = ''.join(f'<tr><td>{escape(name)}</td><td>{escape(note)}</td></tr>' for state,name,note in components if state=='Missing')
 table('components.csv',['Status','Electron file','Outstanding review'],components)
 table('pixels.csv',['Frame','Total pixels','Changed pixels','Max channel difference above eight'],
       ((x['id'],x['pixels'],x['changed'],x['over8']) for x in pairs))
@@ -125,6 +132,7 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <title>Kanivet • Desktop transition review</title>
 <style>
 *{{box-sizing:border-box}}body{{margin:0 auto;max-width:1220px;padding:38px 4vw 100px;color:#192c33;background:#f6f7f4;font:16px/1.53 -apple-system,BlinkMacSystemFont,Arial,sans-serif}}h1,h2,h3{{letter-spacing:-.03em;line-height:1.13}}h1{{font-size:clamp(34px,4vw,54px);max-width:850px;margin:16px 0}}h2{{margin:34px 0 14px;padding-top:22px;border-top:1px solid #c9d6d3;font-size:26px}}a{{color:#075b74;text-underline-offset:3px}}small,.muted{{color:#49656f}}strong{{font-weight:620}}p{{max-width:85ch}}.eyebrow{{font-size:12px;letter-spacing:1.6px;color:#116861;font-weight:bold}}.stats,.photos{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:14px}}.stats div{{background:white;border:1px solid #d5dfdc;border-radius:10px;padding:14px}}.stats b{{display:block;font-weight:600;font-size:32px;line-height:1.4}}section{{overflow-x:auto}}table{{border-collapse:collapse;width:100%;font-size:14px}}td,th{{text-align:left;padding:8px 11px;border-bottom:1px solid #d8e0de}}th{{font-size:13px;font-weight:600;background:#e8efec}}select{{font:inherit;background:white;color:inherit;padding:8px;border:1px solid #aebebd;border-radius:6px;max-width:100%}}img{{display:block;width:100%;margin:7px 0;border-radius:6px}}.photos{{margin-top:16px}}li{{margin:7px 0}}summary{{cursor:pointer;font-weight:600}}code{{font-size:13px}}
+.swipe{{position:relative;overflow:hidden;border:1px solid #d2dcd8;border-radius:10px;aspect-ratio:8/5;background:#101923}}.swipe img{{display:block;width:100%;height:100%;position:absolute;inset:0}}.swipe #front{{clip-path:inset(0 50% 0 0)}}.swipe #divider{{position:absolute;left:50%;height:100%;width:2px;background:#fcba74}}.drag{{display:flex;gap:14px;align-items:center;margin:14px 0}}.drag input{{flex:1;accent-color:#147264}}.mask img{{display:block;width:100%;height:auto;border-radius:10px}}.mask summary{{cursor:pointer;font-weight:600}}.swipe img,.mask img{{max-width:none}}
 </style>
 <div class="eyebrow">KANIVET / NATIVE DESKTOP &nbsp; • &nbsp; OFFLINE REVIEW</div>
 <h1>What changed when we clicked</h1>
@@ -132,32 +140,41 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <div class="stats">
 <div>Rune transitions<b>{states['passed']:,}</b><small>{len(routes)} routes · two layouts</small></div>
 <div>Electron checks<b>{ref['passed']} / {ref['planned']}</b><small>{ref['journeys']} journeys · {ref['distinctTargets']} targets</small></div>
-<div>Synthetic tests<b>{len(native['tests'])}</b><small>Reads, permissions and terminal search</small></div>
+<div>Synthetic tests<b>{len(native['tests'])}</b><small>Includes restore, scope and stale responses</small></div>
 <div>Exact image matches<b>{sum(r['changed']==0 for r in frames)} / {len(frames)}</b><small>Unmasked full windows at 2×</small></div>
 </div>
 <h2>How to read the counts</h2>
 <p>Rune replayed {len(rr)//2} cases at 1440 × 900 in dark mode and 900 × 560 in light mode. {len(passes)} distinct keys passed in at least one route. Fixtures, widths and repeated rows contribute separate checks. Keys can repeat on different screens. Each transition starts from a fresh workspace, uses actual pointer events and verifies the state change.</p>
-<p>Electron replayed {ref['confirmedClicks']} clicks and {ref['confirmedPointerDownOnly']} pointer-down activation at 1440 × 900. Its isolated renderer blocked {safety['blockedReads']} reads, {safety['blockedContextSync']} MCP context updates and {safety['blockedStatusQueries']} batch health requests before transport. Rune ran without networking or subprocesses. No production or lab cluster was contacted.</p>
+<p>Electron replayed {ref['confirmedClicks']} clicks and {ref['confirmedPointerDownOnly']} pointer-down activations at 1440 × 900. Its isolated renderer blocked {safety['blockedReads']} reads, {safety['blockedContextSync']} MCP context updates and {safety['blockedStatusQueries']} batch health requests before transport. Rune ran without networking or subprocesses. No production or lab cluster was contacted.</p>
 <p>These suites have different scopes. Matching key names are hints for review. Only the screenshot pairs below compare both applications directly. The state checks do not certify every transition, platform or data source.</p>
 <h2>Corrections and follow-up</h2>
 <ol>
 <li><strong>Sidebar and history.</strong> The initial replay found 25 wrong destinations. All six default categories now resolve their resource rows to lists. An in-memory receiver checks watch and detail requests, including autoscaling/v2, scoped namespaces and cluster-wide reads. Check real discovery, retries, load metrics and counts in a disposable lab.</li>
 <li><strong>Inspectors.</strong> Role and binding links, direct table selection, permission paths and rule filtering now have dedicated checks. Compare independent Access page flows, permission errors, linked Events and narrow layouts.</li>
-<li><strong>Controls.</strong> Check the revised Containers sort, compact Helm and Argo headers, shortcut filtering, Back and Forward, and the empty graph reset. Shortcut editing, resource context menus and Shift selection need more work.</li>
+<li><strong>Controls.</strong> Check the revised Containers sort, compact Helm and Argo headers, shortcut filtering, Back and Forward, and the empty graph reset. Edit a shortcut and cancel capture. Check assignment conflicts, context menus and Shift selection separately.</li>
 <li><strong>Terminal.</strong> Search, match navigation, highlights and keyboard controls run against synthetic output. Review soft wrapping, regex differences, text selection, tabs, splits and sustained throughput.</li>
 <li><strong>Reconnect.</strong> The sign-in prompt and disabled contexts have synthetic tests. Real login, disabling and watch release still need a disposable lab. No credential helper ran.</li>
 <li><strong>Inspector drafts.</strong> Explain and Optimize reproduce the initial prompt. Fix opens a separate chooser. Rune can prepare an unsent proposal. It lacks repository access, code editing and approval of patch dry-runs.</li>
+<li><strong>Network.</strong> Compare the path checker and its verdict for checkout to cart. Check scope, protocol, policy drilldown and traffic handoff. No active probe or tunnel ran.</li>
+<li><strong>Workflows.</strong> Test the cost, sizing, certificate, upgrade and health views against synthetic data. Review Markdown, suggestions and repository diffs. The tests cover selected in-memory results. Live account access and persistence remain outside the audit.</li>
 <li><strong>Visual follow-up.</strong> Review the largest differences first. The More menu now opens under the button and preserves extra native shortcuts below a divider. Check attachment previews, the fix chooser, composer spacing and Compare.</li>
 </ol>
 <p><strong>Source review</strong> · {len(components)} Electron files · {' · '.join(f'{v} {escape(k.lower())}' for k,v in sorted(review_counts.items()))}. <a href="components.csv">Open the component backlog</a>.{source_link}</p>
+<details><summary>Show the {review_counts['Missing']} files with missing workflows</summary><table><thead><tr><th>Electron source</th><th>Outstanding work</th></tr></thead><tbody>{missing}</tbody></table></details>
+<p>Partial files can also contain missing controls. The component report tracks each named renderer separately. No entire application workflow has been certified from these counts.</p>
 <h2>Open cases</h2>
-<p>{states['failed']} failed · {states['preexisting']} already true · {states['blocked']} blocked · {states['observed']} clicks without a verified transition · {states['disabled']} disabled-state checks without clicks.</p>
+<p>{states['failed']} failed · {states['preexisting']} already true · {states['blocked']} blocked · {states['preserved']} focus checks with preserved content · {states['observed']} clicks without a verified transition · {states['disabled']} disabled-state checks without clicks.</p>
 <section><table><thead><tr><th>Route</th><th>Control</th><th>Width</th><th>Result</th><th>Expected or reason</th></tr></thead><tbody>{samples}</tbody></table></section>
-<p>{len(ids)} other stable keys still need review in these mounted views. The <a href="inventory.csv">inventory by label and key</a> includes controls behind dialogs, disabled controls and unkeyed elements. It does not cover every screen. No save, submission, credential operation, clipboard action, export, terminal input or live mutation was authorized by this audit.</p>
+<p>{len(excluded)} distinct keys were excluded for writes or external effects. {unkeyed} inventory entries lacked a stable key. {len(ids)} other stable keys still need review in these mounted views. The <a href="inventory.csv">inventory by label and key</a> includes controls behind dialogs, disabled controls and unkeyed elements. It does not cover every screen. No save, submission, credential operation, clipboard action, export, terminal input or live mutation was authorized by this audit.</p>
 <p class="muted">{escape(' · '.join(ids))}</p>
 <h2>Visual comparison</h2>
-<p>Select a state, then open either image to inspect its original pixels. Percentages measure the share of the entire window that changed. The second measure counts pixels where the largest channel difference exceeds 8 on a 0 to 255 scale. Neither measure is a percentage of functional parity.</p>
-<select aria-label="Screen to compare" id="state">{buttons}</select><div class="photos">
+<p>Select a state and drag the slider to compare the same location in both applications. Open either image to inspect its original pixels. Percentages measure the share of the entire window that changed. The second measure counts pixels where the largest channel difference exceeds 8 on a 0 to 255 scale. Neither measure is a percentage of functional parity.</p>
+<select aria-label="Screen to compare" id="state">{buttons}</select>
+<div class="drag"><b>Electron</b><input aria-label="Electron and Rune split position" type="range" id="split" min="0" max="100" step="0.1" value="50"><b>Rune</b></div>
+<div class="swipe"><img id="back" alt="Rune comparison"><img id="front" alt="Electron comparison"><span id="divider"></span></div>
+<details class="mask"><summary>Show changed pixels</summary><p>Coral marks differences above eight levels in at least one channel. Blue-gray marks smaller changes. Identical pixels are dark. Open the map for the original resolution.</p>
+<a id="delta"><img alt="Pixel difference map"></a></details>
+<div class="photos">
 <div>Electron<a id="el"><img alt="Electron screenshot"></a></div>
 <div>Rune<a id="ru"><img alt="Rune screenshot"></a></div></div>
 <details><summary>All image measurements</summary><table><tr><th>Frame</th><th>Any difference</th><th>Difference above 8</th></tr>{pixel_rows}</table></details>
@@ -168,11 +185,21 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <script>
 const dropdown = document.getElementById('state');
 function show() {{
- for (const [id, prefix] of [['el','electron'], ['ru','native']]) {{
+ for (const [id, prefix] of [['el','electron'], ['ru','native'], ['delta','delta']]) {{
   const a = document.getElementById(id);
   a.href = a.firstElementChild.src = prefix + '-shots/' + dropdown.value + '.png';
  }}
 }}
-dropdown.onchange = show; show();
+const split=document.getElementById('split');
+split.oninput = () => {{
+ document.getElementById('front').style.clipPath='inset(0 '+(100-Number(split.value))+'% 0 0)';
+ document.getElementById('divider').style.left=split.value+'%';
+}};
+function update() {{
+ show();
+ document.getElementById('front').src=document.getElementById('el').href;
+ document.getElementById('back').src=document.getElementById('ru').href;
+}}
+dropdown.onchange=update; update(); split.oninput();
 </script></html>"""
 (DEST/'index.html').write_text(html)

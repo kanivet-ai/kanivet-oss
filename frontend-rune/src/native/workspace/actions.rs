@@ -7,12 +7,26 @@ use serde_json::{Value, json};
 use std::collections::VecDeque;
 #[path = "argo.rs"]
 pub mod argo;
+#[path = "changes_state.rs"]
+pub mod changes_state;
 #[path = "cnpg.rs"]
 pub mod cnpg;
+#[path = "cost_state.rs"]
+pub mod cost_state;
 #[path = "gitops.rs"]
 pub mod gitops;
+#[path = "health_state.rs"]
+pub mod health_state;
 #[path = "helm.rs"]
 pub mod helm;
+#[path = "inline_forwards.rs"]
+pub mod inline_forwards;
+#[path = "network.rs"]
+pub mod network;
+#[path = "report_links.rs"]
+pub mod report_links;
+#[path = "spaces_model.rs"]
+pub mod spaces_model;
 #[path = "topology.rs"]
 pub mod topology;
 #[path = "yaml.rs"]
@@ -85,7 +99,7 @@ impl Page {
             Restart => "Restart rollout",
             Delete => "Delete",
             Forward => "Port Forward",
-            Network => "Port forwards",
+            Network => "Network",
             Overview => "Cluster overview",
             Topology => "Topology",
             Metrics => "Pod metrics",
@@ -147,6 +161,7 @@ pub enum Confirm {
 }
 #[derive(Default)]
 pub struct SpaceForm {
+    pub review: spaces_model::Review,
     pub group: String,
     pub machine: String,
     pub select_machine: bool,
@@ -159,6 +174,10 @@ pub struct SpaceForm {
 }
 #[derive(Default)]
 pub struct Panel {
+    pub changes: changes_state::State,
+    pub network: network::State,
+    pub cost: cost_state::State,
+    pub reports: report_links::Filters,
     pub argo: argo::State,
     pub cnpg: cnpg::State,
     pub gitops: gitops::State,
@@ -191,7 +210,11 @@ pub struct Panel {
     pub agent: String,
     pub chat_preview: bool,
     pub fix_mode: Option<FixMode>,
+    pub cluster_question: Option<(u64, String)>,
     pub log_attachment: Value,
+    pub chat_expanded: std::collections::BTreeSet<String>,
+    pub chat_diff_key: Option<(String, usize, usize, String)>,
+    pub chat_diff: rune_kit::diff::DiffState,
     pub chat_rename: String,
     pub chat_delete: String,
     pub chat_hide_cluster: bool,
@@ -334,12 +357,20 @@ impl Workspace {
             panel.doc.set_caret(0);
             panel.loaded = true;
         }
+        if page == Audit && panel.target["cis"] == true {
+            panel.section = "cis".into();
+            panel.target = Value::Null;
+        }
         if page == Access && !panel.target.is_null() {
             panel.section = "subject".into();
         }
+        if page == Network && panel.target["view"] == "forwards" {
+            panel.network.tab = network::Tab::Forwards;
+            panel.target = Value::Null;
+        }
         if page == Rightsizing {
             panel.metric = "balanced".into();
-            panel.range = "7d".into();
+            panel.range = "14d".into();
         }
         self.menu = None;
         self.notice = None;
@@ -545,9 +576,16 @@ impl Workspace {
                     self.pg_result(stage, Ok(result), false);
                     return;
                 }
+                if self.panel.page == Overview {
+                    self.argo_overview_result(Ok(argo::demo(&Panel::default())));
+                }
                 if self.panel.page == Argo {
                     let result = argo::demo(&self.panel);
                     self.argo_response(stage, Ok(result));
+                    return;
+                }
+                if matches!(self.panel.page, FinOps | Rightsizing) {
+                    self.panel.cost_result(Ok(cost_state::demo(&self.panel)));
                     return;
                 }
                 self.panel.data = demo(self);
@@ -576,7 +614,13 @@ impl Workspace {
         self.desk
             .send(Request::Operation(self.operation_id, path, body));
     }
+    pub fn open_forwards(&mut self) {
+        self.open_target(Network, json!({"view":"forwards"}))
+    }
     pub fn panel_load(&mut self) {
+        if self.panel.page == Network {
+            return self.network_load();
+        }
         if self.panel.page == GitOps {
             self.panel.gitops.poll = None;
             self.panel.gitops.refreshed = Some(std::time::Instant::now());
@@ -655,40 +699,10 @@ impl Workspace {
                 };
                 (format!("rbac/{name}{suffix}"), None)
             }
-            FinOps => {
-                let name = match f.section.as_str() {
-                    "pods" => "pods",
-                    "workloads" => "workloads",
-                    _ => "dashboard",
-                };
-                (format!("finops/{name}{suffix}"), None)
-            }
-            Rightsizing => (
-                format!(
-                    "rightsizing/report{suffix}&profile={}&window={}",
-                    enc(&f.metric),
-                    enc(&f.range)
-                ),
-                None,
-            ),
+            FinOps | Rightsizing => (f.cost_request(false), None),
+            Audit if f.section == "cis" => return self.health_cis(true),
             Audit => (format!("cluster-health/audit{suffix}&refresh=1"), None),
-            Changes if !f.target.is_null() => (
-                format!(
-                    "changes/resource{suffix}&group={}&version=v1&kind={}&namespace={}&name={}",
-                    enc(val(&f.target, "apiVersion")
-                        .split_once('/')
-                        .map_or("", |p| p.0)),
-                    enc(f.kind()),
-                    enc(f.ns()),
-                    enc(f.name())
-                ),
-                None,
-            ),
-            Changes => (format!("changes/feed{suffix}&limit=500"), None),
-            Incidents => (
-                format!("incidents/timeline{suffix}&includeRoutine=true"),
-                None,
-            ),
+            Changes | Incidents => return self.load_changes(),
             Upgrade => (
                 format!("upgrade/report{suffix}&target={}", enc(&f.namespace)),
                 None,
@@ -706,7 +720,7 @@ impl Workspace {
                 None,
             ),
             Overview => (format!("cluster/dashboard{suffix}"), None),
-            Network => (format!("cluster/portforwards{suffix}"), None),
+            Network => unreachable!("network reads use network_load"),
             Events => (format!("cluster/events{suffix}"), None),
             Topology if !f.target.is_null() => {
                 let api = val(&f.target, "apiVersion");
@@ -811,6 +825,9 @@ impl Workspace {
         ))
     }
     pub fn panel_close(&mut self) {
+        if matches!(self.panel.page, FinOps | Rightsizing) && self.panel.cost_dismiss() {
+            return;
+        }
         if self.panel.pending.is_some_and(|(_, stage)| {
             matches!(stage, Stage::Commit | Stage::Port | Stage::Conversation)
         }) {
@@ -822,6 +839,9 @@ impl Workspace {
         }
         if self.panel.page == Postgres && self.panel.cnpg.review.take().is_some() {
             self.panel.error.clear();
+            return;
+        }
+        if self.panel.page == Argo && self.panel.argo.row_menu.take().is_some() {
             return;
         }
         if self.panel.page == Argo && self.panel.argo.review.take().is_some() {
@@ -842,6 +862,26 @@ impl Workspace {
         }
     }
     pub fn panel_refresh(&mut self) {
+        if self.panel.page == Upgrade {
+            self.dispatch(
+                Stage::Read,
+                format!(
+                    "upgrade/report?cluster={}&target={}&refresh=1",
+                    enc(&self.panel.cluster),
+                    enc(&self.panel.namespace)
+                ),
+                None,
+            );
+            return;
+        }
+        if self.panel.page == Spaces && self.panel.space.review.is_open() {
+            self.space_review_refresh();
+            return;
+        }
+        if matches!(self.panel.page, FinOps | Rightsizing) {
+            self.load_cost(true);
+            return;
+        }
         if self.panel.page == GitOps && self.panel.gitops.review.is_some() {
             return;
         }
@@ -990,10 +1030,16 @@ impl Workspace {
         if let Some(id) = self.panel.port_queue.pop_front() {
             self.manage_port(&id, false, false)
         } else {
-            self.open_panel(Network)
+            self.open_forwards()
         }
     }
     pub fn panel_response(&mut self, id: u64, res: Response) {
+        if self.inline_forward_result(id, &res) || self.health_response(id, &res) {
+            return;
+        }
+        if self.report_link_result(id, &res) {
+            return;
+        }
         if self.panel.page == GitOps && self.panel.gitops.poll == Some(id) {
             self.panel.gitops.poll = None;
             self.gitops_result(Stage::Read, res, true);
@@ -1002,6 +1048,14 @@ impl Workspace {
         if self.panel.page == Postgres && self.panel.cnpg.poll == Some(id) {
             self.panel.cnpg.poll = None;
             self.pg_result(Stage::Read, res, true);
+            return;
+        }
+        if self.panel.page == Overview && self.panel.argo.poll == Some(id) {
+            self.argo_overview_result(res);
+            return;
+        }
+        if self.panel.page == Catalog && self.panel.argo.poll == Some(id) {
+            self.receive_application_tree(res);
             return;
         }
         if self.panel.page == Argo && self.panel.argo.poll == Some(id) {
@@ -1019,6 +1073,18 @@ impl Workspace {
             self.panel = Panel::default();
             return;
         }
+        let question = self.panel.cluster_question.take();
+        if matches!(self.panel.page, Changes | Incidents) && stage == Stage::Read {
+            return self.changes_result(res);
+        }
+        if self.panel.page == Network && stage == Stage::Read {
+            self.panel.network_result(res);
+            return;
+        }
+        if matches!(self.panel.page, FinOps | Rightsizing) && stage == Stage::Read {
+            self.panel.cost_result(res);
+            return;
+        }
         if self.panel.page == GitOps {
             self.gitops_result(stage, res, false);
             return;
@@ -1029,6 +1095,13 @@ impl Workspace {
         }
         if self.panel.page == Argo {
             self.argo_response(stage, res);
+            return;
+        }
+        if self.panel.page == Spaces
+            && stage == Stage::Read
+            && self.panel.space.review.accepts_result()
+        {
+            self.space_review_result(res);
             return;
         }
         if self.panel.page == Create && stage == Stage::Read {
@@ -1095,6 +1168,13 @@ impl Workspace {
                     f.error.clear();
                     return;
                 }
+                if f.focus != val(&v["chat"], "id")
+                    || f.data["chat"]["messages"] != v["chat"]["messages"]
+                {
+                    f.chat_expanded.clear();
+                    f.chat_diff_key = None;
+                    f.chat_diff = Default::default();
+                }
                 if stage == Stage::Conversation {
                     f.first = TextEdit::default();
                     f.focus = val(&v["chat"], "id").into();
@@ -1115,7 +1195,18 @@ impl Workspace {
                         .map(|a| val(a, "id").to_owned())
                         .unwrap_or_default();
                 }
-                f.data = v
+                f.data = v;
+                if !self.demo
+                    && stage == Stage::Read
+                    && f.focus.is_empty()
+                    && f.target.is_null()
+                    && f.data["chat"].is_null()
+                    && !f.agent.is_empty()
+                    && !f.history
+                    && question.is_some_and(|(token, text)| token == id && text == f.first.text)
+                {
+                    self.chat_request("send")
+                }
             }
             Stage::Conversation => (),
             Stage::Read
@@ -1156,7 +1247,10 @@ impl Workspace {
                 self.grid.sidebar.refresh();
                 self.notice = Some(format!("{name} succeeded."));
             }
-            Stage::Port => self.next_stop(),
+            Stage::Port => {
+                self.forwards.invalidate();
+                self.next_stop()
+            }
         }
     }
     pub fn panel_key(&mut self, e: &rune::KeyEvent) -> bool {
@@ -1203,12 +1297,6 @@ fn demo(s: &Workspace) -> Value {
         Access => {
             json!({"subjects":[{"subject":{"kind":"ServiceAccount","namespace":"shop","name":"checkout"},"bindings":2,"exists":true}]})
         }
-        FinOps => {
-            json!({"data":{"summary":{"monthlyCost":360.0,"nodeCount":4},"namespaces":[{"namespace":"shop","podCount":8,"monthlyCost":150.0}],"nodes":[{"nodeName":"worker-01","monthlyCost":90.0}]}})
-        }
-        Rightsizing => {
-            json!({"data":{"workloads":[{"kind":"Deployment","name":"checkout","namespace":"shop","verdict":"review","confidence":"high","replicas":2}]}})
-        }
         Spaces => json!({"terminals":[]}),
         Settings => json!({}),
         Overview => {
@@ -1240,12 +1328,23 @@ fn demo(s: &Workspace) -> Value {
         Events => {
             json!({"events":[{"namespace":"shop","name":"checkout-api-756bc8fc45-qw6vz","type":"Warning","reason":"BackOff","message":"Back-off restarting failed container api","count":7}]})
         }
-        Network => json!({"portForwards":[]}),
+        Network => Value::Null,
         Issues => {
             json!({"issues":[{"severity":"warning","title":"Container restarted","resource":{"kind":"Pod","namespace":"shop","name":"checkout-api"},"message":"Back-off restarting failed container api","hint":"Check the previous container log."}]})
         }
+        Upgrade => {
+            let target = if s.panel.namespace.is_empty() {
+                "1.32"
+            } else {
+                &s.panel.namespace
+            };
+            json!({"currentVersion":"1.31","targetVersion":target,"availableTargets":["1.32","1.33","1.34"],"path":["1.31",target],
+                "summary":{"blockers":1,"warnings":0,"ok":2,"verdict":"blocked"},"checks":[{"id":"api","label":"API discovery","status":"ok","detail":"Built-in APIs examined"}],
+                "apis":[{"kind":"Deployment","apiVersion":"extensions/v1beta1","replacement":"apps/v1","severity":"blocker","removedIn":"1.16","alreadyRemoved":true,
+                "message":"The saved manifest references a removed API.","hint":"Update the source manifest.","resources":[{"name":"checkout","namespace":"shop","kind":"Deployment","apiVersion":"extensions/v1beta1","liveApiVersion":"apps/v1","source":"last-applied"}]}]})
+        }
         Certificates => {
-            json!({"data":{"certificates":[{"status":"warning","daysLeft":18,"commonName":"checkout.example.org","owner":{"name":"checkout-tls","namespace":"shop","kind":"Secret"},"issuer":"Demo CA","source":"secret"}]}})
+            json!({"data":{"certificates":[{"id":"shop/checkout-tls","notAfter":"2027-01-09T12:00:00Z","notBefore":"2026-10-10T12:00:00Z","sans":["checkout.example.org"],"status":"warning","daysLeft":18,"commonName":"checkout.example.org","owner":{"name":"checkout-tls","namespace":"shop","kind":"Secret"},"issuer":"Demo CA","source":"secret"}]}})
         }
         Helm if s.panel.focus.is_empty() => {
             json!([{"name":"checkout","namespace":"shop","chart":"shop-chart","chartVersion":"1.0.0","revision":2,"status":"deployed"}])

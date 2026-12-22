@@ -377,7 +377,9 @@ fn confirmation(s: &Workspace, p: P) -> El {
             ),
     )
 }
-fn network(f: &Panel, p: P) -> El {
+#[path = "network_view.rs"]
+mod network_view;
+fn forwards(f: &Panel, p: P) -> El {
     let mut content = col().w_full().gap(8.);
     let items = list(&f.data, "portForwards");
     if items.is_empty() {
@@ -456,7 +458,14 @@ fn network(f: &Panel, p: P) -> El {
     }
     body
 }
-fn overview(f: &Panel, p: P) -> El {
+#[path = "argo_widget.rs"]
+mod argo_widget;
+#[path = "cluster_prompt.rs"]
+mod cluster_prompt;
+#[path = "markdown.rs"]
+mod markdown;
+fn overview(s: &Workspace, p: P, width: f32) -> El {
+    let f = &s.panel;
     let data = &f.data;
     let mut out = col().w_full().gap(6.);
     let mut cards = row().w_full().h(84.).gap(9.);
@@ -486,8 +495,13 @@ fn overview(f: &Panel, p: P) -> El {
         )
     }
     out = out
+        .child(cluster_prompt::card(f, p))
         .child(cards)
+        .child(reports::health::summary(s, p))
         .child(line("Kubernetes", val(&data["clusterInfo"], "version"), p));
+    if let Some(widget) = argo_widget::widget(s, width, p) {
+        out = out.child(widget);
+    }
     if let Some(counts) = data["resourceCounts"].as_object() {
         for (key, n) in counts {
             let kind = KINDS
@@ -700,6 +714,9 @@ pub(super) mod graph;
 mod helm_view;
 #[path = "reports.rs"]
 mod reports;
+pub(super) fn resource_reports(s: &Workspace, data: &Value, p: P) -> El {
+    reports::security::resource_reports(s, data, p)
+}
 #[path = "selection_view.rs"]
 pub(super) mod selection_view;
 #[path = "terminal_view.rs"]
@@ -770,6 +787,14 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         );
     if f.page == Actions && f.confirm.is_none() {
         return actions_menu(s, p, w, h);
+    }
+    if f.page == Network && f.confirm.is_none() {
+        let (x, y, width, height) = if in_center {
+            (center.x, 44., center.w, h - 44.)
+        } else {
+            ((w - width) * 0.5, (h - height) * 0.5, width, height)
+        };
+        return network_view::page(s, p, x, y, width, height);
     }
     let (x, y, width, height) = if docked {
         (
@@ -862,8 +887,12 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         .key("workspace-panel")
         .absolute(x, y)
         .size(width, height)
-        .role("dialog")
-        .modal(true, |s: &mut Workspace| s.panel_close())
+        .role("dialog");
+    // The feature tour sits above the panel and keeps its spotlight interactive.
+    if !(f.page == Rightsizing && s.tour.step.is_some() && !s.tour.paused) {
+        panel = panel.modal(true, |s: &mut Workspace| s.panel_close());
+    }
+    let mut panel = panel
         .padding(if docked || chat_drawer { 0. } else { 12. })
         .gap(if docked || chat_drawer { 0. } else { 10. })
         .fill(if docked || in_center {
@@ -902,7 +931,13 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         && f.pending
             .is_some_and(|(_, stage)| stage == actions::Stage::Read)
     {
-        chat_view::body(f, p)
+        chat_view::body(s, p)
+    } else if matches!(f.page, FinOps | Rightsizing | Upgrade | Certificates)
+        || (matches!(f.page, Changes | Incidents) && !f.data.is_null())
+    {
+        reports::render(s, p)
+    } else if f.page == Argo && f.argo.preview && f.argo.review.is_none() {
+        argo_view::render(s, p, width)
     } else if let Some((_, stage)) = f.pending {
         fill().center().child(label(
             match stage {
@@ -929,29 +964,36 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
             Bulk => selection_view::review(f, p),
             Compare => selection_view::compare(s, p, width),
             Forward | Delete | Scale | Restart => operation(f, p),
-            Network => network(f, p),
-            Overview => overview(f, p),
+            Network => unreachable!("network renders its own tab and toolbar"),
+            Overview => overview(s, p, width),
             Topology => unreachable!("Topology renders inside its center pane"),
             Metrics => metrics(f, p),
             Events => events(f, p),
+            Catalog if f.argo.graph.trace.is_some() => argo_view::argo_topology_view::render(s, p),
             Catalog => catalog(f, p),
-            Chat => chat_view::body(f, p),
+            Chat => chat_view::body(s, p),
             Settings | Appearance | Spaces => settings(s, p),
             Helm => helm_view::render(f, p, width, height),
             Certificates | Issues | Audit | Changes | Incidents | Upgrade | Access
-            | Rightsizing | FinOps => reports::render(f, p),
+            | Rightsizing | FinOps => reports::render(s, p),
             Terminal | Shell => terminal_view::render(s, p),
             Closed => el(),
         }
     };
-    el().absolute(0., 0.)
+    let layer = el()
+        .absolute(0., 0.)
         .size(w, h)
         .fill(rgb(0x000000).alpha(if docked || in_center || chat_drawer {
             0.
         } else {
             0.32
         }))
-        .child(panel.child(body))
+        .child(panel.child(body));
+    if let Some(menu) = argo_view::app_row::context(s, p, w, h) {
+        layer.child(menu)
+    } else {
+        layer
+    }
 }
 
 fn catalog(f: &Panel, p: P) -> El {
@@ -1069,6 +1111,12 @@ fn catalog(f: &Panel, p: P) -> El {
                 });
             out = out.child(row);
             if open {
+                if let Some(trace) = actions::argo::topology::Trace::from_catalog(f, item) {
+                    out = out.child(
+                        button(&format!("catalog-trace-{n}"), "Crossplane Trace", p)
+                            .on_press(move |s: &mut Workspace| s.show_trace(Some(trace.clone()))),
+                    );
+                }
                 out = out.child(line("UID", val(item, "uid"), p)).child(line(
                     "Resource version",
                     val(item, "resourceVersion"),
@@ -1165,35 +1213,37 @@ fn settings(s: &Workspace, p: P) -> El {
     if f.page == Spaces {
         return spaces::render(s, p, body);
     }
-    body.child(label("Metrics", 15., 600., p.fg))
-        .child(label("Mimir tenant", 12., 500., p.sub))
-        .child(
-            field(&f.first, "tenant", "Use provider default", p, 30.)
-                .on_edit(|s: &mut Workspace| &mut s.panel.first),
+    body.scroll(ScrollSpec {
+        stick_bottom: false,
+    })
+    .child(label("Metrics", 15., 600., p.fg))
+    .child(label("Mimir tenant", 12., 500., p.sub))
+    .child(
+        field(&f.first, "tenant", "Use provider default", p, 30.)
+            .on_edit(|s: &mut Workspace| &mut s.panel.first),
+    )
+    .child(label("Mimir namespace", 12., 500., p.sub))
+    .child(
+        field(
+            &f.second,
+            "mimir-namespace",
+            "Auto-detect namespace",
+            p,
+            30.,
         )
-        .child(label("Mimir namespace", 12., 500., p.sub))
-        .child(
-            field(
-                &f.second,
-                "mimir-namespace",
-                "Auto-detect namespace",
-                p,
-                30.,
-            )
-            .on_edit(|s: &mut Workspace| &mut s.panel.second),
-        )
-        .child(label("Mimir service", 12., 500., p.sub))
-        .child(
-            field(&f.doc, "mimir-service", "Auto-detect service", p, 30.)
-                .on_edit(|s: &mut Workspace| &mut s.panel.doc),
-        )
-        .child(
-            bar()
-                .child(button("reload-settings", "Reload", p).on_press(Workspace::panel_load))
-                .child(
-                    primary("save-settings", "Save", p, false).on_press(Workspace::save_metrics),
-                ),
-        )
+        .on_edit(|s: &mut Workspace| &mut s.panel.second),
+    )
+    .child(label("Mimir service", 12., 500., p.sub))
+    .child(
+        field(&f.doc, "mimir-service", "Auto-detect service", p, 30.)
+            .on_edit(|s: &mut Workspace| &mut s.panel.doc),
+    )
+    .child(
+        bar()
+            .child(button("reload-settings", "Reload", p).on_press(Workspace::panel_load))
+            .child(primary("save-settings", "Save", p, false).on_press(Workspace::save_metrics)),
+    )
+    .child(reports::security::settings(s, p))
 }
 
 #[path = "spaces.rs"]

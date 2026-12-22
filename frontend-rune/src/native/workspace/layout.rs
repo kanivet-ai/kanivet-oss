@@ -13,6 +13,10 @@ fn file() -> Option<PathBuf> {
     ))
 }
 fn apply(s: &mut Workspace, v: &Value) {
+    s.tour.seen = super::inventory::list(v, "seenTours")
+        .iter()
+        .any(|id| id == super::feature_tour::ID);
+    s.bindings.restore(&v["shortcuts"]);
     s.permissions_open = v["permissionsOpen"].as_bool().unwrap_or(false);
     s.hidden_metrics = super::inventory::list(v, "hiddenMetrics")
         .iter()
@@ -68,7 +72,7 @@ fn apply(s: &mut Workspace, v: &Value) {
     }
 }
 fn snapshot(s: &Workspace) -> Value {
-    json!({"permissionsOpen":s.permissions_open,"hiddenMetrics":s.hidden_metrics,"closedSections":s.closed_sections,"showUndetected":s.show_undetected,"sidebarPins":s.sidebar_pins,"discovery":s.manager.cache,"labels":s.labels,"controls":s.controls_open,"session":super::session::snapshot(s),"sidebar":s.sidebar,"inspector":s.inspector,"dock":s.dock,"wrap":s.wrap,"timestamps":s.timestamps,"dark":s.dark,"columns":s.resize})
+    json!({"seenTours":if s.tour.seen {vec![super::feature_tour::ID]} else {vec![]},"shortcuts":s.bindings.custom,"permissionsOpen":s.permissions_open,"hiddenMetrics":s.hidden_metrics,"closedSections":s.closed_sections,"showUndetected":s.show_undetected,"sidebarPins":s.sidebar_pins,"discovery":s.manager.cache,"labels":s.labels,"controls":s.controls_open,"session":super::session::snapshot(s),"sidebar":s.sidebar,"inspector":s.inspector,"dock":s.dock,"wrap":s.wrap,"timestamps":s.timestamps,"dark":s.dark,"columns":s.resize})
 }
 pub fn restore(s: &mut Workspace) {
     // Seed the new picker profile from the older preview exactly once.
@@ -197,3 +201,39 @@ fn restores_sidebar_folds_and_pins_without_mixing_them_with_tab_pins() {
     apply(&mut fresh, &Value::Null);
     assert!(fresh.closed_sections.is_empty() && fresh.sidebar_pins.is_empty());
 }
+
+#[test]
+fn shortcut_preferences_round_trip_in_memory() {
+    use super::bindings::{ALL, Confirmation};
+    use rune::{Key, KeyEvent};
+    let mut s = Workspace::default();
+    let b = ALL.iter().find(|b| b.id == "app.search").unwrap();
+    s.bindings.begin(b);
+    assert!(s.bindings.capture(&KeyEvent::from(Key::Command('t'))));
+    s.bindings.save();
+    assert!(s.bindings.confirm == Some(Confirmation::Conflict));
+    assert!(s.bindings.custom.is_empty());
+    assert!(s.bindings.capture(&KeyEvent::from(Key::Escape)));
+    assert!(s.bindings.capture(&KeyEvent::from(Key::Command('g'))));
+    s.bindings.save();
+    assert_eq!(s.bindings.keys(b), "cmd+g");
+    let mut config = snapshot(&s);
+    config["shortcuts"]["unknown"] = json!("ctrl+m");
+    config["shortcuts"]["app.close"] = json!("untrusted chord");
+    let mut loaded = Workspace::default();
+    super::fixture::open(&mut loaded, "pods", true);
+    apply(&mut loaded, &config);
+    assert_eq!(loaded.bindings.custom, s.bindings.custom);
+    assert!(!loaded.key(&KeyEvent::from(Key::Command('k'))));
+    assert!(loaded.commands.is_none());
+    assert!(loaded.key(&KeyEvent::from(Key::Command('g'))));
+    assert!(loaded.commands.is_some());
+    loaded.bindings.confirm = Some(Confirmation::Reset);
+    loaded.bindings.accept();
+    assert!(loaded.bindings.custom.is_empty());
+    assert_eq!(loaded.bindings.keys(b), "meta+k");
+}
+
+#[cfg(test)]
+#[path = "restore_review.rs"]
+mod restore_review;

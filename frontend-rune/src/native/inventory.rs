@@ -24,6 +24,26 @@ pub const KINDS: [Kind; 5] = [
 pub fn val<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or_default()
 }
+// The Inspector only needs names and sizes. Never cache Secret payloads,
+// stringData, annotations (including last-applied YAML), or managed fields.
+pub fn secret_summary(data: Value) -> Value {
+    use serde_json::json;
+    let m = &data["metadata"];
+    let sizes = data["data"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(key, v)| {
+            let encoded = v.as_str().unwrap_or("").trim_end_matches('=');
+            json!({"key":key, "size":encoded.len().saturating_mul(3)/4})
+        })
+        .collect::<Vec<_>>();
+    json!({"kind":val(&data,"kind"),"apiVersion":val(&data,"apiVersion"),"type":val(&data,"type"),
+        "metadata":{"name":m["name"],"namespace":m["namespace"],"uid":m["uid"],
+            "resourceVersion":m["resourceVersion"],"creationTimestamp":m["creationTimestamp"],
+            "ownerReferences":m["ownerReferences"]},
+        "secretKeys":sizes})
+}
 pub fn list<'a>(v: &'a Value, k: &str) -> &'a [Value] {
     v[k].as_array().map(Vec::as_slice).unwrap_or_default()
 }
@@ -72,6 +92,7 @@ pub struct Item {
     pub health: Health,
     pub ready: String,
     pub cells: Vec<String>,
+    pub node_meters: Option<Box<resources::NodeMeters>>,
     pub restarts: u64,
     pub node: String,
     pub created: i64,
@@ -85,10 +106,35 @@ pub struct Item {
     previous: Vec<String>,
 }
 impl Item {
+    pub fn set_node_load(&mut self, load: Option<&Value>, error: &str) -> bool {
+        let Some(m) = self.node_meters.as_mut() else {
+            return false;
+        };
+        if !m.update(load, error) {
+            return false;
+        }
+        self.refresh_node_cells();
+        true
+    }
+    fn refresh_node_cells(&mut self) {
+        if let Some(m) = &self.node_meters {
+            for i in resources::LOAD_COLUMNS {
+                self.cells[i] = m.text(i);
+            }
+        }
+    }
+    fn contains_text(&self, q: &str) -> bool {
+        self.search.contains(q)
+            || (self.node_meters.is_some()
+                && self.cells[resources::LOAD_COLUMNS]
+                    .iter()
+                    .any(|text| text.contains(q)))
+    }
+
     /// The caller normalizes the query once per list, not once per row.
     pub fn matches_search(&self, query: &str) -> bool {
         let Some((key, raw)) = query.split_once(':') else {
-            return self.search.contains(query);
+            return self.contains_text(query);
         };
         let value = raw.split(':').next().unwrap_or_default();
         match key {
@@ -101,7 +147,7 @@ impl Item {
                 value.bytes().all(|b| b.is_ascii_digit())
                     && value.parse::<u64>().is_ok_and(|min| self.restarts >= min)
             }
-            _ => self.search.contains(query),
+            _ => self.contains_text(query),
         }
     }
 
@@ -284,7 +330,16 @@ impl Item {
             }
         }
         let cells = resources::cells(v, kind);
-        fields.extend(cells.iter().cloned());
+        let node_meters = (kind.1 == "nodes").then(|| Box::new(resources::NodeMeters::from(v)));
+        fields.extend(
+            cells
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| {
+                    node_meters.is_none() || !resources::LOAD_COLUMNS.contains(index)
+                })
+                .map(|(_, text)| text.clone()),
+        );
         let search = fields.join("\n").to_lowercase();
         Self {
             phase: val(v, "phase").to_owned(),
@@ -299,6 +354,7 @@ impl Item {
                 .collect(),
             key,
             cells,
+            node_meters,
             name,
             ns,
             uid: val(v, "uid").into(),
@@ -352,7 +408,7 @@ impl Inventory {
             .values()
             .filter(|item| {
                 (!problems || matches!(item.health, Health::Problem | Health::Waiting))
-                    && item.search.contains(&q)
+                    && item.contains_text(&q)
             })
             .collect();
         matching.sort_unstable_by(|a, b| {
@@ -374,6 +430,19 @@ impl Inventory {
                     ),
                 Sort::Restarts => a.restarts.cmp(&b.restarts),
                 Sort::Node => a.node.cmp(&b.node),
+                Sort::Field(index)
+                    if resources::LOAD_COLUMNS.contains(&index)
+                        && a.node_meters.is_some()
+                        && b.node_meters.is_some() =>
+                {
+                    let usage = |item: &Item| {
+                        item.node_meters
+                            .as_ref()
+                            .and_then(|m| m.percent(index))
+                            .unwrap_or(-1.)
+                    };
+                    usage(a).total_cmp(&usage(b))
+                }
                 Sort::Field(index) => {
                     let x = a.cells.get(index);
                     let y = b.cells.get(index);
@@ -407,7 +476,7 @@ impl Inventory {
         if val(v, "name").is_empty() {
             return;
         }
-        let row = Item::from(v, kind);
+        let mut row = Item::from(v, kind);
         if listing {
             self.seen.insert(row.key.clone());
             if self.changed.contains(&row.key) {
@@ -426,6 +495,14 @@ impl Inventory {
                 && new < old
             {
                 return;
+            }
+            if !row.uid.is_empty()
+                && row.uid == prev.uid
+                && !v["load"].is_object()
+                && let (Some(next), Some(old)) = (&mut row.node_meters, &prev.node_meters)
+            {
+                next.inherit(old);
+                row.refresh_node_cells();
             }
         }
         if action == "deleted" {

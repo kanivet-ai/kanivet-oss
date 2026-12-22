@@ -147,7 +147,7 @@
     "checks": {
       "close-0": "cluster=",
       "close-list": "+empty",
-      "kanivet-logo": "?",
+      "kanivet-logo": "focus-only",
       "new-tab": "picker=Some(Cluster)",
       "spaces": "page=Spaces",
       "mcp": "+mcp-close",
@@ -191,7 +191,9 @@
     ],
     "checks": {
       "mcp-tools": "toolsOpen=true",
-      "mcp-close": "-mcp-close"
+      "mcp-close": "-mcp-close",
+      "mcp-allowExec": "disabled",
+      "mcp-allowWrites": "disabled"
     }
   },
   {
@@ -201,6 +203,7 @@
       "spaces"
     ],
     "checks": {
+      "space-suggestions": "+space-suggestions-view",
       "space-program": "error=Offline demo. Open the live app to find installed agents."
     }
   },
@@ -558,8 +561,6 @@
       "inline": "inline=true",
       "compare-0-last-applied": "+includeUndeclared",
       "compare-1-last-applied": "+includeUndeclared",
-      "compare-jump-0-3": "?",
-      "compare-jump-1-3": "?",
       "compare-0-helm": "sourceA=helm",
       "compare-1-helm": "sourceB=helm"
     }
@@ -624,7 +625,9 @@
       "report-row-0"
     ],
     "checks": {
-      "report-row-0": "-issue-details-0"
+      "report-row-0": "-issue-details-0",
+      "investigate-0": "+case-shelf",
+      "issue-target-0-0": "page=Closed"
     }
   },
   {
@@ -658,7 +661,7 @@
       "container-logs-proxy": "container=proxy",
       "retry-metrics": "page=Metrics",
       "inspect-image-proxy": "images=1",
-      "detail-tab": "?"
+      "detail-tab": "focus-only"
     }
   },
   {
@@ -669,6 +672,7 @@
     ],
     "checks": {
       "inspect-group-info": "folds={\"info\"}",
+      "inspect-group-node-pods": "folds={\"node-pods\"}",
       "inspect-group-capacity": "folds={\"capacity\"}",
       "inspect-group-conditions": "folds={\"conditions\"}",
       "inspect-back": "link=",
@@ -721,7 +725,10 @@
   {
     "name": "fix-chooser",
     "scene": "detail",
-    "via": ["more", "draft-fix"],
+    "via": [
+      "more",
+      "draft-fix"
+    ],
     "checks": {
       "fix-proposal": "fixMode=Some(Proposal)",
       "fix-review": "review=true",
@@ -732,14 +739,27 @@
   {
     "name": "fix-review",
     "scene": "detail",
-    "via": ["more", "draft-fix", "fix-review"],
-    "checks": {"fix-review": "review=false"}
+    "via": [
+      "more",
+      "draft-fix",
+      "fix-review"
+    ],
+    "checks": {
+      "fix-review": "review=false"
+    }
   },
   {
     "name": "fix-proposal",
     "scene": "detail",
-    "via": ["more", "draft-fix", "fix-proposal"],
-    "checks": {"fix-code": "fixMode=Some(Code)", "fix-draft": "+question"}
+    "via": [
+      "more",
+      "draft-fix",
+      "fix-proposal"
+    ],
+    "checks": {
+      "fix-code": "fixMode=Some(Code)",
+      "fix-draft": "+question"
+    }
   },
   {
     "name": "resource-draft",
@@ -1023,7 +1043,18 @@
       "Incident Timeline"
     ],
     "checks": {
-      "panel-close": "page=Closed"
+      "panel-close": "page=Closed",
+      "incident-critical": "incSeverities=[false, true, false]",
+      "incident-info": "incSeverities=[true, true, true]",
+      "incident-warning": "incSeverities=[true, false, false]",
+      "incident-freeze": "incFrozen=true",
+      "incident-routine": "incRoutine=true",
+      "incident-kind": "incMenu=kind",
+      "incident-namespace": "incMenu=namespace",
+      "incident-range-0": "incRange=0",
+      "incident-range-2": "incRange=2",
+      "incident-range-3": "incRange=3",
+      "incident-range-4": "incRange=4"
     }
   },
   {
@@ -1043,7 +1074,8 @@
       "Audit"
     ],
     "checks": {
-      "panel-close": "page=Closed"
+      "panel-close": "page=Closed",
+      "report-cis": "section=cis"
     }
   },
   {
@@ -1118,7 +1150,16 @@
       "go-deployments": "kind=deployments",
       "go-services": "kind=services",
       "go-daemonsets": "kind=daemonsets",
-      "go-statefulsets": "kind=statefulsets"
+      "go-statefulsets": "kind=statefulsets",
+      "health-summary-issues": "page=Issues",
+      "health-summary-audit": "page=Audit",
+      "health-summary-cis": "section=cis",
+      "dashboard-argo-app-argocd/checkout": "page=Argo",
+      "dashboard-argo-list": "page=Argo",
+      "cluster-prompt-0": "clusterPrompt=Which cluster issues should I investigate first, and why?",
+      "cluster-prompt-1": "clusterPrompt=How is this cluster scoring against the CIS benchmarks? Which checks are failing?",
+      "cluster-prompt-2": "clusterPrompt=What changed in this cluster over the last 24 hours?",
+      "send-cluster-question": "disabled"
     }
   },
   {
@@ -1182,7 +1223,9 @@
       "report-pods": "section=pods",
       "report-workloads": "section=workloads",
       "report-recommendations": "section=recommendations",
-      "report-row-0": "~reportOpen"
+      "report-row-0": "~reportOpen",
+      "cost-help": "+cost-help-sheet",
+      "cost-filters": "+cost-unset"
     }
   },
   {
@@ -1194,9 +1237,35 @@
     "checks": {
       "sizing-conservative": "metric=conservative",
       "sizing-aggressive": "metric=aggressive",
-      "sizing-14d": "range=14d",
+      "sizing-7d": "range=7d",
       "sizing-28d": "range=28d",
-      "report-row-0": "~reportOpen"
+      "report-row-0": "~reportOpen",
+      "cost-help": "+cost-help-sheet",
+      "sizing-verdict-no-requests": "+sizing-empty",
+      "cost-facet-team": "+cost-facet-menu",
+      "sizing-all": "+sizing-deselect",
+      "cost-facet-kind": "facet=kind",
+      "cost-facet-namespace": "facet=namespace",
+      "cost-facet-release": "facet=release",
+      "sizing-sort-risk": "sizingSort=risk",
+      "sizing-sort-savings": "sizingSort=savings",
+      "sizing-sort-cpu": "sizingSort=cpu",
+      "sizing-sort-memory": "sizingSort=memory",
+      "sizing-sort-name": "sizingSort=name",
+      "sizing-group-namespace": "sizingGroup=namespace",
+      "sizing-group-release": "sizingGroup=release",
+      "sizing-group-none": "sizingGroup=none",
+      "sizing-min-5": "savings=5",
+      "sizing-min-20": "savings=20",
+      "sizing-min-100": "savings=100",
+      "sizing-verdict-hpa-coupled": "~sizingFilters",
+      "sizing-verdict-insufficient-data": "~sizingFilters",
+      "sizing-verdict-over-provisioned": "~sizingFilters",
+      "sizing-verdict-right-sized": "~sizingFilters",
+      "sizing-verdict-under-provisioned": "~sizingFilters",
+      "sizing-select-0": "sizingSelected=1",
+      "sizing-dismissed": "dismissed=true",
+      "sizing-collapse-shop": "sizingCollapsed=1"
     }
   },
   {
@@ -1206,7 +1275,37 @@
       "Certificates"
     ],
     "checks": {
-      "report-row-0": "~reportOpen"
+      "report-row-0": "~reportOpen",
+      "cert-bin-0": "certBin=Some(0)",
+      "cert-bin-1": "certBin=Some(1)",
+      "cert-bin-2": "certBin=Some(2)",
+      "cert-bin-3": "certBin=Some(3)",
+      "cert-bin-4": "certBin=Some(4)",
+      "cert-bin-5": "certBin=Some(5)",
+      "cert-bin-6": "certBin=Some(6)",
+      "cert-bin-7": "certBin=Some(7)",
+      "cert-bin-8": "certBin=Some(8)",
+      "cert-bin-9": "certBin=Some(9)",
+      "cert-bin-10": "certBin=Some(10)",
+      "cert-bin-11": "certBin=Some(11)",
+      "cert-bin-12": "certBin=Some(12)",
+      "cert-bin-13": "certBin=Some(13)",
+      "cert-bin-14": "certBin=Some(14)",
+      "cert-sort-name": "certSort=name",
+      "cert-sort-status": "certSort=status",
+      "cert-sort-issuer": "certSort=issuer",
+      "cert-sort-namespace": "certSort=namespace",
+      "cert-sort-key": "certSort=key",
+      "cert-sort-expires": "certSort=expires",
+      "cert-sort-usedBy": "certSort=usedBy",
+      "cert-source-secret": "certSource=secret",
+      "cert-source-cert-manager": "certSource=cert-manager",
+      "cert-source-webhook": "certSource=webhook",
+      "cert-status-warning": "certStatus=warning",
+      "cert-status-expired": "certStatus=expired",
+      "cert-status-ok": "certStatus=ok",
+      "cert-status-critical": "certStatus=critical",
+      "cert-issuer": "section=issuer"
     }
   },
   {
@@ -1362,7 +1461,8 @@
       "argo-tab-Resources": "section=resources",
       "argo-tab-Diff": "section=diff",
       "argo-tab-History": "section=history",
-      "argo-back": "context=false"
+      "argo-back": "context=false",
+      "argo-tab-Topology": "section=topology"
     }
   },
   {
@@ -1488,9 +1588,7 @@
     "checks": {
       "compare-cancel": "-compare-cancel",
       "source-last-applied": "compareSource=1",
-      "source-helm": "compareSource=2",
-      "compare-context-demo-west": "?",
-      "compare-pick-0-platform/auth-685b47d9-dlfch": "?"
+      "source-helm": "compareSource=2"
     }
   },
   {
@@ -1616,7 +1714,12 @@
       "Upgrade readiness"
     ],
     "checks": {
-      "report-crds": "section=crds"
+      "report-crds": "section=crds",
+      "upgrade-info": "certStatus=info",
+      "upgrade-warning": "certStatus=warning",
+      "upgrade-blocker": "certStatus=blocker",
+      "target-1.33": "upgradeTarget=1.33",
+      "target-1.34": "upgradeTarget=1.34"
     }
   },
   {
@@ -1679,8 +1782,7 @@
       "source-helm"
     ],
     "checks": {
-      "source-live": "compareSource=0",
-      "compare-pick-0-shop/cart-747d9755-rfrvk": "?"
+      "source-live": "compareSource=0"
     }
   },
   {
@@ -1774,7 +1876,8 @@
       "graph-check-Storage": "graphHidden={\"Nodes\", \"Storage\"}",
       "graph-check-Policy": "graphHidden={\"Nodes\", \"Policy\"}",
       "graph-check-Nodes": "graphHidden={}",
-      "graph-check-Old revisions": "~graphIdle"
+      "graph-check-Old revisions": "~graphIdle",
+      "graph-dismiss-filter": "graphMenu=false"
     }
   },
   {
@@ -1786,7 +1889,8 @@
       "graph-filter"
     ],
     "checks": {
-      "graph-check-System namespaces": "~graphSystem"
+      "graph-check-System namespaces": "~graphSystem",
+      "graph-dismiss-filter": "graphMenu=false"
     }
   },
   {
@@ -1798,7 +1902,8 @@
       "graph-filter"
     ],
     "checks": {
-      "graph-check-Unused config": "~graphUnused"
+      "graph-check-Unused config": "~graphUnused",
+      "graph-dismiss-filter": "graphMenu=false"
     }
   },
   {
@@ -2527,7 +2632,67 @@
       "shortcuts"
     ],
     "checks": {
-      "close-shortcuts": "shortcuts=false"
+      "close-shortcuts": "shortcuts=false",
+      "edit-shortcut-tree.search": "+shortcut-capture",
+      "edit-shortcut-app.appearance": "+shortcut-capture",
+      "edit-shortcut-app.ask": "+shortcut-capture",
+      "edit-shortcut-app.back": "+shortcut-capture",
+      "edit-shortcut-app.close": "+shortcut-capture",
+      "edit-shortcut-app.closeAll": "+shortcut-capture",
+      "edit-shortcut-app.compare": "+shortcut-capture",
+      "edit-shortcut-app.create": "+shortcut-capture",
+      "edit-shortcut-app.focusNext": "+shortcut-capture",
+      "edit-shortcut-app.focusPrev": "+shortcut-capture",
+      "edit-shortcut-app.forward": "+shortcut-capture",
+      "edit-shortcut-app.macBack": "+shortcut-capture",
+      "edit-shortcut-app.macForward": "+shortcut-capture",
+      "edit-shortcut-app.new": "+shortcut-capture",
+      "edit-shortcut-app.next": "+shortcut-capture",
+      "edit-shortcut-app.palette": "+shortcut-capture",
+      "edit-shortcut-app.prev": "+shortcut-capture",
+      "edit-shortcut-app.search": "+shortcut-capture",
+      "edit-shortcut-app.split": "+shortcut-capture",
+      "edit-shortcut-app.stack": "+shortcut-capture",
+      "edit-shortcut-app.switch": "+shortcut-capture",
+      "edit-shortcut-app.tab1": "+shortcut-capture",
+      "edit-shortcut-app.tab2": "+shortcut-capture",
+      "edit-shortcut-app.tab3": "+shortcut-capture",
+      "edit-shortcut-app.tab4": "+shortcut-capture",
+      "edit-shortcut-app.tab5": "+shortcut-capture",
+      "edit-shortcut-app.tab6": "+shortcut-capture",
+      "edit-shortcut-app.tab7": "+shortcut-capture",
+      "edit-shortcut-app.tab8": "+shortcut-capture",
+      "edit-shortcut-app.tab9": "+shortcut-capture",
+      "edit-shortcut-app.terminal": "+shortcut-capture",
+      "edit-shortcut-list.clear": "+shortcut-capture",
+      "edit-shortcut-list.details": "+shortcut-capture",
+      "edit-shortcut-list.down": "+shortcut-capture",
+      "edit-shortcut-list.enter": "+shortcut-capture",
+      "edit-shortcut-list.j": "+shortcut-capture",
+      "edit-shortcut-list.k": "+shortcut-capture",
+      "edit-shortcut-list.pageDown": "+shortcut-capture",
+      "edit-shortcut-list.pageUp": "+shortcut-capture",
+      "edit-shortcut-list.reload": "+shortcut-capture",
+      "edit-shortcut-list.search": "+shortcut-capture",
+      "edit-shortcut-list.tree": "+shortcut-capture",
+      "edit-shortcut-list.up": "+shortcut-capture",
+      "edit-shortcut-logs.find": "+shortcut-capture",
+      "edit-shortcut-logs.next": "+shortcut-capture",
+      "edit-shortcut-logs.prev": "+shortcut-capture",
+      "edit-shortcut-tree.down": "+shortcut-capture",
+      "edit-shortcut-tree.find": "+shortcut-capture",
+      "edit-shortcut-tree.h": "+shortcut-capture",
+      "edit-shortcut-tree.j": "+shortcut-capture",
+      "edit-shortcut-tree.k": "+shortcut-capture",
+      "edit-shortcut-tree.l": "+shortcut-capture",
+      "edit-shortcut-tree.left": "+shortcut-capture",
+      "edit-shortcut-tree.open": "+shortcut-capture",
+      "edit-shortcut-tree.pageDown": "+shortcut-capture",
+      "edit-shortcut-tree.pageUp": "+shortcut-capture",
+      "edit-shortcut-tree.right": "+shortcut-capture",
+      "edit-shortcut-tree.split": "+shortcut-capture",
+      "edit-shortcut-tree.up": "+shortcut-capture",
+      "reset-shortcuts": "+cancel-shortcut-confirm"
     }
   },
   {
@@ -2752,6 +2917,480 @@
     ],
     "checks": {
       "panel-refresh": "graphMenu=false"
+    }
+  },
+  {
+    "name": "shortcut-edit",
+    "scene": "pods",
+    "via": [
+      "toggle-controls",
+      "shortcuts",
+      "edit-shortcut-tree.search"
+    ],
+    "checks": {
+      "cancel-shortcut": "-shortcut-capture"
+    }
+  },
+  {
+    "name": "crd-palette",
+    "scene": "pods",
+    "via": [
+      "find",
+      "command-input=customresourcedefinitions"
+    ],
+    "checks": {
+      "command-0": "kind=customresourcedefinitions"
+    }
+  },
+  {
+    "name": "path",
+    "scene": "pods",
+    "via": [
+      "Network"
+    ],
+    "checks": {
+      "net-coverage": "+net-workloads",
+      "net-traffic": "+net-5m",
+      "net-forwards": "netTab=Forwards",
+      "net-source": "netPicker=Some(false)",
+      "net-destination": "netPicker=Some(true)",
+      "net-check": "disabled",
+      "net-swap": "disabled",
+      "net-protocol": "+net-UDP"
+    }
+  },
+  {
+    "name": "path-protocol",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-protocol"
+    ],
+    "checks": {
+      "net-UDP": "netProtocol=1",
+      "net-SCTP": "netProtocol=2"
+    }
+  },
+  {
+    "name": "path-source",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-source"
+    ],
+    "checks": {
+      "net-target-0": "netSrc=checkout",
+      "net-target-1": "netSrc=auth",
+      "net-cancel": "-net-query"
+    }
+  },
+  {
+    "name": "path-dest",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-destination"
+    ],
+    "checks": {
+      "net-target-0": "netDst=checkout",
+      "net-target-1": "netDst=cart",
+      "net-target-2": "netDst=auth"
+    }
+  },
+  {
+    "name": "path-result",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-source",
+      "net-target-0",
+      "net-destination",
+      "net-target-1"
+    ],
+    "checks": {
+      "net-check": "netResult=allowed"
+    }
+  },
+  {
+    "name": "path-hops",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-source",
+      "net-target-0",
+      "net-destination",
+      "net-target-1",
+      "net-check"
+    ],
+    "checks": {
+      "net-hop-0": "netHop={0}",
+      "net-hop-1": "netHop={1}",
+      "net-hop-2": "netHop={2}",
+      "net-protocol": "+net-UDP",
+      "net-clear-to": "-net-verdict",
+      "net-clear-from": "-net-verdict",
+      "net-explain": "page=Chat"
+    }
+  },
+  {
+    "name": "coverage",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-coverage"
+    ],
+    "checks": {
+      "net-entry-0": "netOpen=Some(0)",
+      "net-policies": "netPolicies=true",
+      "net-namespace": "+net-namespace-shop",
+      "net-path": "+net-source"
+    }
+  },
+  {
+    "name": "policies",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-coverage",
+      "net-policies"
+    ],
+    "checks": {
+      "net-entry-0": "+net-policy-back",
+      "net-workloads": "netPolicies=false"
+    }
+  },
+  {
+    "name": "policy-detail",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-coverage",
+      "net-policies",
+      "net-entry-0"
+    ],
+    "checks": {
+      "net-policy-back": "-net-policy-back"
+    }
+  },
+  {
+    "name": "traffic",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-traffic"
+    ],
+    "checks": {
+      "net-15m": "netWindow=1",
+      "net-1h": "netWindow=2",
+      "net-flow-0": "netOpen=Some(0)"
+    }
+  },
+  {
+    "name": "traffic-range",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-traffic",
+      "net-1h"
+    ],
+    "checks": {
+      "net-5m": "netWindow=0"
+    }
+  },
+  {
+    "name": "network-scope",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-coverage",
+      "net-namespace"
+    ],
+    "checks": {
+      "net-namespace-shop": "netNs=shop",
+      "net-namespace-platform": "+net-empty"
+    }
+  },
+  {
+    "name": "network-scope-reset",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-coverage",
+      "net-namespace",
+      "net-namespace-platform",
+      "net-namespace"
+    ],
+    "checks": {
+      "net-namespace-": "netNs="
+    }
+  },
+  {
+    "name": "compare-scroll",
+    "scene": "pods",
+    "via": [
+      "check-0",
+      "check-1",
+      "bulk-actions",
+      "option-3",
+      "@long-comparison"
+    ],
+    "checks": {
+      "compare-jump-0-3": "firstChangeVisible=true",
+      "compare-jump-1-3": "firstChangeVisible=true"
+    }
+  },
+  {
+    "name": "compare-cluster-prefix",
+    "scene": "pods",
+    "via": [
+      "check-0",
+      "check-1",
+      "bulk-actions",
+      "option-3",
+      "compare-A",
+      "@partial-cluster"
+    ],
+    "checks": {
+      "compare-context-demo-west": "compareCluster=demo-west",
+      "compare-context-demo-east": "compareCluster=demo-east",
+      "compare-context-demo-local": "compareCluster=demo-local"
+    }
+  },
+  {
+    "name": "compare-name-prefix",
+    "scene": "pods",
+    "via": [
+      "check-0",
+      "check-1",
+      "bulk-actions",
+      "option-3",
+      "compare-A",
+      "@partial-name"
+    ],
+    "checks": {
+      "compare-pick-0-platform/auth-685b47d9-dlfch": "compareName=auth-685b47d9-dlfch"
+    }
+  },
+  {
+    "name": "compare-helm-prefix",
+    "scene": "pods",
+    "via": [
+      "check-0",
+      "check-1",
+      "bulk-actions",
+      "option-3",
+      "compare-B",
+      "source-helm",
+      "@partial-name"
+    ],
+    "checks": {
+      "compare-pick-0-shop/cart-747d9755-rfrvk": "compareName=cart-747d9755-rfrvk"
+    }
+  },
+  {
+    "name": "path-tcp",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-protocol",
+      "net-UDP",
+      "net-protocol"
+    ],
+    "checks": {
+      "net-TCP": "netProtocol=0"
+    }
+  },
+  {
+    "name": "path-swap",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-source",
+      "net-target-0",
+      "net-destination",
+      "net-target-2"
+    ],
+    "checks": {
+      "net-swap": "netSrc=auth"
+    }
+  },
+  {
+    "name": "cis-back",
+    "scene": "pods",
+    "via": [
+      "Audit",
+      "report-cis"
+    ],
+    "checks": {
+      "cis-back": "section=findings"
+    }
+  },
+  {
+    "name": "shortcut-cancel-reset",
+    "scene": "pods",
+    "via": [
+      "toggle-controls",
+      "shortcuts",
+      "reset-shortcuts"
+    ],
+    "checks": {
+      "cancel-shortcut-confirm": "-cancel-shortcut-confirm"
+    }
+  },
+  {
+    "name": "certs-reset",
+    "scene": "pods",
+    "via": [
+      "Certificates",
+      "cert-issuer",
+      "cert-source-secret"
+    ],
+    "checks": {
+      "cert-source-all": "certSource=",
+      "cert-table": "section=table",
+      "cert-clear": "-cert-clear"
+    }
+  },
+  {
+    "name": "upgrade-return",
+    "scene": "pods",
+    "via": [
+      "Upgrade readiness",
+      "target-1.34",
+      "upgrade-blocker"
+    ],
+    "checks": {
+      "target-1.32": "upgradeTarget=1.32",
+      "upgrade-all": "certStatus="
+    }
+  },
+  {
+    "name": "upgrade-retry",
+    "scene": "pods",
+    "via": [
+      "Upgrade readiness",
+      "@stale-report"
+    ],
+    "checks": {
+      "upgrade-recheck": "error="
+    }
+  },
+  {
+    "name": "sizing-reset",
+    "scene": "pods",
+    "via": [
+      "Rightsizing",
+      "sizing-7d",
+      "sizing-min-20"
+    ],
+    "checks": {
+      "sizing-min-0": "savings=0",
+      "sizing-14d": "range=14d"
+    }
+  },
+  {
+    "name": "sizing-facet",
+    "scene": "pods",
+    "via": [
+      "Rightsizing",
+      "cost-facet-namespace"
+    ],
+    "checks": {
+      "cost-facet-close": "-cost-facet-menu",
+      "cost-choice-namespace-shop": "~sizingFilters"
+    }
+  },
+  {
+    "name": "path-warning",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-source",
+      "net-target-0",
+      "net-destination",
+      "net-target-2",
+      "net-check"
+    ],
+    "checks": {
+      "net-policy-draft": "page=Chat",
+      "net-explain": "page=Chat"
+    }
+  },
+  {
+    "name": "sizing-facet-reset",
+    "scene": "pods",
+    "via": [
+      "Rightsizing",
+      "cost-facet-namespace",
+      "cost-choice-namespace-shop"
+    ],
+    "checks": {
+      "cost-facet-clear": "sizingFilters={}"
+    }
+  },
+  {
+    "name": "sizing-clear",
+    "scene": "pods",
+    "via": [
+      "Rightsizing",
+      "sizing-min-100"
+    ],
+    "checks": {
+      "cost-clear": "savings=0"
+    }
+  },
+  {
+    "name": "incident-find",
+    "scene": "pods",
+    "via": [
+      "Incident Timeline",
+      "incident-range-0",
+      "panel-filter=cart"
+    ],
+    "checks": {
+      "incident-range-1": "incRange=1",
+      "incident-apply": "incSearch=cart"
+    }
+  },
+  {
+    "name": "incident-resume",
+    "scene": "pods",
+    "via": [
+      "Incident Timeline",
+      "incident-freeze"
+    ],
+    "checks": {
+      "incident-freeze": "incFrozen=false"
+    }
+  },
+  {
+    "name": "empty-split",
+    "scene": "split",
+    "via": [
+      "@focus-source"
+    ],
+    "checks": {
+      "list-1-focus-empty": "focusedPane=1"
+    }
+  },
+  {
+    "name": "empty-stack",
+    "scene": "stack",
+    "via": [
+      "@focus-source"
+    ],
+    "checks": {
+      "list-1-focus-empty": "focusedPane=1"
+    }
+  },
+  {
+    "name": "reopen-cluster",
+    "scene": "picker",
+    "via": [
+      "cancel"
+    ],
+    "checks": {
+      "open-cluster": "picker=Some(Cluster)"
     }
   }
 ]

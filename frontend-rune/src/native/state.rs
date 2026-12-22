@@ -75,6 +75,7 @@ impl Default for Tab {
 }
 #[derive(Default)]
 pub struct Tail {
+    pub stream_containers: Vec<String>,
     pub id: u64,
     pub feed: Feed,
     pub query: TextEdit,
@@ -141,6 +142,17 @@ impl Tail {
             "connected" => {
                 self.seq = 0;
                 self.status = "Connected".into();
+            }
+            "containers" => {
+                self.stream_containers = list(p, "containers")
+                    .iter()
+                    .map(|c| val(c, "name"))
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+                if self.container.is_empty() {
+                    self.container = self.stream_containers.first().cloned().unwrap_or_default();
+                }
             }
             "batch" => {
                 let seq = num(p, "sequence");
@@ -278,7 +290,7 @@ impl Desk {
         d.tab().kind = kind;
         d
     }
-    // A dock tab follows one pod independently of resource selection. Revalidate
+    // A dock tab follows one resource independently of resource selection. Revalidate
     // its UID on each fresh namespace snapshot, including after reconnects.
     pub fn parked_stream(&mut self, key: String, uid: String, container: String) {
         self.stream_only = true;
@@ -544,6 +556,9 @@ impl Desk {
         ));
     }
     pub fn containers(&self) -> Vec<String> {
+        if self.stream_only && !self.tail.stream_containers.is_empty() {
+            return self.tail.stream_containers.clone();
+        }
         if let Some(Ok(v)) = &self.detail {
             let spec = &v["spec"];
             let cs = list(spec, "containers")
@@ -572,14 +587,29 @@ impl Desk {
             self.start_logs();
         }
     }
+    pub fn log_resource(kind: Kind) -> Option<&'static str> {
+        match kind.1 {
+            "pods" => Some("pod"),
+            "deployments" => Some("deployment"),
+            "statefulsets" => Some("statefulset"),
+            "daemonsets" => Some("daemonset"),
+            "replicasets" => Some("replicaset"),
+            "jobs" => Some("job"),
+            _ => None,
+        }
+    }
     pub fn start_logs(&mut self) {
-        if self.current().kind != POD || self.item().is_none() {
+        let Some(resource_type) = Self::log_resource(self.current().kind) else {
+            return;
+        };
+        if self.item().is_none() {
             return;
         }
         let id = self.issue();
         let mut next = Tail::clean();
         next.id = id;
         next.live_ring = self.stream_only;
+        next.stream_containers = self.tail.stream_containers.clone();
         next.query = TextEdit::new(self.tail.query.text.clone());
         next.container = if self.tail.container.is_empty() {
             self.containers().into_iter().next().unwrap_or_default()
@@ -591,7 +621,7 @@ impl Desk {
         self.tail = next;
         let row = self.item().unwrap();
         let container = &self.tail.container;
-        let body = json!({"type":"logs","payload":{"action":"start","key":format!("tail-{id}"),"cluster":self.current().cluster,"name":row.name,"namespace":row.ns,"resourceType":"pod","container":container,"tailLines":self.tail_lines,"follow":!self.tail.previous,"previous":self.tail.previous}});
+        let body = json!({"type":"logs","payload":{"action":"start","key":format!("tail-{id}"),"cluster":self.current().cluster,"name":row.name,"namespace":row.ns,"resourceType":resource_type,"container":container,"tailLines":self.tail_lines,"follow":!self.tail.previous,"previous":self.tail.previous}});
         self.send(Request::Logs(id, body))
     }
     pub fn pulse(&mut self) {
@@ -667,7 +697,11 @@ impl Desk {
                         self.detail = Some(Err("Resource was replaced. Select it again.".into()));
                         continue;
                     }
-                    self.detail = Some(data)
+                    self.detail = Some(if self.current().kind.1 == "secrets" {
+                        data.map(secret_summary)
+                    } else {
+                        data
+                    })
                 }
                 Update::Events(id, data) if id > 0 && id == self.detail_id => {
                     self.events = Some(data)
