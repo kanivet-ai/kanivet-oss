@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.2](https://github.com/kanivet-ai/kanivet-oss/compare/v0.9.1...v0.9.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* require explicit reconnect for interactive kubeconfig logins ([#87](https://github.com/kanivet-ai/kanivet-oss/issues/87)) ([d1089ef](https://github.com/kanivet-ai/kanivet-oss/commit/d1089ef32fbb678efb5fe23d6f141866c208a059))
+
 ## [0.9.1](https://github.com/kanivet-ai/kanivet-oss/compare/v0.9.0...v0.9.1) (2026-12-22)
 
 
