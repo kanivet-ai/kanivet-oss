@@ -196,7 +196,12 @@ fn references(m: &Value, cluster: &str) -> Vec<Value> {
         if let Some(l) = link(&r, cluster)
             && seen.insert((l.kind, l.namespace, l.name))
         {
-            out.push(r);
+            // Project the allowlisted identity only. Tool arguments and extra fields
+            // must not be forwarded to the renderer or the follow-up draft.
+            out.push(
+                json!({"kind":r["kind"],"apiVersion":l.api,"namespace":r["namespace"],
+                "name":r["name"],"uid":l.uid,"cluster":cluster}),
+            );
         }
     };
     for e in list(m, "events").iter().filter(|e| e["type"] == "tool") {
@@ -209,7 +214,8 @@ fn references(m: &Value, cluster: &str) -> Vec<Value> {
             add(a);
         }
     }
-    for code in val(m, "text").split('\x60').skip(1).step_by(2) {
+    let answer = inline::display(&evidence::clean(m));
+    for code in answer.split('\x60').skip(1).step_by(2) {
         let v: Vec<_> = code.split('/').collect();
         match v.as_slice() {
             [kind, ns, name] => add(json!({"kind":kind,"namespace":ns,"name":name})),
@@ -325,7 +331,10 @@ fn handoff(s: &mut Workspace, action: Action) {
             f.first = TextEdit::new(format!(
                 "Fix the problem diagnosed on {}.\n\nDiagnosis\n{}",
                 f.chat_resource(),
-                description.chars().take(3000).collect::<String>()
+                inline::display(&description)
+                    .chars()
+                    .take(3000)
+                    .collect::<String>()
             ));
             park(s);
             s.panel = f;

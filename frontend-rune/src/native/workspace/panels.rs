@@ -140,6 +140,12 @@ fn actions_menu(s: &Workspace, p: P, w: f32, h: f32) -> El {
         if let Some(anchor) = f.node.anchor {
             return node_actions_view::context_menu(s, p, w, h, anchor);
         }
+        list = list.child(
+            entry("node-shell", "Node shell", &i::MONITOR, false)
+                .disabled(!s.node_target_matches())
+                .on_press(Workspace::review_node_shell),
+        );
+        count += 1;
         for (key, title, command) in MENU {
             list = list.child(
                 entry(key, title, &i::ROW_NODES, command == Command::Drain)
@@ -483,7 +489,38 @@ mod markdown;
 fn overview(s: &Workspace, p: P, width: f32) -> El {
     let f = &s.panel;
     let data = &f.data;
-    let mut out = col().w_full().gap(6.);
+    let parsed = s.manager.parse(&f.cluster);
+    let (glyph, size, tint) = match parsed.provider {
+        "aws" => (&i::AWS, 22., rgb(0xff9900)),
+        "gcp" => (&i::GCP, 20., WHITE),
+        "azure" => (&i::AZURE, 20., rgb(0x0078d4)),
+        _ => (&i::CLUSTER, 20., p.blue),
+    };
+    let info = &data["clusterInfo"];
+    let mut caption = parsed.name.to_owned();
+    for field in ["provider", "architecture"] {
+        let value = val(info, field);
+        if !value.is_empty() && value != "Unknown" {
+            caption.push_str(" • ");
+            caption.push_str(value);
+        }
+    }
+    let mut out = col().w_full().gap(6.).child(
+        row()
+            .w_full()
+            .h(42.)
+            .center_y()
+            .gap(10.)
+            .child(pic(glyph, size, tint).key(format!("overview-provider-{}", parsed.provider)))
+            .child(
+                col()
+                    .min_w(0.)
+                    .grow(1.)
+                    .gap(2.)
+                    .child(label("Cluster Overview", 14., 600., p.fg))
+                    .child(label(caption, 12., 400., p.sub).help(f.cluster.clone())),
+            ),
+    );
     let mut cards = row().w_full().h(84.).gap(9.);
     for (title, v) in [
         ("Nodes", &data["clusterInfo"]["nodeCount"]),
@@ -515,6 +552,9 @@ fn overview(s: &Workspace, p: P, width: f32) -> El {
         .child(cards)
         .child(reports::health::summary(s, p))
         .child(line("Kubernetes", val(&data["clusterInfo"], "version"), p));
+    if let Some(capacity) = kube_icons::capacity(data, p) {
+        out = out.child(capacity);
+    }
     if let Some(widget) = argo_widget::widget(s, width, p) {
         out = out.child(widget);
     }
@@ -640,7 +680,10 @@ fn metrics(f: &Panel, p: P) -> El {
         ("disk_write", "Write"),
     ] {
         choices = choices.child(
-            button(v, title, p)
+            metric_icons::segment(v, title, f.metric == v, p)
+                .px(7.)
+                .h(29.)
+                .center()
                 .fill(if f.metric == v {
                     p.blue.alpha(0.35)
                 } else {
@@ -653,7 +696,7 @@ fn metrics(f: &Panel, p: P) -> El {
                 }),
         )
     }
-    let mut ranges = bar();
+    let mut ranges = bar().child(pic(&metric_icons::CLOCK, 12., p.sub).key("metrics-range-icon"));
     for v in ["5m", "15m", "1h", "6h", "24h"] {
         ranges = ranges.child(
             button(v, v, p)
@@ -832,7 +875,12 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
     } else {
         ((w - width) / 2., (h - height) / 2., width, height)
     };
-    let mut title = bar().child(label(f.page.title(), 16., 600., p.fg)).child(
+    let heading = if f.page == Shell && f.kind() == "Node" {
+        "Node shell"
+    } else {
+        f.page.title()
+    };
+    let mut title = bar().child(label(heading, 16., 600., p.fg)).child(
         label(
             if f.name().is_empty() || f.page == Catalog {
                 f.cluster.clone()
@@ -970,6 +1018,12 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         reports::render(s, p)
     } else if f.page == Argo && f.argo.preview && f.argo.review.is_none() {
         argo_view::render(s, p, width)
+    } else if f.page == Helm
+        && !f.focus.is_empty()
+        && matches!(f.section.as_str(), "history" | "values" | "manifest")
+        && matches!(f.pending, Some((_, actions::Stage::Read)))
+    {
+        helm_view::render(f, p, width, height)
     } else if let Some((_, stage)) = f.pending {
         fill().center().child(label(
             match stage {
@@ -1068,7 +1122,15 @@ fn catalog(f: &Panel, p: P) -> El {
                 .h(36.)
                 .px(10.)
                 .gap(10.)
-                .child(label(kind, 13., 500., if can_list { p.fg } else { p.dim }).w(196.))
+                .child(
+                    pic(
+                        kube_icons::catalog(kind, name),
+                        14.,
+                        if can_list { p.sub } else { p.dim },
+                    )
+                    .key(format!("api-icon-{gv}-{name}")),
+                )
+                .child(label(kind, 13., 500., if can_list { p.fg } else { p.dim }).w(172.))
                 .child(
                     label(&gv, 12., 400., p.sub)
                         .min_w(0.)
@@ -1224,6 +1286,83 @@ pub(super) fn diagnosis_return(s: &Workspace, p: P, w: f32, h: f32) -> Option<El
     chat_view::diagnosis::resume_button(s, p, w, h)
 }
 
+fn release_banner(s: &Workspace, p: P) -> El {
+    use actions::updates::State;
+    let state = &s.panel.updates.state;
+    let checking = matches!(state, State::Checking(_));
+    let mut content = col().w_full().gap(6.).child(
+        bar()
+            .child(label(
+                format!("Kanivet Workspace {}", actions::updates::VERSION),
+                13.,
+                500.,
+                p.fg,
+            ))
+            .child(space())
+            .child(
+                button(
+                    "release-check",
+                    if checking {
+                        "Checking…"
+                    } else {
+                        "Check for updates"
+                    },
+                    p,
+                )
+                .disabled(s.demo || checking)
+                .help(if s.demo {
+                    "Offline demo"
+                } else {
+                    "Check the project’s latest GitHub releases"
+                })
+                .on_press(Workspace::check_releases),
+            ),
+    );
+    let (message, ink) = match state {
+        State::Idle | State::Checking(_) => return content,
+        State::Available(v) => (format!("Workspace {v} is available"), p.blue),
+        State::Current => ("You're up to date".into(), p.green),
+        State::Unpublished => (
+            "No native Apple silicon package found in recent releases".into(),
+            p.sub,
+        ),
+        State::Error => ("Check failed. Try again.".into(), p.orange),
+        State::Stuck => (
+            "Repeated checks failed. Check releases manually.".into(),
+            p.orange,
+        ),
+    };
+    let mut result = bar().child(
+        label(&message, 12., 500., ink)
+            .min_w(0.)
+            .grow(1.)
+            .help(message),
+    );
+    if matches!(
+        state,
+        State::Available(_) | State::Stuck | State::Unpublished
+    ) {
+        result = result.child(
+            button("release-page", "Releases", p)
+                .disabled(s.demo)
+                .on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
+                    if !s.demo
+                        && let Err(e) =
+                            tx.open_url("https://github.com/kanivet-ai/kanivet-oss/releases")
+                    {
+                        s.notice = Some(e.to_string())
+                    }
+                }),
+        );
+    }
+    content = content.child(
+        result.child(
+            tool("release-dismiss", "Dismiss update status", &i::X, p)
+                .on_press(|s: &mut Workspace| s.panel.updates.state = State::Idle),
+        ),
+    );
+    content
+}
 fn settings(s: &Workspace, p: P) -> El {
     let f = &s.panel;
     let mut body = fill().gap(9.);
@@ -1244,14 +1383,14 @@ fn settings(s: &Workspace, p: P) -> El {
                     .on_press(move |s: &mut Workspace| s.dark = mode),
             )
         }
-        return body.child(button("reset-layout", "Reset panel sizes", p).on_press(
-            |s: &mut Workspace| {
+        return body.child(release_banner(s, p)).child(
+            button("reset-layout", "Reset panel sizes", p).on_press(|s: &mut Workspace| {
                 s.sidebar = None;
                 s.inspector = None;
                 s.dock = None;
                 s.resize.fill(0.)
-            },
-        ));
+            }),
+        );
     }
     if f.page == Spaces {
         return spaces::render(s, p, body);
@@ -1260,7 +1399,13 @@ fn settings(s: &Workspace, p: P) -> El {
         stick_bottom: false,
     })
     .child(label("Metrics", 15., 600., p.fg))
-    .child(label("Mimir tenant", 12., 500., p.sub))
+    .child(
+        row()
+            .gap(6.)
+            .center_y()
+            .child(pic(&metric_icons::KEY, 22., p.sub).key("metrics-tenant-icon"))
+            .child(label("Mimir tenant", 12., 500., p.sub)),
+    )
     .child(
         field(&f.first, "tenant", "Use provider default", p, 30.)
             .on_edit(|s: &mut Workspace| &mut s.panel.first),

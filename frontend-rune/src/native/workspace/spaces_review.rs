@@ -1,6 +1,8 @@
 //! File and change review inside the Spaces panel. The UI never opens a user
 //! path. Review requests are bound to an existing Herdr terminal by the service.
 use super::*;
+#[path = "spaces_github.rs"]
+mod github;
 use actions::spaces_model::{Review, valid_offer};
 use rune_kit::diff::DiffView;
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,6 +26,7 @@ fn search_review(r: &Review, p: P) -> El {
     let title = match r.view {
         View::Files => "Search files",
         View::History => "Filter revisions",
+        View::Github => "Filter pull requests",
         _ => "Filter files",
     };
     let field = field(&r.filter, "repository-filter", title, p, 29.)
@@ -90,7 +93,11 @@ pub(super) fn repository(s: &Workspace, p: P, body: El) -> El {
         (View::Files, "Files"),
         (View::Working, "Changes"),
         (View::History, "History"),
+        (View::Github, "GitHub"),
     ] {
+        if mode == View::Github && r.address.contains('/') {
+            continue;
+        }
         let (addr, cwd) = (r.address.clone(), r.cwd.clone());
         let active = mode == r.view || (r.view == View::Commit && mode == View::History);
         tabs = tabs.child(
@@ -99,6 +106,9 @@ pub(super) fn repository(s: &Workspace, p: P, body: El) -> El {
         );
     }
     let mut out = body.child(head.child(tabs).child(close));
+    if r.view == View::Github {
+        return out.child(github::render(s, p));
+    }
     if r.view == View::History {
         return out.child(search_review(r, p)).child(history(r, p));
     }

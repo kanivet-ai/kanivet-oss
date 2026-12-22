@@ -363,7 +363,13 @@ func (q actionRequest) execute(ctx context.Context, client *k8s.Client) (gin.H, 
 func verifyTarget(client *k8s.Client, kind string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		target := reference{APIVersion: "v1", Kind: kind, Namespace: c.Param("namespace"), Name: c.Param(strings.ToLower(kind)), UID: c.Query("uid")}
-		if target.Name == "" {
+		if kind == "Node" {
+			if c.Query("reviewed") != "true" || c.Query("namespace") != "" || c.Query("node") == "" || c.Query("pod") != "" {
+				c.AbortWithStatusJSON(400, gin.H{"error": "Review the selected Node before connecting."})
+				return
+			}
+			target.Name = c.Query("node")
+		} else if target.Name == "" {
 			target.Name = c.Query("pod")
 			target.Namespace = c.Query("namespace")
 		}

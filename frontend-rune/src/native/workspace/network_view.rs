@@ -525,7 +525,6 @@ fn probe_review(s: &Workspace, p: P, (w, h): (f32, f32)) -> El {
     let mut card=col().w(480.).px(22.).pt(16.).pb(18.).radius(13.).fill(p.win)
         .box_shadow(rune::Shadow{y:30.,blur:80.,spread:-20.,color:Color::BLACK.alpha(if p.dark {0.8}else{0.45}),..Default::default()})
         .key("probe-dialog").role("dialog").label("Run a live probe?")
-        .modal(true,Workspace::panel_close)
         .on_mount_any(|tx|tx.focus("probe-cancel",true))
         .child(label("Run a live probe?",18.,500.,p.fg).h(24.).help(context.clone()))
         .child(el().h(8.))
@@ -576,8 +575,11 @@ fn probe_review(s: &Workspace, p: P, (w, h): (f32, f32)) -> El {
         .absolute(0., 0.)
         .size(w, h)
         .center()
+        .modal(true, Workspace::panel_close)
         .child(
             el().absolute(0., 0.)
+                .key("probe-backdrop")
+                .label("Dismiss probe review")
                 .size(w, h)
                 .fill(Color::BLACK.alpha(0.35))
                 .on_press(Workspace::panel_close),

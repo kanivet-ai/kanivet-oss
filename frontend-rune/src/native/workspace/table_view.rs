@@ -13,6 +13,42 @@ static ALERT: Icon = Icon {
     body: r#"<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18.1a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4m0 4h.01"/></g>"#,
 };
 
+fn printer_text(value: &str, date: bool, now: i64) -> (String, Option<Health>) {
+    if value.is_empty() {
+        return ("-".into(), None);
+    }
+    if date {
+        return (inventory::age_at(inventory::timestamp(value), now), None);
+    }
+    let tint = match value.to_ascii_lowercase().as_str() {
+        "true" => Some(Health::Good),
+        "false" => Some(Health::Problem),
+        "unknown" => Some(Health::Waiting),
+        _ => None,
+    };
+    (value.to_string(), tint)
+}
+pub(super) fn printer_value(value: &str, date: bool, now: i64, p: P, fg: Color) -> El {
+    let (text, tone) = printer_text(value, date, now);
+    if let Some(health) = tone {
+        let ink = match health {
+            Health::Good => p.green,
+            Health::Problem => p.red,
+            _ => p.orange,
+        };
+        row()
+            .h(20.)
+            .center_y()
+            .px(7.)
+            .radius(6.)
+            .fill(ink.alpha(0.13))
+            .child(label(&text, 12., 500., ink))
+            .help(value.to_string())
+    } else {
+        label(text, 12.5, 400., fg).help(value.to_string())
+    }
+}
+
 fn current(s: &Workspace, id: Id, watch: u64) -> bool {
     s.grid.pane_of(id).is_some()
         && s.list(id).watch_id == watch
@@ -142,6 +178,83 @@ fn banner_message(inv: &inventory::Inventory) -> Option<String> {
         None => "List may be incomplete.".into(),
     };
     Some(format!("Not updating{reason}. {data} Retrying…"))
+}
+
+pub(super) fn lost(s: &Workspace, id: Id, p: P) -> Option<El> {
+    let d = s.list(id);
+    let watch = d.watch_id;
+    if !d.inventory.live || d.selected.is_some() {
+        return None;
+    }
+    let identity = d.lost_selection.clone()?;
+    let replacement = d
+        .inventory
+        .rows
+        .get(&identity.0)
+        .filter(|item| !item.uid.is_empty() && item.uid != identity.1);
+    let title = if replacement.is_some() {
+        "This resource was deleted and created again."
+    } else {
+        "This resource no longer exists"
+    };
+    let message = format!("{title} · {}", identity.0.trim_start_matches('/'));
+    let mut bar = row()
+        .w_full()
+        .h(BANNER_HEIGHT)
+        .center_y()
+        .px(9.)
+        .gap(6.)
+        .key(key_in(id, "lost-selection"))
+        .role("status")
+        .label(message.clone())
+        .fill(p.orange.alpha(0.10))
+        .child(pic(&ALERT, 15., p.orange))
+        .child(
+            label(&message, 12., 400., p.fg)
+                .w(0.)
+                .grow(1.)
+                .help(message),
+        );
+    if let Some(item) = replacement {
+        let key = item.key.clone();
+        let uid = item.uid.clone();
+        let lost = identity.clone();
+        bar = bar.child(
+            area(key_in(id, "view-replacement"), "Show new resource", p)
+                .h(23.)
+                .px(6.)
+                .child(label("Show new resource", 12., 500., p.blue))
+                .on_press(move |s: &mut Workspace| {
+                    if !current(s, id, watch) {
+                        return;
+                    }
+                    let d = s.list(id);
+                    if d.inventory.live
+                        && d.lost_selection.as_ref() == Some(&lost)
+                        && d.inventory.rows.get(&key).is_some_and(|row| row.uid == uid)
+                    {
+                        s.record();
+                        s.select_from(id, &key);
+                    }
+                }),
+        );
+    }
+    Some(
+        bar.child(
+            tool(
+                &key_in(id, "dismiss-lost"),
+                "Dismiss resource status",
+                &i::X,
+                p,
+            )
+            .size(22., 22.)
+            .on_press(move |s: &mut Workspace| {
+                if current(s, id, watch) && s.list(id).lost_selection.as_ref() == Some(&identity) {
+                    s.list_mut(id).lost_selection = None;
+                }
+            }),
+        ),
+    )
 }
 
 pub(super) fn banner(d: &Desk, id: Id, p: P) -> Option<El> {
@@ -356,6 +469,40 @@ mod tests {
         assert!(rt.find("issues-empty").is_none());
     }
 
+    #[test]
+    fn printer_cells_are_typed_and_scoped() {
+        let row = serde_json::json!({"name":"example","printerColumns":[{"name":"Programmed","value":"Unknown","type":"string"},{"name":"Accepted at","type":"date","value":"2026-01-01T00:00:00Z"}]});
+        let gateway = Kind(
+            "Gateways",
+            "gateways",
+            "gateway.networking.k8s.io",
+            "Gateway",
+        );
+        let object = Item::from(&row, gateway);
+        assert_eq!(object.cells[2], "Unknown");
+        assert_eq!(
+            printer_text(&object.cells[2], false, 0).1,
+            Some(Health::Waiting)
+        );
+        assert_eq!(printer_text("TRUE", false, 0).1, Some(Health::Good));
+        assert_eq!(printer_text("false", false, 0).1, Some(Health::Problem));
+        assert_eq!(printer_text("", true, 0).0, "-");
+        let date = &object.printer[1];
+        assert_eq!(
+            printer_text(
+                &date.value,
+                date.date,
+                inventory::timestamp(&date.value) + 121
+            )
+            .0,
+            "2m"
+        );
+        assert!(
+            Item::from(&row, Kind("Secrets", "secrets", "", "Secret"))
+                .printer
+                .is_empty()
+        );
+    }
     #[test]
     fn namespace_empty_recovery_and_cell_filter_go_through_picker_transition() {
         let mut rt = setup("pods");

@@ -40,31 +40,14 @@ pub(super) fn reference(f: &Panel, key: &str, v: &Value, p: P) -> El {
         return paragraph(title, p.sub);
     };
     let cluster = f.cluster.clone();
+    let focus = f.focus.clone();
     area(key, &title, p)
         .h(23.)
         .px(6.)
         .fill(p.ctrl)
         .child(label(&title, 12., 500., p.blue).help(title.clone()))
         .on_press(move |s: &mut Workspace| {
-            if s.panel.diagnosis {
-                if s.panel.cluster == cluster {
-                    diagnosis::open_resource(s, link.clone());
-                }
-                return;
-            }
-            if s.panel.page != Chat
-                || s.panel.cluster != cluster
-                || s.desk.current().cluster != cluster
-                || s.panel.pending.is_some()
-                || !s.panel.first.text.is_empty()
-                || s.panel.data["chat"]["running"] == true
-            {
-                return;
-            }
-            s.panel_close();
-            if s.panel.page == Closed {
-                s.follow_link(link.clone(), false)
-            }
+            inline::open(s, &cluster, &focus, link.clone());
         })
         .disabled(
             f.pending.is_some()
@@ -143,15 +126,18 @@ pub(super) fn finding(f: &Panel, idx: usize, report: &Value, p: P) -> El {
             if !title.is_empty() {
                 body = body.child(label(title, 12., 600., p.fg));
             }
-            body = body.child(paragraph(value, p.fg));
+            body = body.child(inline::finding(f, value, p.fg, p));
         }
     }
     for (i, v) in list(report, "findings").iter().enumerate() {
-        body = body
-            .child(hline(p))
-            .child(paragraph(val(v, "title"), color(val(v, "severity"), p)));
+        body = body.child(hline(p)).child(inline::finding(
+            f,
+            val(v, "title"),
+            color(val(v, "severity"), p),
+            p,
+        ));
         if !val(v, "detail").is_empty() {
-            body = body.child(paragraph(val(v, "detail"), p.fg))
+            body = body.child(inline::finding(f, val(v, "detail"), p.fg, p))
         }
         for (j, r) in list(v, "resources").iter().enumerate() {
             body = body.child(reference(f, &format!("chat-evidence-{idx}-{i}-{j}"), r, p))
@@ -166,14 +152,14 @@ pub(super) fn finding(f: &Panel, idx: usize, report: &Value, p: P) -> El {
     if !list(report, "nextSteps").is_empty() {
         body = body.child(label("Next steps", 12., 600., p.fg));
         for step in list(report, "nextSteps").iter().filter_map(Value::as_str) {
-            body = body.child(paragraph(format!("•  {step}"), p.fg))
+            body = body.child(inline::finding(f, &format!("•  {step}"), p.fg, p))
         }
     }
     body
 }
 
 // Results are paired with calls in dispatch order, matching groupEvents on main.
-pub(super) fn activity(m: &Value) -> Vec<(&str, &str, Option<i64>)> {
+pub(super) fn activity(m: &Value) -> Vec<(&str, &'static str, Option<i64>)> {
     let mut calls = Vec::new();
     let mut pending = std::collections::VecDeque::new();
     for e in list(m, "events") {
@@ -200,76 +186,11 @@ pub(super) fn activity(m: &Value) -> Vec<(&str, &str, Option<i64>)> {
                         .filter(|n| *n > 0);
                 }
             }
-            "error" => calls.push((val(e, "text"), "Failed", None)),
+            "error" => calls.push(("Agent error", "Failed", None)),
             _ => {}
         }
     }
     calls
-}
-fn steps(f: &Panel, m: &Value, idx: usize, p: P) -> Option<El> {
-    let calls = activity(m);
-    if calls.is_empty() {
-        return None;
-    }
-    let id = format!("chat-activity-{}", val(m, "id"));
-    let expanded = f.chat_expanded.contains(&id);
-    let failed = calls.iter().filter(|v| v.1 == "Failed").count();
-    let mut summary = format!("What the agent did · {}", calls.len());
-    if failed > 0 {
-        summary.push_str(&format!(" · {failed} failed"))
-    }
-    let mut body = col().w_full().gap(4.).child(
-        area(format!("chat-activity-{idx}"), &summary, p)
-            .w_full()
-            .h(25.)
-            .gap(5.)
-            .child(pic(if expanded { &i::DOWN } else { &i::RIGHT }, 11., p.sub))
-            .child(label(
-                summary,
-                12.,
-                500.,
-                if failed > 0 { p.orange } else { p.sub },
-            ))
-            .on_press(move |s: &mut Workspace| {
-                let set = &mut s.panel.chat_expanded;
-                if !set.remove(&id) {
-                    set.insert(id.clone());
-                }
-            }),
-    );
-    if expanded {
-        for (i, (tool, result, duration)) in calls.into_iter().enumerate() {
-            let name = if tool.is_empty() { "Tool" } else { tool };
-            let ink = match result {
-                "Failed" => p.red,
-                "Running" => p.blue,
-                "Done" => p.green,
-                _ => p.dim,
-            };
-            let duration = match duration {
-                Some(n) if n >= 1000 => format!(" · {:.1}s", n as f64 / 1000.),
-                Some(n) => format!(" · {n}ms"),
-                None => String::new(),
-            };
-            body = body.child(
-                row()
-                    .w_full()
-                    .h(21.)
-                    .center_y()
-                    .gap(5.)
-                    .key(format!("chat-step-{idx}-{i}"))
-                    .child(dot(6., ink))
-                    .child(
-                        label(name, 12., 400., p.fg)
-                            .grow(1.)
-                            .min_w(0.)
-                            .help(name.to_owned()),
-                    )
-                    .child(label(format!("{result}{duration}"), 11., 400., p.sub)),
-            );
-        }
-    }
-    Some(body)
 }
 fn status(state: &str, p: P) -> (&'static str, Color) {
     match state {
@@ -399,7 +320,10 @@ pub(super) fn proposal(s: &Workspace, idx: usize, i: usize, v: &Value, p: P) -> 
         }
     }
     if !val(v, "error").is_empty() {
-        body = body.child(paragraph(val(v, "error"), p.red))
+        body = body.child(paragraph(
+            "The proposed change could not be validated.",
+            p.red,
+        ))
     }
     body.child(paragraph(
         "Review only. This preview cannot run or apply a patch.",
@@ -411,17 +335,29 @@ pub(super) fn render(s: &Workspace, mut turn: El, m: &Value, idx: usize, p: P) -
         return turn;
     }
     let f = &s.panel;
-    if let Some(timeline) = steps(f, m, idx, p) {
-        turn = turn.child(timeline)
-    }
     if m["findings"].is_object() && m["status"] != "running" {
         turn = turn.child(finding(f, idx, &m["findings"], p));
     }
     for (i, v) in list(m, "proposals").iter().enumerate() {
         turn = turn.child(proposal(s, idx, i, v, p))
     }
-    if let Some(cost) = m["costUsd"].as_f64().filter(|v| *v > 0.0) {
-        turn = turn.child(label(format!("${cost:.4}"), 11., 400., p.dim))
+    if !val(m, "error").is_empty() {
+        turn = turn.child(paragraph(
+            "The agent could not complete this request.",
+            p.red,
+        ));
+    }
+    if m["status"] != "running" {
+        let status = match val(m, "status") {
+            "cancelled" => "Stopped",
+            "failed" => "Failed",
+            _ => "Done",
+        };
+        let mut footer = status.to_owned();
+        if let Some(cost) = m["costUsd"].as_f64().filter(|v| *v > 0.0) {
+            footer.push_str(&format!(" · ${cost:.2}"));
+        }
+        turn = turn.child(label(footer, 11., 400., p.sub).key(format!("chat-foot-{idx}")));
     }
     turn
 }

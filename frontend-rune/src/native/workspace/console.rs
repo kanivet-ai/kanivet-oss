@@ -145,12 +145,40 @@ impl Terminal {
     }
 }
 impl Workspace {
+    pub fn review_node_shell(&mut self) {
+        if self.node_target_matches() {
+            self.open_panel(Page::Shell);
+        }
+    }
+    pub fn node_session_block(&self) -> Option<&'static str> {
+        if self.panel.page != Page::Shell || !self.node_identity_matches() {
+            return Some("Node changed or was replaced. Reopen it from the list.");
+        }
+        if self.demo {
+            return Some("Offline demo. Node sessions are disabled.");
+        }
+        if self.manager.context_disabled(&self.panel.cluster) {
+            return Some("This cluster is disabled.");
+        }
+        if self.desk.tx.is_none() || !self.desk.ready {
+            return Some("Backend disconnected.");
+        }
+        None
+    }
+    pub fn confirm_node_shell(&mut self) {
+        if self.panel.console.is_none() && self.node_session_block().is_none() {
+            self.panel.console = self.console_session(self.panel.name().to_owned(), true);
+        }
+    }
     pub fn begin_terminal(&mut self, container: String) {
         if let Some(term) = self.new_console(container) {
             self.panel.console = Some(term)
         }
     }
     fn new_console(&mut self, container: String) -> Option<Terminal> {
+        self.console_session(container, false)
+    }
+    fn console_session(&mut self, container: String, reviewed_node: bool) -> Option<Terminal> {
         if self.demo {
             self.panel.error = "Offline demo. Terminals require a live session.".into();
             return None;
@@ -159,8 +187,22 @@ impl Workspace {
             self.panel.error = "Backend disconnected.".into();
             return None;
         }
-        let remote = if self.panel.page == Page::Shell {
+        let remote = if reviewed_node {
+            if self.node_session_block().is_some() {
+                return None;
+            }
             let f = &self.panel;
+            Some(format!(
+                "/node-exec?cluster={}&node={}&uid={}&reviewed=true",
+                enc(&f.cluster),
+                enc(f.name()),
+                enc(inventory::val(&f.target, "uid"))
+            ))
+        } else if self.panel.page == Page::Shell {
+            let f = &self.panel;
+            if f.kind() != "Pod" {
+                return None;
+            }
             if f.cluster != self.desk.current().cluster
                 || !self
                     .inspected()

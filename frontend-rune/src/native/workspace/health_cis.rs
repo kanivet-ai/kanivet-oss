@@ -135,11 +135,15 @@ pub(in crate::view::panels::reports) fn cis(s: &Workspace, p: P) -> El {
     } else {
         &Value::Null
     };
-    let score = data["score"]
-        .as_u64()
-        .map(|n| format!("{n}%"))
-        .unwrap_or("–".into());
     let mut head = bar()
+        .h(86.)
+        .child(parts::score_ring(
+            "cis-score",
+            "CIS compliance",
+            &data["score"],
+            84.,
+            p,
+        ))
         .child(
             button("cis-back", "Back to Audit", p).on_press(|s: &mut Workspace| {
                 reset(s);
@@ -149,7 +153,7 @@ pub(in crate::view::panels::reports) fn cis(s: &Workspace, p: P) -> El {
                 }
             }),
         )
-        .child(label(format!("CIS benchmark   {score}"), 14., 600., p.fg))
+        .child(label("CIS compliance", 14., 600., p.fg))
         .child(space());
     if !list(data, "profiles").is_empty() {
         head = head.child(
@@ -268,32 +272,35 @@ pub(in crate::view::panels::reports) fn cis(s: &Workspace, p: P) -> El {
     for note in list(data, "notes") {
         rows = rows.child(para(val(note, "text"), p.orange))
     }
-    let mut sections = bar();
+    let mut sections = bar().h(50.);
     for section in list(data, "sections") {
         let id = val(section, "id").to_owned();
-        let score = section["score"]
-            .as_u64()
-            .map(|x| format!("{x}%"))
-            .unwrap_or("–".into());
         sections = sections.child(
-            button(
-                &format!("cis-section-{id}"),
-                &format!("{id}  ·  {score}"),
-                p,
-            )
-            .help(val(section, "title").to_owned())
-            .fill(if h.section == id {
-                p.blue.alpha(0.35)
-            } else {
-                p.ctrl
-            })
-            .on_press(move |s: &mut Workspace| {
-                if s.health.section == id {
-                    s.health.section.clear()
+            area(format!("cis-section-{id}"), &id, p)
+                .gap(4.)
+                .px(5.)
+                .h(48.)
+                .child(parts::score_ring(
+                    &format!("cis-score-{id}"),
+                    val(section, "title"),
+                    &section["score"],
+                    44.,
+                    p,
+                ))
+                .child(label(&id, 12., 500., p.fg))
+                .help(val(section, "title").to_owned())
+                .fill(if h.section == id {
+                    p.blue.alpha(0.35)
                 } else {
-                    s.health.section = id.clone()
-                }
-            }),
+                    p.ctrl
+                })
+                .on_press(move |s: &mut Workspace| {
+                    if s.health.section == id {
+                        s.health.section.clear()
+                    } else {
+                        s.health.section = id.clone()
+                    }
+                }),
         )
     }
     if !list(data, "sections").is_empty() {
@@ -313,7 +320,13 @@ pub(in crate::view::panels::reports) fn cis(s: &Workspace, p: P) -> El {
         }
     }
     if groups.is_empty() {
-        rows = rows.child(para("No controls match the filter.", p.sub).key("cis-empty"))
+        rows = rows.child(parts::empty(
+            "cis-empty",
+            "No controls match the filter.",
+            "",
+            Some(button("cis-empty-clear", "Clear filters", p).on_press(reset)),
+            p,
+        ))
     }
     for (group, items) in groups {
         let quiet = items

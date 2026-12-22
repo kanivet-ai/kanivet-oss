@@ -19,6 +19,26 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
     let f = &s.panel;
     let Some(t) = &f.console else {
         let mut menu = fill().gap(9.);
+        if f.page == Shell && f.kind() == "Node" {
+            let blocked = s.node_session_block();
+            let mut review=menu.key("node-session-review").child(label(format!("{} / {}",f.cluster,f.name()),14.,600.,p.fg))
+                .child(text("Connecting may create or reuse a privileged debugger Pod on this node. Only continue if you have permission to administer this cluster.".to_string())
+                .wrap().w_full().font(TextStyle::new(13.,400.).lh(19.)).color(p.orange));
+            if let Some(message) = blocked {
+                review = review.child(label(message, 12., 500., p.sub))
+            }
+            return review.child(
+                bar()
+                    .child(
+                        button("node-session-cancel", "Cancel", p).on_press(Workspace::panel_close),
+                    )
+                    .child(
+                        button("node-session-connect", "Connect to node", p)
+                            .disabled(blocked.is_some())
+                            .on_press(Workspace::confirm_node_shell),
+                    ),
+            );
+        }
         if f.page == Shell {
             menu = menu.child(label("Choose a container", 14., 500., p.fg));
             for (n, name) in s.inspected().containers().into_iter().enumerate() {
@@ -89,10 +109,16 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
         ));
     }
     if !t.ready {
-        controls = controls.child(
-            button("reconnect", "Reconnect", p)
-                .on_press(move |s: &mut Workspace| s.begin_terminal(container.clone())),
-        )
+        controls = controls.child(button("reconnect", "Reconnect", p).on_press(
+            move |s: &mut Workspace| {
+                if s.panel.page == Shell && s.panel.kind() == "Node" {
+                    s.panel.console = None;
+                    s.panel.terminals = Default::default();
+                } else {
+                    s.begin_terminal(container.clone())
+                }
+            },
+        ))
     }
     fill()
         .gap(8.)

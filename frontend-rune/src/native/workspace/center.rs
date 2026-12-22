@@ -26,17 +26,29 @@ pub(super) fn kind_icon(k: Kind) -> &'static Icon {
         _ => &i::DAEMON,
     }
 }
+fn detail_visible(s: &Workspace, pane: Id) -> bool {
+    s.grid.detail_front
+        && s.detail_pane() == Some(pane)
+        && s.selected_in_center()
+        && s.grid.image_on(pane).is_none()
+        && !s.topology_on(pane)
+        && !s.comparison_on(pane)
+        && !(s.logging() && s.grid.centered == Some(pane) && s.grid.log_front)
+}
+
 fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
     let leaf = &s.grid.leaves[&pane];
     let empty =
         leaf.tabs.is_empty() && !s.logging() && !s.grid.images.values().any(|t| t.pane == pane);
     let has_log = s.logging() && s.grid.centered == Some(pane);
     let log_front = has_log && s.grid.log_front;
+    let showing_detail = detail_visible(s, pane);
     let mut strip = row().h(35.).center_y().gap(4.);
     for &id in &leaf.tabs {
         let k = s.list(id).current().kind;
         let selected = leaf.active == Some(id)
             && !log_front
+            && !showing_detail
             && s.grid.image_on(pane).is_none()
             && !s.topology_on(pane)
             && !s.comparison_on(pane);
@@ -152,6 +164,51 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
     for image in s.grid.images.values().filter(|t| t.pane == pane) {
         strip = strip.child(image_view::tab(s, p, image));
     }
+    if s.detail_pane() == Some(pane)
+        && let Some(b) = s.grid.detail_tab.clone()
+        && let Some(item) = s.list(b.id).inventory.rows.get(&b.key)
+    {
+        let close = b.clone();
+        let sidebar = b.clone();
+        strip = strip.child(
+            area("center-detail", &item.name, p)
+                .h(27.)
+                .gap(6.)
+                .px(8.)
+                .fill(if showing_detail { p.card } else { CLEAR })
+                .child(pic(kind_icon(s.list(b.id).current().kind), 13., p.blue))
+                .child(
+                    label(
+                        &item.name,
+                        12.,
+                        500.,
+                        if showing_detail { p.fg } else { p.sub },
+                    )
+                    .max_w(138.)
+                    .help(item.name.clone()),
+                )
+                .child(
+                    tool("side-detail", "Move to right sidebar", &i::SPLIT, p)
+                        .size(20., 20.)
+                        .on_press(move |s: &mut Workspace| {
+                            if s.grid.detail_tab.as_ref() != Some(&sidebar)
+                                || s.detail_pane().is_none()
+                            {
+                                return;
+                            }
+                            s.open_center_detail(&sidebar);
+                            s.grid.detail_tab = None;
+                            s.grid.detail_front = false;
+                        }),
+                )
+                .child(
+                    tool("center-detail-close", "Close detail", &i::X, p)
+                        .size(18., 20.)
+                        .on_press(move |s: &mut Workspace| s.close_detail(&close)),
+                )
+                .on_press(move |s: &mut Workspace| s.open_center_detail(&b)),
+        );
+    }
     if has_log {
         let item = s.log_desk().item().unwrap();
         strip = stream_tabs(
@@ -255,6 +312,20 @@ pub(super) fn group(s: &Workspace, p: P, node: &Node, b: Bounds, center: Bounds)
                 let pane = *pane;
                 let leaf = &s.grid.leaves[&pane];
                 let head = tabs(s, p, pane, b.w, center);
+                if detail_visible(s, pane)
+                    && let Some(item) = s.inspected().item()
+                {
+                    return col()
+                        .size(b.w, b.h)
+                        .clip_rounded(0.)
+                        .fill(p.bg)
+                        .child(head)
+                        .child(
+                            fill()
+                                .key("center-inspector")
+                                .child(detail(s, item, p, b.w)),
+                        );
+                }
                 if s.comparison_on(pane) {
                     return col()
                         .key("workspace-panel")
@@ -492,6 +563,16 @@ pub(super) fn detail_header(s: &Workspace, p: P, w: f32) -> El {
                 .min_w(0.)
                 .shrink()
                 .child(strip),
+        )
+        .child(
+            if s.grid.inspection.active.is_none()
+                && let Some(b) = s.current_bookmark()
+            {
+                tool("move-detail", "Move to center", &i::SPLIT, p)
+                    .on_press(move |s: &mut Workspace| s.open_center_detail(&b))
+            } else {
+                el()
+            },
         )
         .child(
             tool("collapse", "Collapse inspector", &i::COLLAPSE, p)

@@ -41,7 +41,7 @@ pub(super) fn tab(s: &Workspace, p: P, t: &ImageTab) -> El {
         .child(pic(&i::STORAGE, 14., if active { p.blue } else { p.sub }))
         .child(
             label(
-                t.reference.rsplit('/').next().unwrap_or("Image"),
+                images::short_reference(&t.reference),
                 11.5,
                 400.,
                 if active { p.fg } else { p.sub },
@@ -451,19 +451,37 @@ pub(super) fn render(t: &ImageTab, p: P, w: f32) -> El {
             ));
     }
     if w > 610. {
+        let (key, title, caption) = if let Some(source) = &t.template {
+            (
+                "image-workload",
+                "Return to workload",
+                format!(
+                    "{} {}/{}",
+                    source.owner.kind, t.namespace, source.owner.name
+                ),
+            )
+        } else {
+            (
+                "image-pod",
+                "Return to pod",
+                format!("Running in {}/{}", t.namespace, t.pod),
+            )
+        };
         meta = meta.child(
-            area("image-pod", "Return to pod", p)
+            area(key, title, p)
                 .h(22.)
-                .child(label(
-                    format!("Running in {}/{}", t.namespace, t.pod),
-                    11.5,
-                    400.,
-                    p.blue,
-                ))
+                .child(label(caption, 11.5, 400., p.blue))
                 .on_press(move |s: &mut Workspace| {
                     if let Some(t) = s.grid.images.get_mut(&id) {
                         t.active = false;
-                        let link = inspection::Link::core("Pod", &t.pod, &t.namespace);
+                        let link = t
+                            .template
+                            .as_ref()
+                            .map(|source| source.owner.clone())
+                            .unwrap_or_else(|| inspection::Link {
+                                uid: t.pod_uid.clone(),
+                                ..inspection::Link::core("Pod", &t.pod, &t.namespace)
+                            });
                         s.inspect_link(link, false)
                     }
                 }),

@@ -189,6 +189,8 @@ pub struct Grid {
     pub inspector: Id,
     pub pins: Vec<Bookmark>,
     pub logs: Id,
+    pub detail_tab: Option<Bookmark>,
+    pub detail_front: bool,
     pub centered: Option<Id>,
     pub log_front: bool,
     pub inspector_collapsed: bool,
@@ -223,6 +225,8 @@ impl Default for Grid {
             inspector: 0,
             pins: Vec::new(),
             logs: 0,
+            detail_tab: None,
+            detail_front: false,
             centered: None,
             log_front: false,
             inspector_collapsed: false,
@@ -244,6 +248,9 @@ impl Grid {
     pub fn focus_list(&mut self, id: Id) {
         if let Some(pane) = self.pane_of(id) {
             self.park_images(pane);
+            if self.detail_tab.as_ref().and_then(|b| self.pane_of(b.id)) == Some(pane) {
+                self.detail_front = false;
+            }
             self.focus = pane;
             self.highlighted = id;
             self.leaves.get_mut(&pane).unwrap().active = Some(id);
@@ -587,6 +594,15 @@ impl Workspace {
             };
             !d.inventory.live || d.inventory.rows.get(&b.key).is_some_and(|i| i.uid == b.uid)
         });
+        if self.grid.detail_tab.as_ref().is_some_and(|b| {
+            self.grid.pane_of(b.id).is_none() || {
+                let d = self.list(b.id);
+                d.inventory.live && d.inventory.rows.get(&b.key).is_none_or(|i| i.uid != b.uid)
+            }
+        }) {
+            self.grid.detail_tab = None;
+            self.grid.detail_front = false;
+        }
         // Removing a resource or replacing it under the same name must not
         // silently transfer an open log tab to the other pod.
         let expired: Vec<_> = self
@@ -702,6 +718,44 @@ impl Workspace {
             uid: d.selected_uid.clone(),
         })
     }
+    pub fn detail_pane(&self) -> Option<Id> {
+        let b = self.grid.detail_tab.as_ref()?;
+        let pane = self.grid.pane_of(b.id)?;
+        self.list(b.id)
+            .inventory
+            .rows
+            .get(&b.key)
+            .filter(|i| i.uid == b.uid)
+            .map(|_| pane)
+    }
+    pub fn selected_in_center(&self) -> bool {
+        self.detail_pane().is_some()
+            && self.grid.inspection.active.is_none()
+            && self.grid.detail_tab == self.current_bookmark()
+    }
+    pub fn open_center_detail(&mut self, b: &Bookmark) {
+        if self.grid.pane_of(b.id).is_none()
+            || self
+                .list(b.id)
+                .inventory
+                .rows
+                .get(&b.key)
+                .is_none_or(|i| i.uid != b.uid)
+        {
+            return;
+        }
+        self.park_comparison();
+        self.park_topology();
+        if self.current_bookmark().as_ref() != Some(b) || self.grid.inspection.active.is_some() {
+            self.recall(b)
+        } else {
+            self.grid.focus_list(b.id)
+        }
+        self.grid.pinned.insert(b.id);
+        self.grid.detail_tab = Some(b.clone());
+        self.grid.detail_front = true;
+        self.collapsed = false;
+    }
     pub fn pin_detail(&mut self) {
         if let Some(b) = self.current_bookmark() {
             self.grid.pinned.insert(b.id);
@@ -711,6 +765,10 @@ impl Workspace {
         }
     }
     pub fn close_detail(&mut self, b: &Bookmark) {
+        if self.grid.detail_tab.as_ref() == Some(b) {
+            self.grid.detail_tab = None;
+            self.grid.detail_front = false;
+        }
         self.grid.pins.retain(|x| x != b);
         if self.current_bookmark().as_ref() == Some(b) {
             if self.grid.inspection.active.is_some() {
@@ -742,6 +800,9 @@ impl Workspace {
         if self.list(id).item().is_some_and(|i| i.key == key) {
             self.grid.focus_list(id);
             self.grid.inspector = id;
+            if self.selected_in_center() {
+                self.grid.detail_front = true;
+            }
             self.collapsed = false;
             self.sync_inspection();
             return;
@@ -751,6 +812,9 @@ impl Workspace {
         self.collapsed = false;
 
         self.list_mut(id).select(key);
+        if self.selected_in_center() {
+            self.grid.detail_front = true;
+        }
         if self.demo {
             fixture::detail(self.list_mut(id))
         }

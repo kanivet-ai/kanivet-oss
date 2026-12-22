@@ -82,6 +82,13 @@ pub enum Health {
     Done,
 }
 #[derive(Clone, Debug)]
+pub struct PrinterCell {
+    pub name: String,
+    pub value: String,
+    pub date: bool,
+}
+
+#[derive(Clone, Debug)]
 pub struct Item {
     pub key: String,
     pub name: String,
@@ -92,6 +99,7 @@ pub struct Item {
     pub health: Health,
     pub ready: String,
     pub cells: Vec<String>,
+    pub printer: Box<[PrinterCell]>,
     pub node_meters: Option<Box<resources::NodeMeters>>,
     pub restarts: u64,
     pub node: String,
@@ -329,7 +337,36 @@ impl Item {
                 }
             }
         }
-        let cells = resources::cells(v, kind);
+        let mut cells = resources::cells(v, kind);
+        // Only these CRDs have typed watch routes. Metadata-only catalog rows,
+        // Secret items and ConfigMaps never retain additional object fields.
+        let printer = if kind.2 == "gateway.networking.k8s.io" {
+            list(v, "printerColumns")
+                .iter()
+                .filter_map(|column| {
+                    let name = val(column, "name");
+                    let value = val(column, "value");
+                    if name.is_empty() || name.len() > 128 || value.len() > 4096 {
+                        return None;
+                    }
+                    if let Some(i) = resources::schema(kind)
+                        .iter()
+                        .position(|(title, _)| name.eq_ignore_ascii_case(title))
+                        && let Some(s) = cells.get_mut(i)
+                    {
+                        *s = value.to_owned();
+                    }
+                    Some(PrinterCell {
+                        name: name.into(),
+                        value: value.into(),
+                        date: val(column, "type").eq_ignore_ascii_case("date"),
+                    })
+                })
+                .take(48)
+                .collect()
+        } else {
+            Box::default()
+        };
         let node_meters = (kind.1 == "nodes").then(|| Box::new(resources::NodeMeters::from(v)));
         fields.extend(
             cells
@@ -354,6 +391,7 @@ impl Item {
                 .collect(),
             key,
             cells,
+            printer,
             node_meters,
             name,
             ns,

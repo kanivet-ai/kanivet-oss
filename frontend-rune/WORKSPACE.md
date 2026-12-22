@@ -1,8 +1,20 @@
 # Kanivet Workspace
 
-Local Apple silicon preview 0.13.0 for the native port of Kanivet OSS at `dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
+Local Apple silicon preview 0.14.0 for the native port of Kanivet OSS at `dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
 
 **Use a disposable context.** The standalone live app can create, update and delete resources. It runs terminals with your local or pod permissions. Cloud Discovery can use installed credentials, start sign-in helpers, change saved portal settings and write kubeconfig entries on import. Use the offline launch below for a walkthrough without kubeconfig, terminal sessions, agent CLIs, or cluster requests.
+
+## Review changes in 0.14
+
+- See the [offline results and remaining work](parity/readonly/status-014.md). The reference is still main at `dd6e982`.
+- Inspect a container to view its environment, filter long lists and see where values come from. References to Secrets stay unresolved.
+- The Network section in supported inspectors links workloads, policies and Services. The shortcuts prefill the path checker.
+- Move the selected detail tab to the center, switch to its original list and reopen the same UID. Review workload images, nested specifications and Helm loading states.
+- Explore grouped Pods, topology dependencies, the Health investigation handoff and Rightsizing previews. The text previews never execute a command.
+- Spaces can review a local GitHub checkout using an existing GitHub CLI account. Connecting to GitHub and listing PRs are separate actions. Appearance can check for native releases on request. The preview has no automatic installer.
+- **Connecting a node shell can create a privileged Pod.** The node review shows the cluster and Node. It blocks connecting in demo mode and rejects stale targets. No live terminal was opened for this review. Use a disposable lab for any future session and verify cleanup.
+- If a selected resource disappears, a notice identifies it. A new object with the same name requires a new selection.
+- Chat can display linked resources, code, emphasis, tables and grouped activity. Tool details show safe status information. The API catalog and charts use additional Kubernetes and metrics icons.
 
 ## Review changes in 0.13
 

@@ -11,6 +11,7 @@ pub enum View {
     Working,
     History,
     Commit,
+    Github,
     Suggestions,
 }
 impl View {
@@ -20,6 +21,7 @@ impl View {
             Self::Working => "working",
             Self::History => "history",
             Self::Commit => "commit",
+            Self::Github => "github",
             Self::Suggestions => "suggestions",
             Self::Closed => "closed",
         }
@@ -33,8 +35,76 @@ pub struct Entry {
     pub group: &'static str,
 }
 
+#[derive(Default, Copy, Clone, PartialEq, Eq)]
+pub enum GitHubRead {
+    #[default]
+    Origin,
+    Account,
+    Pulls,
+    Files,
+}
+
+#[derive(Default)]
+pub struct GitHub {
+    pub read: GitHubRead,
+    pub repo: String,
+    pub login: String,
+    pub pulls: Option<Vec<Value>>,
+    pub selected: Option<usize>,
+    pub files: Vec<Value>,
+    pub total: usize,
+    pub file: Option<usize>,
+}
+
+impl GitHub {
+    pub fn pull(&self) -> Option<&Value> {
+        self.selected.and_then(|idx| self.pulls.as_ref()?.get(idx))
+    }
+    fn receive(&mut self, data: &Value) -> Result<(), String> {
+        let repo = val(data, "repository");
+        let login = val(data, "login");
+        if repo.is_empty() || (!self.repo.is_empty() && self.repo != repo) {
+            return Err("The repository changed. Reopen GitHub.".into());
+        }
+        if self.read != GitHubRead::Origin
+            && (login.is_empty() || (!self.login.is_empty() && self.login != login))
+        {
+            return Err("The active GitHub account changed. Reconnect before reviewing.".into());
+        }
+        match self.read {
+            GitHubRead::Origin => self.repo = repo.to_owned(),
+            GitHubRead::Account => self.login = login.to_owned(),
+            GitHubRead::Pulls => {
+                self.pulls = Some(
+                    data["pulls"]
+                        .as_array()
+                        .ok_or("Missing pull request list.")?
+                        .clone(),
+                );
+            }
+            GitHubRead::Files => {
+                let expected = self.pull().ok_or("No pull request selected.")?;
+                if data["pull"] != expected["number"]
+                    || data["sha"] != expected["sha"]
+                    || val(data, "sha").is_empty()
+                {
+                    return Err("The pull request changed. Refresh the list.".into());
+                }
+                self.files = data["files"]
+                    .as_array()
+                    .ok_or("Missing changed files.")?
+                    .clone();
+                self.total = data["count"].as_u64().unwrap_or(0) as usize;
+                self.file = (!self.files.is_empty()).then_some(0);
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 pub struct Review {
+    pub github: GitHub,
     pub view: View,
     pub address: String,
     pub cwd: String,
@@ -328,7 +398,7 @@ impl Review {
                     .cloned()
                     .collect();
             }
-            View::Closed => {}
+            View::Closed | View::Github => {}
         }
     }
 }
@@ -372,6 +442,48 @@ impl Workspace {
         r.selected = Some(index);
         self.request_review()
     }
+    // External reads originate only in explicit account, list and PR button handlers.
+    pub fn space_github(&mut self, read: GitHubRead, index: Option<usize>) {
+        let f = &mut self.panel;
+        if f.page != Page::Spaces || f.pending.is_some() {
+            return;
+        }
+        let r = &mut f.space.review;
+        if r.view != View::Github
+            || r.waiting
+            || r.address.contains('/')
+            || r.root.is_empty()
+            || r.github.repo.is_empty()
+        {
+            return;
+        }
+        let g = &mut r.github;
+        match read {
+            GitHubRead::Origin => return,
+            GitHubRead::Account => {
+                g.login.clear();
+                g.pulls = None;
+                g.selected = None;
+            }
+            GitHubRead::Pulls if !g.login.is_empty() => {
+                g.selected = None;
+                g.pulls = None;
+            }
+            GitHubRead::Files if !g.login.is_empty() => {
+                let Some(i) = index.filter(|&i| g.pulls.as_ref().and_then(|v| v.get(i)).is_some())
+                else {
+                    return;
+                };
+                g.selected = Some(i);
+            }
+            _ => return,
+        }
+        g.files.clear();
+        g.file = None;
+        g.total = 0;
+        g.read = read;
+        self.request_review();
+    }
     pub fn space_review_refresh(&mut self) {
         if self.panel.pending.is_some() {
             return;
@@ -382,6 +494,8 @@ impl Workspace {
         r.entries.clear();
         r.revisions.clear();
         r.suggestions.clear();
+        // Generic refresh must never issue an external read.
+        r.github = Default::default();
         self.request_review()
     }
     fn request_review(&mut self) {
@@ -403,9 +517,28 @@ impl Workspace {
                 "diff"
             }
         } else {
-            r.view.key()
+            match r.github.read {
+                GitHubRead::Origin => r.view.key(),
+                GitHubRead::Account => "github-account",
+                GitHubRead::Pulls => "github-pulls",
+                GitHubRead::Files => "github-files",
+            }
         };
-        let payload = json!({"address":r.address,"cwd":r.cwd,"root":r.root,"view":key,"group":group,"file":file,"commit":r.commit});
+        let payload = if r.view == View::Github {
+            if r.address.contains('/') {
+                f.error = "GitHub review requires a local workspace.".into();
+                return;
+            }
+            let g = &r.github;
+            let number = g
+                .pull()
+                .and_then(|p| p["number"].as_u64())
+                .unwrap_or_default();
+            let sha = g.pull().map(|p| val(p, "sha")).unwrap_or_default();
+            json!({"address":r.address,"cwd":r.cwd,"root":r.root,"view":key,"repository":g.repo,"login":g.login,"pull":number,"commit":sha})
+        } else {
+            json!({"address":r.address,"cwd":r.cwd,"root":r.root,"view":key,"group":group,"file":file,"commit":r.commit})
+        };
         let preview = selection.is_some();
         r.waiting = true;
         if self.demo {
@@ -452,6 +585,12 @@ impl Workspace {
                 return;
             }
             r.root = root.into();
+        }
+        if r.view == View::Github {
+            if let Err(message) = r.github.receive(&value) {
+                f.error = message;
+            }
+            return;
         }
         if let Some(entry) = r.selected_entry() {
             let path = entry.path.clone();

@@ -1,5 +1,7 @@
 //! Helm release list, detail, revision history and reviewed changes.
 use super::*;
+#[path = "inspector_helm.rs"]
+mod inspector_helm;
 
 fn scroll() -> El {
     fill().scroll(ScrollSpec {
@@ -206,7 +208,17 @@ fn history(f: &Panel, p: P) -> El {
     body = body
         .child(hline(p))
         .child(label("Release History", 13., 600., p.fg).h(30.));
-    for entry in inventory::list(&f.data, "entries") {
+    let entries = inventory::list(&f.data, "entries");
+    if entries.is_empty() {
+        if f.pending.is_some() {
+            return body.child(inspector_helm::history_skeleton(p));
+        }
+        if f.error.is_empty() {
+            return body.child(label("No history available", 12., 400., p.sub).h(34.));
+        }
+        return body;
+    }
+    for entry in entries {
         let rev = inventory::num(entry, "revision");
         let mut item = bar()
             .child(label(format!("#{rev}"), 13., 600., p.fg).w(48.))
@@ -238,6 +250,9 @@ fn history(f: &Panel, p: P) -> El {
     if f.data["hasMore"] == true {
         body = body.child(button("helm-more", "Load 10 more revisions", p).on_press(
             |s: &mut Workspace| {
+                if s.panel.pending.is_some() {
+                    return;
+                }
                 s.panel.helm.limit += 10;
                 s.panel_load()
             },
@@ -383,8 +398,26 @@ pub(super) fn render(f: &Panel, p: P, width: f32, height: f32) -> El {
         "history" => body.child(history(f, p)),
         "detail" => body.child(detail(f, p)),
         _ => {
+            let values = f.section == "values";
+            if f.data.is_null() || (!values && val(&f.data, "manifest").is_empty()) {
+                if f.pending.is_some() {
+                    return body.child(inspector_helm::code_block_skeleton(width, p));
+                }
+                if !f.error.is_empty() {
+                    return body;
+                }
+                if values {
+                    return body
+                        .child(label("No values configured", 12., 400., p.sub).h(34.))
+                        .child(
+                            button("helm-configure", "Configure Values", p)
+                                .on_press(|s: &mut Workspace| s.helm_section("edit")),
+                        );
+                }
+                return body.child(label("No manifest available", 12., 400., p.sub).h(34.));
+            }
             let mut title = bar();
-            let contents = if f.section == "values" {
+            let contents = if values {
                 title = title
                     .child(label("values.yaml", 12., 600., p.sub).grow(1.))
                     .child(
@@ -398,6 +431,9 @@ pub(super) fn render(f: &Panel, p: P, width: f32, height: f32) -> El {
                             p,
                         )
                         .on_press(|s: &mut Workspace| {
+                            if s.panel.pending.is_some() {
+                                return;
+                            }
                             s.panel.helm.computed = !s.panel.helm.computed;
                             s.panel_load()
                         }),

@@ -4,7 +4,7 @@ use actions::node_actions::{Command, EFFECTS, Form, Step};
 
 pub(super) fn context_menu(s: &Workspace, p: P, w: f32, h: f32, [x, y]: [f32; 2]) -> El {
     let width = 160_f32.min((w - 8.).max(1.));
-    let height = 148_f32.min((h - 8.).max(1.));
+    let height = 176_f32.min((h - 8.).max(1.));
     let mut menu = col()
         .key("node-context-menu")
         .role("menu")
@@ -29,6 +29,8 @@ pub(super) fn context_menu(s: &Workspace, p: P, w: f32, h: f32, [x, y]: [f32; 2]
             .disabled(!s.node_target_matches())
             .child(label(title, 12.5, 500., ink))
     };
+    menu =
+        menu.child(item("node-shell", "Node shell", p.fg).on_press(Workspace::review_node_shell));
     for (key, title, cmd) in actions::node_actions::MENU {
         menu = menu.child(
             item(key, title, if cmd == Command::Drain { p.red } else { p.fg })

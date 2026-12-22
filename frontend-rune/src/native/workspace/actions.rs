@@ -33,6 +33,8 @@ pub mod report_links;
 pub mod spaces_model;
 #[path = "topology.rs"]
 pub mod topology;
+#[path = "updates.rs"]
+pub mod updates;
 #[path = "yaml.rs"]
 pub mod yaml;
 
@@ -188,6 +190,7 @@ pub struct Panel {
     pub gitops: gitops::State,
     pub helm: helm::State,
     pub space: SpaceForm,
+    pub updates: updates::Banner,
     pub comparison: selection::Comparison,
     pub console: Option<console::Terminal>,
     pub terminals: console::split::Layout,
@@ -374,6 +377,9 @@ impl Workspace {
         if page == Access && !panel.target.is_null() {
             panel.section = "subject".into();
         }
+        if page == Network {
+            crate::inspection::network::prefill(&mut panel);
+        }
         if page == Network && panel.target["view"] == "forwards" {
             panel.network.tab = network::Tab::Forwards;
             panel.target = Value::Null;
@@ -389,7 +395,7 @@ impl Workspace {
             self.panel.cluster.clear();
             self.begin_terminal(String::new())
         }
-        if page == Shell {
+        if page == Shell && self.panel.kind() == "Pod" {
             let names = self.inspected().containers();
             if names.len() == 1 {
                 self.begin_terminal(names[0].clone())
@@ -1058,6 +1064,11 @@ impl Workspace {
         }
     }
     pub fn panel_response(&mut self, id: u64, res: Response) {
+        if self.panel.page == Appearance && self.panel.updates.state == updates::State::Checking(id)
+        {
+            self.panel.updates.receive(id, res);
+            return;
+        }
         if self.inline_forward_result(id, &res) || self.health_response(id, &res) {
             return;
         }
@@ -1208,10 +1219,29 @@ impl Workspace {
                     f.error.clear();
                     return;
                 }
-                if f.focus != val(&v["chat"], "id")
-                    || f.data["chat"]["messages"] != v["chat"]["messages"]
-                {
+                let previous = &f.data["chat"];
+                let next = &v["chat"];
+                let same_exchange = !f.focus.is_empty()
+                    && f.focus == val(previous, "id")
+                    && f.focus == val(next, "id")
+                    && previous["cluster"] == f.cluster
+                    && next["cluster"] == f.cluster
+                    && previous["mode"] == next["mode"]
+                    && previous["noMcp"] == next["noMcp"]
+                    && previous["agentId"] == next["agentId"]
+                    && list(previous, "messages").len() == list(next, "messages").len()
+                    && list(previous, "messages")
+                        .iter()
+                        .zip(list(next, "messages"))
+                        .all(|(a, b)| {
+                            !val(a, "id").is_empty() && a["id"] == b["id"] && a["role"] == b["role"]
+                        });
+                // A stream update changes text, events and timing within an existing turn.
+                // Keep its activity disclosures open, but revoke stale proposal previews.
+                if !same_exchange {
                     f.chat_expanded.clear();
+                }
+                if !same_exchange || previous["messages"] != next["messages"] {
                     f.chat_diff_key = None;
                     f.chat_diff = Default::default();
                 }

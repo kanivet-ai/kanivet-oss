@@ -232,6 +232,8 @@ pub struct Desk {
     next: u64,
     topic: String,
     pub selected_uid: String,
+    // Lost selection identity only. Never retain the deleted object or its logs.
+    pub lost_selection: Option<(String, String)>,
 }
 impl Default for Desk {
     fn default() -> Self {
@@ -260,6 +262,7 @@ impl Default for Desk {
             next: 0,
             topic: String::new(),
             selected_uid: String::new(),
+            lost_selection: None,
         }
     }
 }
@@ -406,6 +409,8 @@ impl Desk {
             self.tail.container = saved.container;
             self.tail.previous = saved.previous;
             self.show(saved.pane);
+        } else if !saved.key.is_empty() && !saved.uid.is_empty() && !self.stream_only {
+            self.lost_selection = Some((saved.key, saved.uid));
         }
     }
     pub fn refresh(&mut self) {
@@ -518,6 +523,7 @@ impl Desk {
         if self.tail.id != 0 {
             self.send(Request::StopLogs(self.scope()))
         }
+        self.lost_selection = None;
         self.selected = None;
         self.selected_uid.clear();
         self.detail_id = 0;
@@ -681,10 +687,24 @@ impl Desk {
                     if self.inventory.live {
                         self.restore();
                     }
-                    if self.selected.is_some()
+                    if let Some(key) = self.selected.as_ref()
                         && self.item().is_none_or(|item| item.uid != self.selected_uid)
                     {
+                        let lost = (key.clone(), self.selected_uid.clone());
                         self.deselect();
+                        if !self.stream_only && !lost.1.is_empty() {
+                            self.lost_selection = Some(lost);
+                        }
+                    }
+                    if self.inventory.live
+                        && self.lost_selection.as_ref().is_some_and(|(key, uid)| {
+                            self.inventory
+                                .rows
+                                .get(key)
+                                .is_some_and(|row| &row.uid == uid)
+                        })
+                    {
+                        self.lost_selection = None;
                     }
                     dirty = true;
                 }

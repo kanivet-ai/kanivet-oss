@@ -1,9 +1,11 @@
-//! Image tabs live in the owning cluster's Grid. Only the original Pod identity
-//! and image reference go to the local images API. No file content is persisted.
+//! Image tabs belong to the owning cluster's Grid. Template pull context uses
+//! references only. No credentials or file contents are persisted.
 use super::*;
 use engine::{Request, Response, enc};
+use inspection::templates::{Source, TemplateImage};
 use inventory::{list, val};
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum View {
@@ -31,6 +33,9 @@ pub struct ImageTab {
     pub reference: String,
     pub cluster: String,
     pub pod: String,
+    pub pod_uid: String,
+    pub image_id: String,
+    pub template: Option<Arc<Source>>,
     pub namespace: String,
     pub container: String,
     pub platform: String,
@@ -46,6 +51,17 @@ pub struct ImageTab {
     pub error: String,
 }
 
+pub fn short_reference(reference: &str) -> String {
+    let clean = reference.trim();
+    let (path, digest) = clean.split_once('@').unwrap_or((clean, ""));
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if name.contains(':') || digest.is_empty() {
+        return name.to_owned();
+    }
+    let hex = digest.split_once(':').map_or(digest, |(_, v)| v);
+    format!("{name}@{}", hex.chars().take(12).collect::<String>())
+}
+
 impl ImageTab {
     fn path(&self, read: &Read) -> String {
         let (endpoint, extra) = match read {
@@ -56,8 +72,25 @@ impl ImageTab {
             Read::Search(q) => ("search", format!("&q={}", enc(q))),
             Read::Status => ("status", String::new()),
         };
+        if let Some(source) = &self.template {
+            return format!(
+                "images/{endpoint}?ref={}&cluster={}&namespace={}&serviceAccount={}&pullSecrets={}&platform={}{}",
+                enc(&self.reference),
+                enc(&self.cluster),
+                enc(&self.namespace),
+                enc(&source.account),
+                enc(&source.pull_names.join(",")),
+                enc(&self.platform),
+                extra
+            );
+        }
+        let running = if self.image_id.is_empty() {
+            String::new()
+        } else {
+            format!("&imageID={}", enc(&self.image_id))
+        };
         format!(
-            "images/{endpoint}?ref={}&cluster={}&namespace={}&pod={}&container={}&platform={}{}",
+            "images/{endpoint}?ref={}&cluster={}&namespace={}&pod={}&container={}{running}&platform={}{}",
             enc(&self.reference),
             enc(&self.cluster),
             enc(&self.namespace),
@@ -102,11 +135,48 @@ impl Grid {
     }
 }
 impl Workspace {
+    pub fn inspect_template_image(&mut self, image: &TemplateImage) {
+        if !self
+            .template_images(&image.source.owner.kind)
+            .contains(image)
+        {
+            return;
+        }
+        let source = &image.source;
+        if let Some(id) = self
+            .grid
+            .images
+            .values()
+            .find(|t| {
+                t.reference == image.reference
+                    && t.cluster == source.cluster
+                    && t.template.as_ref() == Some(source)
+            })
+            .map(|t| t.id)
+        {
+            self.focus_image(id);
+            return;
+        }
+        let tab = ImageTab {
+            pane: self.grid.focus,
+            reference: image.reference.clone(),
+            cluster: source.cluster.clone(),
+            namespace: source.owner.namespace.clone(),
+            template: Some(source.clone()),
+            ..Default::default()
+        };
+        self.add_image_tab(tab)
+    }
     pub fn inspect_image(&mut self, reference: String, container: &str) {
         let d = self.inspected();
         let Some(item) = d.item() else { return };
         let Some(Ok(v)) = &d.detail else { return };
         if d.current().kind != POD
+            || self.grid.inspection.active.is_some()
+            || item.uid.is_empty()
+            || val(&v["metadata"], "uid") != item.uid
+            || val(v, "kind") != "Pod"
+            || val(v, "apiVersion") != "v1"
             || item.name != val(&v["metadata"], "name")
             || item.ns != val(&v["metadata"], "namespace")
             || reference.trim().is_empty()
@@ -124,12 +194,24 @@ impl Workspace {
         else {
             return;
         };
+        let image_id = [
+            "containerStatuses",
+            "initContainerStatuses",
+            "ephemeralContainerStatuses",
+        ]
+        .into_iter()
+        .flat_map(|key| list(&v["status"], key))
+        .find(|c| c["name"] == container)
+        .map(|c| val(c, "imageID"))
+        .unwrap_or_default();
         if let Some(id) = self
             .grid
             .images
             .values()
             .find(|t| {
                 t.reference == reference
+                    && t.pod_uid == item.uid
+                    && t.image_id == image_id
                     && t.pod == item.name
                     && t.namespace == item.ns
                     && t.container == container
@@ -140,18 +222,23 @@ impl Workspace {
             self.focus_image(id);
             return;
         }
-        let id = self.operation_id + 1;
         let tab = ImageTab {
-            id,
             pane: self.grid.focus,
             reference,
             cluster: d.current().cluster.clone(),
             pod: item.name.clone(),
+            pod_uid: item.uid.clone(),
+            image_id: image_id.to_owned(),
             namespace: item.ns.clone(),
             container,
             ..Default::default()
         };
-        self.operation_id = id;
+        self.add_image_tab(tab)
+    }
+    fn add_image_tab(&mut self, mut tab: ImageTab) {
+        self.operation_id += 1;
+        let id = self.operation_id;
+        tab.id = id;
         self.grid.images.insert(id, tab);
         self.focus_image(id);
         self.image_read(id, Read::Info);

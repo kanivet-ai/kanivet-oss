@@ -345,7 +345,8 @@ fn issue_group_header(key: &'static str, title: &str, count: usize, hidden: bool
     })
 }
 
-fn issue_row(n: usize, v: &Value, f: &Panel, p: P) -> El {
+fn issue_row(n: usize, v: &Value, s: &Workspace, p: P) -> El {
+    let f = &s.panel;
     // IDs survive refreshes which insert more severe issues before this one.
     let token = if val(v, "id").is_empty() {
         format!("row-{n}")
@@ -354,7 +355,6 @@ fn issue_row(n: usize, v: &Value, f: &Panel, p: P) -> El {
     };
     let open = f.second.text == token;
     let title = first(v, &["title", "reason", "message"]);
-    let subtitle = resource(&v["resource"]);
     let severity = val(v, "severity");
     let mut main = row()
         .w_full()
@@ -369,7 +369,7 @@ fn issue_row(n: usize, v: &Value, f: &Panel, p: P) -> El {
     }
     let mut item = area(format!("report-row-{n}"), title, p)
         .w_full()
-        .h(51.)
+        .h(27.)
         .gap(9.)
         .px(10.)
         .child(dot(
@@ -381,14 +381,7 @@ fn issue_row(n: usize, v: &Value, f: &Panel, p: P) -> El {
             },
         ))
         .child(pic(if open { &i::DOWN } else { &i::RIGHT }, 12., p.sub))
-        .child(
-            col()
-                .grow(1.)
-                .min_w(0.)
-                .gap(3.)
-                .child(main)
-                .child(label(&subtitle, 12., 400., p.sub).help(subtitle)),
-        );
+        .child(col().grow(1.).min_w(0.).gap(3.).child(main));
     let since = val(v, "since");
     if inventory::timestamp(since) >= 315532800 {
         item = item.child(
@@ -404,16 +397,61 @@ fn issue_row(n: usize, v: &Value, f: &Panel, p: P) -> El {
     let mut block = col()
         .w_full()
         .child(item.on_press(move |s: &mut Workspace| {
+            s.health.choice = Default::default();
             s.panel.second = if open {
                 TextEdit::default()
             } else {
                 TextEdit::new(&token)
             };
-        }));
+        }))
+        .child(
+            row()
+                .w_full()
+                .h(24.)
+                .px(42.)
+                .child(health::parts::reference(
+                    &format!("issue-ref-{n}"),
+                    &v["resource"],
+                    &f.cluster,
+                    p,
+                )),
+        );
     if open {
+        let mut detail = col()
+            .w_full()
+            .gap(4.)
+            .px(10.)
+            .key(format!("issue-details-{n}"));
+        let message = val(v, "message");
+        if !message.is_empty() {
+            let prefix = if list(v, "affected").is_empty() {
+                ""
+            } else {
+                "Group example · "
+            };
+            detail = detail.child(
+                label(format!("{prefix}{message}"), 13., 400., p.fg)
+                    .w_full()
+                    .wrap()
+                    .selectable(true),
+            );
+            let copy = message.to_owned();
+            detail = detail.child(
+                row().child(
+                    button(&format!("issue-copy-{n}"), "Copy", p)
+                        .help("Copy issue message")
+                        .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| {
+                            tx.copy(copy.clone())
+                        }),
+                ),
+            );
+        }
+        if !val(v, "hint").is_empty() {
+            detail = detail.child(label(val(v, "hint"), 12., 400., p.sub).w_full().wrap())
+        }
         block = block
-            .child(description(v, p).key(format!("issue-details-{n}")))
-            .child(health::case_actions(n, v, p));
+            .child(detail)
+            .child(health::parts::issue_actions(s, n, v, p));
     }
     block
 }
@@ -490,15 +528,22 @@ fn issues(s: &Workspace, p: P) -> El {
         } else {
             ("issues-no-matches", "No issue matches the filter")
         };
-        results = results.child(label(title, 13., 500., p.sub).key(key).h(32.));
-        if key == "issues-empty" {
-            let detail = if !f.error.is_empty() || !unavailable.is_empty() {
+        let detail = match key {
+            "issues-empty" if !f.error.is_empty() || !unavailable.is_empty() => {
                 "Coverage is incomplete."
-            } else {
-                "No rule matched at the last successful check."
-            };
-            results = results.child(label(detail, 12., 400., p.sub));
-        }
+            }
+            "issues-empty" => "No rule matched at the last successful check.",
+            "issues-load-error" => &f.error,
+            _ => "",
+        };
+        let clear = (key == "issues-no-matches").then(|| {
+            button("issues-clear-filters", "Clear filters", p).on_press(|s: &mut Workspace| {
+                s.panel.filter = TextEdit::default();
+                s.panel.namespace.clear();
+                s.panel.issue_namespace_menu = None;
+            })
+        });
+        results = results.child(health::parts::empty(key, title, detail, clear, p));
     }
     for ((key, title), items) in ISSUE_GROUPS.into_iter().zip(grouped) {
         if items.is_empty() {
@@ -508,7 +553,7 @@ fn issues(s: &Workspace, p: P) -> El {
         results = results.child(issue_group_header(key, title, items.len(), hidden, p));
         if !hidden {
             for (n, v) in items {
-                results = results.child(issue_row(n, v, f, p));
+                results = results.child(issue_row(n, v, s, p));
             }
         }
     }
@@ -578,32 +623,65 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
         Issues => return issues(s, p),
         Audit if f.section == "cis" => return health::cis(s, p),
         Audit => {
-            body = body
-                .child(label(
-                    format!(
-                        "Score {} / 100     ·     {} resources",
-                        inventory::num(data, "score"),
-                        inventory::num(data, "resources")
-                    ),
-                    14.,
-                    600.,
-                    p.fg,
+            let mut stats = bar()
+                .h(86.)
+                .child(health::parts::score_ring(
+                    "audit-score",
+                    "Cluster score",
+                    &data["score"],
+                    84.,
+                    p,
                 ))
                 .child(
-                    choose(
-                        f,
-                        p,
-                        &[
-                            ("Findings", "findings"),
-                            ("Checks", "checks"),
-                            ("Namespaces", "namespaces"),
-                        ],
-                    )
-                    .child(
-                        button("report-cis", "CIS benchmark", p)
-                            .on_press(Workspace::health_open_cis),
-                    ),
+                    col()
+                        .gap(4.)
+                        .grow(1.)
+                        .min_w(0.)
+                        .child(label("Cluster score", 14., 600., p.fg))
+                        .child(label(
+                            format!(
+                                "{} workloads in {} namespaces",
+                                inventory::num(data, "resources"),
+                                list(data, "namespaces").len()
+                            ),
+                            12.,
+                            400.,
+                            p.sub,
+                        )),
                 );
+            for name in ["Security", "Reliability", "Efficiency"] {
+                let key = name.to_lowercase();
+                let score = &data["categories"][&key];
+                if score.is_number() {
+                    stats = stats.child(
+                        col()
+                            .gap(3.)
+                            .center()
+                            .child(health::parts::score_ring(
+                                &format!("audit-category-{key}"),
+                                name,
+                                score,
+                                52.,
+                                p,
+                            ))
+                            .child(label(name, 11.5, 500., p.sub)),
+                    );
+                }
+            }
+            body = body.child(stats).child(
+                choose(
+                    f,
+                    p,
+                    &[
+                        ("Findings", "findings"),
+                        ("Checks", "checks"),
+                        ("Namespaces", "namespaces"),
+                    ],
+                )
+                .child(
+                    button("report-cis", "CIS benchmark", p).on_press(Workspace::health_open_cis),
+                ),
+            );
             "findings"
         }
         Upgrade | Certificates => return security::render(f, p),
@@ -692,11 +770,7 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
                 )
             }
             Audit if section == "namespaces" => {
-                side = format!(
-                    "Score {}    ·    {} resources",
-                    inventory::num(v, "score"),
-                    inventory::num(v, "resources")
-                )
+                side = format!("{} resources", inventory::num(v, "resources"))
             }
             _ => {}
         }
@@ -734,6 +808,15 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
             .child(label(side, 12., 400., p.sub))
             .child(label(severity, 12., 500., status(severity, p)).w(88.))
             .child(label(if open { "⌄" } else { "›" }, 14., 500., p.sub));
+        if f.page == Audit && section == "namespaces" {
+            item = item.child(health::parts::score_ring(
+                &format!("audit-namespace-{n}"),
+                &title,
+                &v["score"],
+                30.,
+                p,
+            ));
+        }
         if f.page == Access && section == "subjects" {
             let target = v["subject"].clone();
             item = item.on_press(move |s: &mut Workspace| {
@@ -751,6 +834,14 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
             })
         }
         results = results.child(item);
+        if f.page == Audit && v["resource"].is_object() {
+            results = results.child(row().w_full().child(health::parts::reference(
+                &format!("audit-ref-{n}"),
+                obj,
+                &f.cluster,
+                p,
+            )));
+        }
         if open {
             results = results.child(if f.page == Access {
                 inspect(v, p).h(212.)
@@ -758,6 +849,31 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
                 description(v, p)
             })
         }
+    }
+    if f.page == Audit && count == 0 && f.error.is_empty() && f.data.is_object() {
+        let (heading, detail) = if !q.is_empty() {
+            ("No results match the filter", "")
+        } else if data["resources"] == 0 {
+            (
+                "No workloads to audit",
+                "Deployments, StatefulSets, DaemonSets, Jobs and CronJobs are audited.",
+            )
+        } else if section == "findings" {
+            ("No findings", "")
+        } else {
+            ("No results", "")
+        };
+        let clear = (!q.is_empty()).then(|| {
+            button("audit-clear", "Clear filters", p)
+                .on_press(|s: &mut Workspace| s.panel.filter = Default::default())
+        });
+        results = results.child(health::parts::empty(
+            "audit-empty",
+            heading,
+            detail,
+            clear,
+            p,
+        ));
     }
     body.child(searchbar(f, p))
         .child(label(

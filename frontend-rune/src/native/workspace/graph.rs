@@ -1,4 +1,6 @@
 use super::*;
+#[path = "topology_layout.rs"]
+mod layout;
 use actions::topology::Location;
 use std::collections::{BTreeMap, HashMap};
 
@@ -85,6 +87,9 @@ pub(in crate::view) fn tab(s: &Workspace, p: P, pane: Id) -> El {
         .on_press(move |s: &mut Workspace| s.resume_topology(pane))
 }
 fn kind_icon(kind: &str) -> &'static Icon {
+    if let Some(icon) = picker::resource_icon(kind) {
+        return icon;
+    }
     crate::inventory::resources::ALL
         .into_iter()
         .find(|k| k.3 == kind)
@@ -456,7 +461,17 @@ fn popover(f: &Panel, p: P, w: f32, h: f32) -> El {
                 ),
             )
         }
-        list = list.child(hline(p));
+        list = list
+            .child(hline(p))
+            .child(
+                check("Show each pod", f.graph.each_pod, p).on_press(|s: &mut Workspace| {
+                    let graph = &mut s.panel.graph;
+                    graph.each_pod = !graph.each_pod;
+                    graph.ungrouped.clear();
+                    graph.selected.clear();
+                    s.panel.reset_viewport(false);
+                }),
+            );
         if f.target.is_null() {
             list = list.child(
                 check("Unused config", f.graph.unused, p)
@@ -715,7 +730,9 @@ fn inspect(n: &Value, s: &mut Workspace) {
     }
     jump(s, k, val(n, "namespace"), val(n, "name"), uid)
 }
-fn card(f: &Panel, p: P, node: &Value, n: usize, x: f32, y: f32, z: f32) -> El {
+fn card(f: &Panel, p: P, host: &layout::Host, n: usize, x: f32, y: f32, z: f32) -> El {
+    let node = host.node.as_ref();
+    let grouped = !host.pods.is_empty();
     let id = val(node, "id").to_owned();
     let name = val(node, "name");
     let kind = val(node, "kind");
@@ -729,12 +746,14 @@ fn card(f: &Panel, p: P, node: &Value, n: usize, x: f32, y: f32, z: f32) -> El {
     let title = format!("{kind} · {name}");
     let target = node.clone();
     let choice = id.clone();
-    let mut meta = row()
-        .gap(5. * z)
-        .min_w(0.)
-        .center_y()
-        .child(label(kind, 11. * z, 400., p.sub));
-    if !val(node, "status").is_empty() {
+    let mut meta = row().gap(5. * z).min_w(0.).center_y().child(if grouped {
+        layout::health_bar(&host.pods, n, z, p)
+    } else {
+        label(kind, 11. * z, 400., p.sub)
+    });
+    if node["missing"] == true {
+        meta = meta.child(label("not found", 11. * z, 400., p.orange));
+    } else if !val(node, "status").is_empty() {
         meta = meta.child(label(
             format!("·  {}", val(node, "status")),
             11. * z,
@@ -796,8 +815,14 @@ fn card(f: &Panel, p: P, node: &Value, n: usize, x: f32, y: f32, z: f32) -> El {
             }
             s.panel.graph.selected = choice.clone();
         })
-        .on_double_press(move |s: &mut Workspace| inspect(&target, s));
-    if !f.target.is_null() {
+        .on_double_press(move |s: &mut Workspace| {
+            if grouped {
+                layout::split(s, val(&target, "owner"))
+            } else if target["missing"] != true {
+                inspect(&target, s)
+            }
+        });
+    if !f.target.is_null() && !grouped && node["missing"] != true {
         result = result.child(
             area(
                 format!("neighbors-{n}"),
@@ -820,10 +845,12 @@ fn card(f: &Panel, p: P, node: &Value, n: usize, x: f32, y: f32, z: f32) -> El {
             ))
             .on_press(move |s: &mut Workspace| s.toggle_neighbor(&id)),
         )
+    } else {
+        result = result.child(dot(7. * z, health(node, p)));
     }
     result
 }
-fn summary(f: &Panel, p: P, n: &Value, w: f32, h: f32) -> El {
+fn summary(f: &Panel, p: P, n: &Value, w: f32, h: f32, overflow: &[&Value]) -> El {
     let key = val(n, "id");
     let name = val(n, "name");
     let selected = n.clone();
@@ -851,20 +878,40 @@ fn summary(f: &Panel, p: P, n: &Value, w: f32, h: f32) -> El {
             12.,
             400.,
             p.sub,
-        ))
-        .child(
-            row()
+        ));
+    if n["missing"] != true {
+        lines = lines
+            .child(
+                row()
+                    .gap(6.)
+                    .child(
+                        button("open-node", "Inspect", p)
+                            .on_press(move |s: &mut Workspace| inspect(&selected, s)),
+                    )
+                    .child(
+                        button("focus-node", "Focus", p)
+                            .on_press(move |s: &mut Workspace| s.navigate_graph(dest.clone())),
+                    ),
+            )
+            .child(hline(p));
+    } else {
+        lines = lines.child(label("Referenced resource not found", 12., 500., p.orange));
+    }
+    // Older graph payloads attach config to a Pod only. Still expose every
+    // hidden chip in the selected owner's summary.
+    for (index, resource) in overflow.iter().enumerate() {
+        let id = val(resource, "id").to_owned();
+        let name = val(resource, "name");
+        lines = lines.child(
+            area(format!("overflow-resource-{index}"), name, p)
+                .w_full()
+                .h(25.)
                 .gap(6.)
-                .child(
-                    button("open-node", "Inspect", p)
-                        .on_press(move |s: &mut Workspace| inspect(&selected, s)),
-                )
-                .child(
-                    button("focus-node", "Focus", p)
-                        .on_press(move |s: &mut Workspace| s.navigate_graph(dest.clone())),
-                ),
-        )
-        .child(hline(p));
+                .child(pic(kind_icon(val(resource, "kind")), 12., p.sub))
+                .child(label(name, 12., 500., p.blue))
+                .on_press(move |s: &mut Workspace| s.panel.graph.selected = id.clone()),
+        );
+    }
     for (i, e) in list(&f.data, "edges").iter().enumerate() {
         let (direction, other) = if e["source"] == key {
             ("→", val(e, "target"))
@@ -873,6 +920,9 @@ fn summary(f: &Panel, p: P, n: &Value, w: f32, h: f32) -> El {
         } else {
             continue;
         };
+        if overflow.iter().any(|resource| resource["id"] == other) {
+            continue;
+        }
         let other = other.to_owned();
         let text = format!(
             "{direction} {}  {}",
@@ -962,21 +1012,17 @@ fn scene(f: &Panel, p: P, w: f32, h: f32) -> El {
     root
 }
 fn canvas(f: &Panel, p: P, w: f32, h: f32) -> El {
-    let nodes = visible_nodes(f);
-    let edges = list(&f.data, "edges");
+    let visible = visible_nodes(f);
     let height = (h - 24.).max(1.);
-    let mut ranks = BTreeMap::new();
-    for n in &nodes {
-        *ranks.entry(layer(val(n, "kind"))).or_insert(0usize) += 1;
-    }
-    let max_rows = *ranks.values().max().unwrap_or(&1);
-    let gw = (ranks.len().max(1) as f32) * 312. - 76.;
-    let gh = (max_rows as f32) * 80. - 20.;
+    let model = layout::layout(f, &visible, w, height);
+    let nodes = &model.hosts;
+    let gw = model.width.max(1.);
+    let gh = model.height.max(1.);
     let fit = (w / (gw * 1.12))
         .min(height / (gh * 1.12))
         .min(1.)
         .max(0.08);
-    let z = f.zoom * if f.graph.fit { fit } else { fit.max(0.56) };
+    let z = f.zoom * if f.graph.fit { fit } else { fit.max(0.6) };
     let (px, py) = f.graph.pan;
     let x0 = if gw * z < w { (w - gw * z) / 2. } else { 12. } + px;
     let y0 = if gh * z < height {
@@ -984,22 +1030,7 @@ fn canvas(f: &Panel, p: P, w: f32, h: f32) -> El {
     } else {
         12.
     } + py;
-    let mut places = HashMap::new();
-    let mut next = BTreeMap::new();
-    for (i, (level, rows)) in ranks.iter().enumerate() {
-        next.insert(
-            *level,
-            (
-                x0 + i as f32 * 312. * z,
-                y0 + (max_rows - rows) as f32 * 40. * z,
-            ),
-        );
-    }
-    for node in &nodes {
-        let (x, y) = next.get_mut(&layer(val(node, "kind"))).unwrap();
-        places.insert(val(node, "id"), (*x, *y));
-        *y += 80. * z;
-    }
+    let project = |(x, y): (f32, f32)| (x0 + x * z, y0 + y * z);
     let mut graph = el()
         .key("graph-viewport")
         .size(w, height)
@@ -1019,14 +1050,18 @@ fn canvas(f: &Panel, p: P, w: f32, h: f32) -> El {
                 )),
         )
     }
-    let mut links = 0;
-    for e in edges {
-        let a = val(e, "source");
-        let b = val(e, "target");
-        let (Some(&(x, y)), Some(&(u, v))) = (places.get(a), places.get(b)) else {
-            continue;
-        };
-        links += 1;
+    for (idx, lane) in model.lanes.iter().enumerate() {
+        let (x, y) = project((lane.bounds.0, lane.bounds.1));
+        if x <= w && y <= height && x + lane.bounds.2 * z >= 0. && y + lane.bounds.3 * z >= 0. {
+            graph = graph.child(layout::frame(lane, idx, x, y, z, p));
+        }
+    }
+    let links = model.edges.len();
+    for &(source, target) in &model.edges {
+        let a = val(&nodes[source].node, "id");
+        let b = val(&nodes[target].node, "id");
+        let (x, y) = project(nodes[source].pos);
+        let (u, v) = project(nodes[target].pos);
         if (x.max(u) + 236. * z < 0.)
             || x.min(u) > w
             || y.max(v) + 60. * z < 0.
@@ -1095,10 +1130,11 @@ fn canvas(f: &Panel, p: P, w: f32, h: f32) -> El {
             },
         ));
     }
-    for (n, node) in nodes.iter().enumerate() {
-        let (x, y) = places[val(node, "id")];
-        if x + 236. * z >= 0. && y + 60. * z >= 0. && x <= w && y <= height {
-            graph = graph.child(card(f, p, node, n, x, y, z));
+    for (n, host) in nodes.iter().enumerate() {
+        let (x, y) = project(host.pos);
+        if x + 236. * z >= 0. && y + 194. * z >= 0. && x <= w && y <= height {
+            graph = graph.child(card(f, p, host, n, x, y, z));
+            graph = layout::dependencies(graph, f, host, n, x, y, z, p);
         }
     }
     if f.graph.minimap && w > 210. && height > 130. {
@@ -1110,8 +1146,9 @@ fn canvas(f: &Panel, p: P, w: f32, h: f32) -> El {
             .radius(6.)
             .border(1., p.line)
             .clip_rounded(6.);
-        for node in &nodes {
-            let (x, y) = places[val(node, "id")];
+        for host in nodes {
+            let node = host.node.as_ref();
+            let (x, y) = project(host.pos);
             let tx = (x - x0) / z;
             let ty = (y - y0) / z;
             map = map.child(
@@ -1129,15 +1166,25 @@ fn canvas(f: &Panel, p: P, w: f32, h: f32) -> El {
         }
         graph = graph.child(map)
     }
-    if let Some(node) = nodes.iter().find(|n| n["id"] == f.graph.selected) {
-        graph = graph.child(summary(f, p, node, w, height))
+    if let Some(host) = nodes
+        .iter()
+        .find(|n| !n.pods.is_empty() && n.node["id"] == f.graph.selected)
+    {
+        graph = graph.child(layout::group_summary(f, host, w, height, p))
+    } else if let Some(node) = visible.iter().find(|n| n["id"] == f.graph.selected) {
+        let overflow = nodes
+            .iter()
+            .find(|host| host.node["id"] == f.graph.selected)
+            .map(|host| &host.chips[host.shown()..])
+            .unwrap_or_default();
+        graph = graph.child(summary(f, p, node, w, height, overflow))
     }
     let status = if w < 520. {
-        format!("{} resources · {links} links", nodes.len())
+        format!("{} resources · {links} links", visible.len())
     } else {
         format!(
             "{} resources · {links} links · click to select, double-click to inspect · live",
-            nodes.len()
+            visible.len()
         )
     };
     let mut footer = row()

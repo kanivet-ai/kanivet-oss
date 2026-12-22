@@ -440,7 +440,7 @@ pub(super) fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
             "virtual-clusters",
             "Virtual Clusters",
             "",
-            &VIRTUAL,
+            &kube_icons::VIRTUAL_CLUSTER,
             !s.vcluster_rows().is_empty(),
             false,
         ),
@@ -673,12 +673,7 @@ pub(super) fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
     )
 }
 
-// The two source glyphs are authored in frontend/src/components/icons.
-static VIRTUAL: Icon = Icon {
-    name: "kanivet-virtual",
-    view: 16.,
-    body: r#"<g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75L13.41 4.88L13.41 11.13L8 14.25L2.59 11.13L2.59 4.88Z"/><path d="M8 5L10.6 6.5L10.6 9.5L8 11L5.4 9.5L5.4 6.5Z"/></g>"#,
-};
+// From frontend/src/components/icons/CrossplaneIcon.
 static CROSSPLANE: Icon = Icon {
     name: "kanivet-crossplane",
     view: 84.,

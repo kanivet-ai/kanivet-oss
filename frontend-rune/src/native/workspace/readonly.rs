@@ -188,6 +188,7 @@ fn facts(rt: &Rt) -> Map {
     let d = s.list(id);
     let t = d.current();
     let net = &f.network;
+    let sheet = f.cost.evidence.as_ref();
     let mut m = Map::new();
     macro_rules! fields { ($($k:literal:$v:expr),*$(,)?) => {$(m.insert($k.into(),($v).to_string());)*} }
     fields! {
@@ -199,6 +200,8 @@ fn facts(rt: &Rt) -> Map {
         "certBin":format!("{:?}",f.reports.bin),"facet":f.cost.facet,
         "savings":f.cost.savings,"sizingSort":f.cost.sort,"sizingGroup":f.cost.group,
         "sizingCollapsed":f.cost.collapsed.len(),"sizingSelected":f.cost.selected.len(),"dismissed":f.cost.dismissed,
+        "scenario":format!("{:?}",sheet.and_then(|x|x.candidate)),
+        "scenarioChoice":sheet.map_or("",|x|x.container.as_str()),"evidenceWhy":sheet.is_some_and(|x|x.details),
         "sizingFilters":format!("{:?}",f.cost.values),
         "upgradeTarget":inventory::val(&f.data,"targetVersion"),
         "netTab":format!("{:?}",net.tab),"netWindow":net.window,"netPolicies":net.policies,
@@ -229,7 +232,7 @@ fn facts(rt: &Rt) -> Map {
     }
     fields! {
         "focusedPane":s.grid.focus,
-        "graphSelection":f.graph.selected, "graphMenu":f.graph.menu,"minimap":f.graph.minimap,
+        "eachPod":f.graph.each_pod,"graphSelection":f.graph.selected, "graphMenu":f.graph.menu,"minimap":f.graph.minimap,
         "graphExpanded":format!("{:?}",f.graph.expanded),"graphSystem":f.graph.show_system,
         "graphUnused":f.graph.unused,"graphCollapse":f.graph.collapsed,
         "helmSort":f.helm.sort,"helmDescending":f.helm.descending,"revision":f.helm.revision,
@@ -913,4 +916,114 @@ fn probe_result_keeps_cleanup_failure_visible() {
         );
     }
     assert!(rt.state.desk.tx.is_none());
+}
+
+#[test]
+fn environment_filter_is_local_and_tracks_container_identity() {
+    for compact in [false, true] {
+        let mut rt = open("detail", compact);
+        rt.update(|s, _| {
+            let d = s.inspected_mut().detail.as_mut().unwrap().as_mut().unwrap();
+            let rows = (0..12)
+                .map(|i| json!({"name":format!("VAR_{i}"),"value":format!("custom-{i}")}))
+                .collect::<Vec<_>>();
+            d["spec"]["containers"][0]["env"] = json!(rows);
+            d["spec"]["containers"][1]["envFrom"] = json!([{"configMapRef":{"name":"fixture"}}]);
+        });
+        frame(&mut rt);
+        let hit = |rt: &mut Rt, key: &str| {
+            let xy = target(rt, key).unwrap_or_else(|e| panic!("{key} at compact={compact}: {e}"));
+            press(rt, xy);
+        };
+        if rt.find("container-api").is_none() {
+            hit(&mut rt, "inspect-group-containers");
+        }
+        if rt.find("container-env-api").is_none() {
+            hit(&mut rt, "container-api");
+        }
+        hit(&mut rt, "container-env-api");
+        assert!(rt.find("env-entry-api-9").is_some() && rt.find("env-entry-api-10").is_none());
+        hit(&mut rt, "env-more-api");
+        assert!(rt.find("env-entry-api-11").is_some());
+        hit(&mut rt, "env-more-api");
+        assert!(rt.find("env-entry-api-10").is_none());
+        hit(&mut rt, "env-filter-api");
+        rt.key(KeyEvent::from(Key::Text("CuSTOM-11".into())));
+        frame(&mut rt);
+        assert!(rt.find("env-entry-api-11").is_some() && rt.find("env-entry-api-0").is_none());
+        rt.key(KeyEvent::from(Key::Text("x".into())));
+        frame(&mut rt);
+        assert!(rt.find("env-empty-api").is_some());
+        hit(&mut rt, "env-clear-api");
+        assert!(rt.find("env-entry-api-0").is_some());
+        hit(&mut rt, "container-env-proxy");
+        assert!(rt.find("env-entry-proxy-0").is_some());
+        assert!(rt.find("env-filter-proxy").is_none());
+        hit(&mut rt, "container-api");
+        assert!(!rt.state.grid.inspection.environments.contains_key("api"));
+        assert!(rt.state.grid.inspection.environments.contains_key("proxy"));
+        rt.update(|s, _| {
+            s.inspected_mut().selected_uid = "different-uid".into();
+            s.sync_inspection();
+        });
+        frame(&mut rt);
+        assert!(rt.state.grid.inspection.environments.is_empty());
+    }
+}
+
+#[test]
+fn replacement_is_explicit_and_scoped_to_the_current_watch() {
+    for compact in [false, true] {
+        let mut rt = open("detail", compact);
+        let item = rt.state.desk.item().unwrap().clone();
+        let watch = rt.state.desk.watch_id;
+        let send = |rt: &mut Rt, id: u64, action: &str, uid: &str, rv: &str| {
+            rt.update(|s,_|s.desk.receive(engine::Update::Stream(id,Ok(json!({"action":action,"item":{"name":item.name,"namespace":item.ns,"uid":uid,"resourceVersion":rv}})))));
+            frame(rt);
+        };
+        send(&mut rt, watch + 1, "deleted", &item.uid, "10");
+        assert!(rt.state.desk.item().is_some() && rt.find("lost-selection").is_none());
+        send(&mut rt, watch, "deleted", &item.uid, "11");
+        assert!(
+            rt.state.desk.item().is_none()
+                && rt.state.desk.detail.is_none()
+                && rt.state.desk.tail.id == 0
+        );
+        assert!(rt.find("lost-selection").is_some() && rt.find("view-replacement").is_none());
+        send(&mut rt, watch, "added", "other", "12");
+        assert!(rt.state.desk.item().is_none());
+        let pos = target(&mut rt, "view-replacement").unwrap();
+        press(&mut rt, pos);
+        assert_eq!(rt.state.desk.item().unwrap().uid, "other");
+        assert!(rt.find("lost-selection").is_none());
+        send(&mut rt, watch, "deleted", "other", "13");
+        let pos = target(&mut rt, "dismiss-lost").unwrap();
+        press(&mut rt, pos);
+        assert!(rt.state.desk.lost_selection.is_none() && rt.find("lost-selection").is_none());
+    }
+}
+
+#[test]
+fn center_identity_is_not_transferred_to_a_replacement() {
+    for compact in [false, true] {
+        let mut rt = open("detail", compact);
+        let pos = target(&mut rt, "move-detail").unwrap();
+        press(&mut rt, pos);
+        let b = rt.state.current_bookmark().unwrap();
+        assert_eq!(rt.state.grid.detail_tab.as_ref(), Some(&b));
+        assert!(rt.find("center-inspector").is_some() && rt.find("inspector").is_none());
+        rt.update(|s,_|{
+            let d=&mut s.desk;
+            let old=d.item().unwrap().clone();
+            d.receive(engine::Update::Stream(d.watch_id,Ok(json!({"action":"modified","item":{"name":old.name,"namespace":old.ns,"uid":"second","resourceVersion":"14"}}))));
+            s.open_center_detail(&b);
+        });
+        frame(&mut rt);
+        assert!(rt.state.desk.selected.is_none());
+        assert!(rt.find("center-inspector").is_none() && rt.find("center-detail").is_none());
+        let pos = target(&mut rt, "view-replacement").unwrap();
+        press(&mut rt, pos);
+        assert!(rt.find("inspector").is_some() && rt.find("center-detail").is_none());
+        assert_eq!(rt.state.desk.selected_uid, "second");
+    }
 }

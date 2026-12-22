@@ -155,8 +155,11 @@ impl Form {
 
 impl Workspace {
     pub fn node_target_matches(&self) -> bool {
+        self.panel.page == Actions && self.node_identity_matches()
+    }
+    pub fn node_identity_matches(&self) -> bool {
         let f = &self.panel;
-        if f.page != Actions
+        if !matches!(f.page, Actions | Shell)
             || f.kind() != "Node"
             || f.target["apiVersion"] != "v1"
             || f.target["namespace"] != ""

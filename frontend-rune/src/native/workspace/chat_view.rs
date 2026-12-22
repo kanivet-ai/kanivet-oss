@@ -334,6 +334,7 @@ fn meta(f: &Panel, p: P) -> El {
             .radius(6.)
             .fill(p.ctrl)
             .role("checkbox")
+            .key("chat-mcp-unavailable")
             .label("Live cluster tools (read-only MCP) unavailable")
             .disabled(true)
             .help("Built-in chat has no live cluster tools. Review the attachments before sending.")
@@ -359,6 +360,10 @@ fn center_line(t: &str, size: f32, weight: f32, h: f32, c: Color) -> El {
 pub(super) mod diagnosis;
 #[path = "chat_evidence.rs"]
 mod evidence;
+#[path = "chat_inline.rs"]
+mod inline;
+#[path = "chat_steps.rs"]
+mod steps;
 fn thread(s: &Workspace, p: P) -> El {
     let f = &s.panel;
     let chat = &f.data["chat"];
@@ -382,49 +387,18 @@ fn thread(s: &Workspace, p: P) -> El {
     }
     let mut transcript = col().w_full().gap(12.).padding(14.);
     for (idx, message) in list(chat, "messages").iter().enumerate() {
-        let user = message["role"] == "user";
-        let mut turn = col()
-            .w_full()
-            .gap(5.)
-            .padding(10.)
-            .radius(10.)
-            .fill(if user { p.card } else { p.win })
-            .child(label(
-                if user { "You" } else { val(chat, "agent") },
-                12.,
-                600.,
-                p.sub,
-            ));
-        for chip in list(message, "context") {
-            turn = turn.child(label(val(chip, "label"), 11.5, 500., p.sub))
-        }
-        let clean = evidence::clean(message);
-        for field in ["text", "error", "status"] {
-            let value = if field == "text" {
-                &clean
-            } else {
-                val(message, field)
-            };
-            if value.is_empty() || (field == "status" && value == "done") {
-                continue;
-            }
-            if !user && field == "text" {
-                turn = turn.child(markdown::markdown(value, p));
-                continue;
-            }
-            turn = turn.child(
-                text(value.to_owned())
-                    .wrap()
+        let content = match val(message, "role") {
+            "user" => steps::user(f, message, idx, p),
+            "assistant" => {
+                let turn = col()
                     .w_full()
-                    .font(TextStyle::new(13., 400.).lh(19.5))
-                    .color(match field {
-                        "error" => p.red,
-                        "status" => p.sub,
-                        _ => p.fg,
-                    }),
-            );
-        }
-        transcript = transcript.child(evidence::render(s, turn, message, idx, p))
+                    .gap(6.)
+                    .child(steps::render(f, message, idx, p));
+                evidence::render(s, turn, message, idx, p)
+            }
+            _ => continue,
+        };
+        transcript = transcript.child(content);
     }
     fill()
         .scroll(ScrollSpec { stick_bottom: true })
@@ -669,7 +643,7 @@ fn composer(f: &Panel, p: P) -> El {
         .child(pic(&SEND, 16., WHITE))
         .on_press(|s: &mut Workspace| s.chat_request("send"))
     };
-    composer.child(
+    let mut composer = composer.child(
         row()
             .w_full()
             .min_h(38.)
@@ -692,7 +666,13 @@ fn composer(f: &Panel, p: P) -> El {
             .gap(6.)
             .child(rune::auto_grow(field, 1, 8).min_w(0.).grow(1.))
             .child(col().w(26.).child(space()).child(send)),
-    )
+    );
+    if !f.diagnosis
+        && let Some(status) = steps::running_line(&f.data["chat"], p)
+    {
+        composer = composer.child(status);
+    }
+    composer
 }
 
 fn fix_chooser(f: &Panel, p: P, mode: actions::FixMode) -> El {

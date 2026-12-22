@@ -38,6 +38,8 @@ pub struct GraphState {
     pub past: Vec<Location>,
     pub future: Vec<Location>,
     pub selected: String,
+    pub each_pod: bool,
+    pub ungrouped: BTreeSet<String>,
     pub hidden: BTreeSet<&'static str>,
     pub expanded: BTreeSet<String>,
     pub menu: bool,
@@ -59,6 +61,8 @@ impl Default for GraphState {
             past: vec![],
             future: vec![],
             selected: String::new(),
+            each_pod: false,
+            ungrouped: BTreeSet::new(),
             hidden: BTreeSet::from(["Nodes"]),
             expanded: BTreeSet::new(),
             menu: false,
@@ -94,7 +98,7 @@ pub(crate) fn snapshot(active: Option<&Panel>, grid: &Grid, cluster: &str) -> Op
         "zoom":panel.zoom, "fit":graph.fit, "pan":graph.pan,
         "expand":panel.expand_neighbors, "collapsed":graph.collapsed,
         "minimap":graph.minimap, "unused":graph.unused, "system":graph.show_system,
-        "idle":graph.idle, "hidden":graph.hidden
+        "idle":graph.idle, "hidden":graph.hidden,"eachPod":graph.each_pod
     }))
 }
 
@@ -152,6 +156,7 @@ pub(crate) fn unpack(cluster: &str, pane: Id, saved: &Value) -> Option<Box<Panel
     graph.unused = saved["unused"] == true;
     graph.show_system = saved["system"] == true;
     graph.idle = saved["idle"] == true;
+    graph.each_pod = saved["eachPod"] == true;
     let offset = |v: &Value| v.as_f64().filter(|x| x.abs() <= 500000.).unwrap_or(0.) as f32;
     graph.pan = (offset(&saved["pan"][0]), offset(&saved["pan"][1]));
     if let Some(hidden) = saved["hidden"].as_array() {
@@ -262,6 +267,7 @@ impl Workspace {
         f.graph.selected.clear();
         f.graph.collapsed = false;
         f.graph.expanded.clear();
+        f.graph.ungrouped.clear();
         f.graph.menu = false;
         f.expand_neighbors = false;
         f.data = Value::Null;

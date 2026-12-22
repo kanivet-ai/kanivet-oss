@@ -572,6 +572,8 @@ func spaces(v *gin.RouterGroup) {
 // root directory, machine or revision expression from the renderer.
 type spaceReview struct {
 	Address, Cwd, Root, View, File, Commit, Group string
+	Repository, Login                             string
+	Pull                                          int64
 }
 
 var reviewCommit = regexp.MustCompile("^[0-9a-f]{40}([0-9a-f]{24})?$")
@@ -592,6 +594,8 @@ func (r spaceReview) valid() bool {
 		return false
 	}
 	switch r.View {
+	case "github", "github-account", "github-pulls", "github-files":
+		return r.validGitHub()
 	case "working", "files", "history":
 		return true
 	case "commit":
@@ -695,6 +699,15 @@ func (r spaceReview) read(ctx context.Context, machine any) (gin.H, error) {
 	rev = append(rev, r.Commit)
 	var text string
 	switch r.View {
+	case "github", "github-account", "github-pulls", "github-files":
+		if machine != nil {
+			return nil, errors.New("GitHub review requires a local workspace.")
+		}
+		origin, err := git("config", "--local", "--no-includes", "--get-all", "remote.origin.url")
+		if err != nil {
+			return nil, errors.New("No local GitHub origin found.")
+		}
+		return r.github(ctx, githubOrigin(origin), out, githubRead)
 	case "files", "working":
 		text, err = git("status", "--porcelain=v1", "-bz", "--no-renames", "--untracked-files=all", "--ignore-submodules=all")
 		if err != nil {

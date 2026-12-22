@@ -26,6 +26,7 @@ pub struct Case {
     pub target: Value,
     pub owner: Value,
     pub count: u64,
+    pub container: String,
     pub first: i64,
     pub saved: i64,
     pub note: TextEdit,
@@ -43,7 +44,18 @@ impl Shelf {
     }
 }
 #[derive(Default)]
+pub struct IssueChoice {
+    pub target: Value,
+    pub container: String,
+    pub choosing: bool,
+    pub containers: bool,
+    pub compare: bool,
+    pub logs: Option<(u64, Link, String)>,
+}
+
+#[derive(Default)]
 pub struct State {
+    pub choice: IssueChoice,
     pub cluster: String,
     pub shelves: BTreeMap<String, Shelf>,
     pub slots: BTreeMap<&'static str, Slot>,
@@ -294,6 +306,11 @@ impl Workspace {
         self.health_fetch("cis", query, force, 120);
     }
     pub fn health_response(&mut self, id: u64, res: &Response) -> bool {
+        if self.health.choice.logs.as_ref().is_some_and(|x| x.0 == id) {
+            let (_, link, container) = self.health.choice.logs.take().unwrap();
+            self.health_logs_result(link, &container, res);
+            return true;
+        }
         let Some(key) = self
             .health
             .slots
@@ -429,6 +446,9 @@ impl Workspace {
         }
         let cluster = self.desk.current().cluster.clone();
         self.health.scope(&cluster);
+        if self.panel.page != Page::Issues || self.panel.second.text.is_empty() {
+            self.health.choice = Default::default();
+        }
         if self.panel.page != Page::Issues && self.health.watch.is_some() {
             self.health.watch = None;
             self.health.slots.remove("recovery");

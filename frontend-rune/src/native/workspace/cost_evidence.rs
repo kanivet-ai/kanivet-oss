@@ -1,5 +1,7 @@
 //! An evidence sheet never changes requests. Candidates are local comparisons.
 use super::*;
+#[path = "cost_output.rs"]
+mod output;
 
 pub(super) fn exceedance(points: impl Iterator<Item = (f64, f64)>, request: f64) -> f64 {
     let mut previous = None;
@@ -148,6 +150,7 @@ fn scenario(sheet: &Sheet, w: &Value, c: &Value, p: P) -> El {
         number(&c["memory"], "recommended"),
     ];
     let values = sheet.candidate.unwrap_or(rec);
+    let reset_name = name.to_string();
     let mut body = block(p).child(
         row()
             .w_full()
@@ -155,8 +158,9 @@ fn scenario(sheet: &Sheet, w: &Value, c: &Value, p: P) -> El {
             .child(label("Try different requests", 13., 600., p.fg))
             .child(space())
             .child(
-                button("evidence-reset", "Reset", p).on_press(|s: &mut Workspace| {
+                button("evidence-reset", "Reset", p).on_press(move |s: &mut Workspace| {
                     if let Some(x) = &mut s.panel.cost.evidence {
+                        x.choices.remove(&reset_name);
                         x.candidate = None
                     }
                 }),
@@ -185,6 +189,7 @@ fn scenario(sheet: &Sheet, w: &Value, c: &Value, p: P) -> El {
             if dir == "up" {
                 buttons = buttons.child(label(quantity(resource, values[index]), 12., 600., p.blue))
             }
+            let selected = name.to_string();
             buttons = buttons.child(
                 toggle(&format!("evidence-{resource}-{dir}"), caption, false, p)
                     .help(format!(
@@ -195,6 +200,7 @@ fn scenario(sheet: &Sheet, w: &Value, c: &Value, p: P) -> El {
                         if let Some(x) = &mut s.panel.cost.evidence {
                             let mut updated = values;
                             updated[index] = step(index, values[index], dir == "up");
+                            x.choices.insert(selected.clone(), updated);
                             x.candidate = Some(updated)
                         }
                     }),
@@ -378,7 +384,7 @@ pub(super) fn render(f: &Panel, sheet: &Sheet, p: P) -> El {
                 .on_press(move |s: &mut Workspace| {
                     if let Some(x) = &mut s.panel.cost.evidence {
                         x.container = name.clone();
-                        x.candidate = None;
+                        x.candidate = x.choices.get(&name).copied();
                     }
                 }),
             );
@@ -425,6 +431,13 @@ pub(super) fn render(f: &Panel, sheet: &Sheet, p: P) -> El {
         );
         if sheet.details {
             body = body.child(why(c, &sheet.data, p))
+        }
+        if f.pending.is_none()
+            && f.error.is_empty()
+            && w["carried"] != true
+            && sheet.data["workload"].is_object()
+        {
+            body = body.child(output::render(f, sheet, w, c, p));
         }
     } else {
         body = body.child(note("No container history for this workload.", p.sub))

@@ -71,6 +71,8 @@ def classify(key):
         return 'Only mounted disabled'
     if any(actual(r)==key and r['status']=='observed' for r in rr):
         return 'Click only'
+    if key in {'system','light','dark','reset-layout'}:
+        return 'Excluded settings, edit or operation'
     if key.startswith(('pin-', 'context-toggle-', 'mcp-', 'argo-bulk-', 'argo-sync', 'argo-hard-', 'argo-refresh',
                        'argo-rollback', 'gitops-reconcile', 'gitops-suspend', 'pg-backup',
                        'pg-promote', 'pg-restart', 'helm-rollback', 'helm-uninstall', 'helm-edit',

@@ -234,3 +234,21 @@ fn loading_and_history_states() {
     click(&mut rt, "cost-help");
     assert!(rt.find("cost-help-sheet").is_some());
 }
+
+#[test]
+fn breakdown_and_trend_require_cost_data() {
+    let mut rt = sample(FinOps);
+    click(&mut rt, "report-pods");
+    click(&mut rt, "report-row-0");
+    assert!(rt.find("cost-breakdown-0").is_some());
+    assert!(rt.find("cost-sparkline-0").is_none());
+    rt.update(|s, _| s.panel.data["data"][0]["datapoints"] = json!([30., 20., 45.]));
+    settle(&mut rt);
+    assert!(rt.find("cost-sparkline-0").is_some());
+    rt.update(|s, _| s.panel.data["data"][0]["datapoints"] = json!([null, 45.]));
+    settle(&mut rt);
+    assert!(rt.find("cost-sparkline-0").is_none());
+    rt.update(|s, _| s.panel.data["data"][0]["priceMissing"] = json!(true));
+    settle(&mut rt);
+    assert!(rt.find("cost-breakdown-0").is_none());
+}

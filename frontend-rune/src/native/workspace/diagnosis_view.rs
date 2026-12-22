@@ -36,52 +36,6 @@ fn action_bar(s: &Workspace, l: Option<Link>, p: P) -> El {
         .child(button("diagnosis-continue", "Continue in chat   ⌘J", p).on_press(minimise))
 }
 
-fn tool_label(t: &str, e: &Value) -> String {
-    let input = args(e);
-    let name = val(&input, "name");
-    let ns = val(&input, "namespace");
-    let target = if !name.is_empty() {
-        format!(
-            " {} {}{}{}",
-            val(&input, "kind"),
-            ns,
-            if ns.is_empty() { "" } else { "/" },
-            name
-        )
-    } else if !ns.is_empty() {
-        format!(" in {ns}")
-    } else {
-        String::new()
-    };
-    let title = match t.trim_start_matches("mcp__kanivet__") {
-        "get_incidents" => "Checking incidents",
-        "get_issues" => "Checking issues",
-        "diagnose" => "Diagnosing",
-        "get_logs" | "get_workload_logs" => "Reading logs of",
-        "get_events" => "Reading events",
-        "get_resource" => "Reading",
-        "list_resources" => "Listing resources",
-        "search" => "Searching",
-        "get_node_load" => "Checking node load",
-        "query_prometheus" => "Querying Prometheus",
-        "get_argo_app" => "Checking Argo CD",
-        "get_metrics" | "top_resources" => "Checking usage",
-        "audit" => "Running the audit",
-        "get_changes" => "Looking at recent changes",
-        "get_topology" | "get_related" => "Mapping dependencies",
-        "check_network_path" => "Checking the network path",
-        "who_can" | "subject_permissions" => "Checking permissions",
-        "list_certificates" => "Checking certificates",
-        "Read" => "Reading a file",
-        "Edit" | "MultiEdit" => "Editing a file",
-        "Write" => "Writing a file",
-        "Glob" => "Finding files",
-        "Grep" => "Searching code",
-        other => return other.replace('_', " "),
-    };
-    format!("{title}{target}")
-}
-
 fn timeline(f: &Panel, m: &Value, refs: &[Value], running: bool, p: P) -> El {
     let start = inventory::timestamp(val(m, "time"));
     let now = time::OffsetDateTime::now_utc();
@@ -99,7 +53,7 @@ fn timeline(f: &Panel, m: &Value, refs: &[Value], running: bool, p: P) -> El {
     let mut left = col()
         .min_w(0.)
         .gap(7.)
-        .child(heading(format!("{title} · {elapsed}s"), p));
+        .child(heading(format!("{title} · {}", steps::elapsed(elapsed)), p));
     let calls = evidence::activity(m);
     let mut timeline = col()
         .key("diagnosis-timeline")
@@ -138,7 +92,7 @@ fn timeline(f: &Panel, m: &Value, refs: &[Value], running: bool, p: P) -> El {
         let mut title = if e["type"] == "error" {
             tool.to_owned()
         } else {
-            tool_label(tool, e)
+            steps::tool_label(tool).to_owned()
         };
         if running {
             title.push('…')
@@ -175,17 +129,7 @@ fn timeline(f: &Panel, m: &Value, refs: &[Value], running: bool, p: P) -> El {
 fn answer(s: &Workspace, m: &Value, idx: usize, running: bool, p: P) -> El {
     let f = &s.panel;
     let mut node = col().min_w(0.).gap(7.);
-    let chunks = list(m, "events")
-        .iter()
-        .filter(|e| e["type"] == "text")
-        .map(|e| val(e, "text"))
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    let body = if chunks.is_empty() {
-        evidence::clean(m)
-    } else {
-        evidence::clean_body(m, chunks)
-    };
+    let body = evidence::clean(m);
     let mut show = true;
     if m["findings"].is_object() && !running {
         node = node.child(evidence::finding(f, idx, &m["findings"], p));
@@ -207,7 +151,8 @@ fn answer(s: &Workspace, m: &Value, idx: usize, running: bool, p: P) -> El {
         );
     }
     if show && !body.trim().is_empty() {
-        node = node.child(markdown::markdown(&body, p).key("diagnosis-answer"))
+        node = node
+            .child(inline::markdown(f, &body, "diagnosis-answer-body", p).key("diagnosis-answer"))
     } else if running {
         for width in [245., 190., 225.] {
             node = node.child(el().size(width, 12.).radius(4.).fill(p.ctrl))
@@ -219,7 +164,7 @@ fn answer(s: &Workspace, m: &Value, idx: usize, running: bool, p: P) -> El {
         node = node.child(evidence::proposal(s, idx, i, v, p))
     }
     if !val(m, "error").is_empty() {
-        node = node.child(wrap(val(m, "error"), p.red))
+        node = node.child(wrap("The agent could not complete this request.", p.red))
     }
     node
 }
@@ -233,7 +178,8 @@ pub(in crate::view::panels) fn render(s: &Workspace, p: P, w: f32, h: f32) -> El
         return super::super::body(s, p);
     };
     let running = c["running"] == true || m.is_some_and(|m| m["status"] == "running");
-    let question = val(q, "text");
+    let safe_question = inline::display(val(q, "text"));
+    let question = safe_question.as_str();
     let mut head = col().grow(1.).min_w(0.).gap(6.).child(
         label(
             if question.is_empty() {
@@ -250,9 +196,9 @@ pub(in crate::view::panels) fn render(s: &Workspace, p: P, w: f32, h: f32) -> El
     if !list(q, "context").is_empty() {
         let mut chips = row().w_full().gap(5.);
         for chip in list(q, "context") {
-            let name = val(chip, "label");
+            let name = inline::display(val(chip, "label"));
             chips = chips.child(
-                label(name, 11.5, 500., p.sub)
+                label(&name, 11.5, 500., p.sub)
                     .h(19.)
                     .px(6.)
                     .radius(5.)
@@ -288,12 +234,12 @@ pub(in crate::view::panels) fn render(s: &Workspace, p: P, w: f32, h: f32) -> El
                 p.sub,
             ));
         for rule in list(c, "permissions").iter().filter_map(Value::as_str) {
-            info = info.child(wrap(format!("•  {rule}"), p.sub));
+            info = info.child(wrap(format!("•  {}", inline::display(rule)), p.sub));
         }
         body = body.child(info);
     }
     if !val(c, "mcpNote").is_empty() {
-        body = body.child(wrap(val(c, "mcpNote"), p.orange));
+        body = body.child(wrap(inline::display(val(c, "mcpNote")), p.orange));
     }
     if idx > 1 {
         let text = format!(

@@ -249,3 +249,24 @@ fn node_context_menu_uses_clicked_target() {
     click(&mut rt, "node-cancel");
     assert!(rt.state.panel.pending.is_none() && rt.state.desk.tx.is_none());
 }
+
+#[test]
+fn node_session_review_blocks_demo_and_replacements() {
+    let mut rt = setup("pods");
+    rt.update(|s, _| s.category(resources::ALL.into_iter().find(|k| k.1 == "nodes").unwrap()));
+    settle(&mut rt);
+    let id = format!("res-{}", rt.state.visible()[0]);
+    click(&mut rt, &id);
+    click(&mut rt, "more");
+    click(&mut rt, "node-shell");
+    assert_eq!(rt.state.panel.page, Shell);
+    assert!(rt.find("node-session-review").is_some());
+    assert!(rt.state.node_identity_matches() && disabled(&rt, "node-session-connect"));
+    assert!(rt.state.panel.console.is_none() && rt.state.desk.tx.is_none());
+    rt.update(|s, _| s.panel.target["uid"] = json!("changed"));
+    settle(&mut rt);
+    assert!(!rt.state.node_identity_matches() && disabled(&rt, "node-session-connect"));
+    click(&mut rt, "node-session-cancel");
+    assert_eq!(rt.state.panel.page, Closed);
+    assert!(rt.state.panel.console.is_none() && rt.state.desk.tx.is_none());
+}

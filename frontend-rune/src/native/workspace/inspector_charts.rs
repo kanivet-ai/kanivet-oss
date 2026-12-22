@@ -233,7 +233,10 @@ fn controls(f: &Series, p: P) -> El {
         for (i, &(key, title)) in chunk.iter().enumerate() {
             let idx = j * 3 + i;
             r = r.child(
-                tab(format!("inline-{key}"), title, f.metric == idx)
+                metric_icons::selector(&format!("inline-{key}"), key, title, f.metric == idx, p)
+                    .h(24.)
+                    .radius(5.)
+                    .fill(if f.metric == idx { p.card } else { CLEAR })
                     .w(0.)
                     .grow(1.)
                     .center()
@@ -271,7 +274,11 @@ pub(super) fn card(s: &Workspace, resource: &Value, p: P) -> El {
     let node = resource["kind"] == "Node";
     if s.demo && f.data.is_none() {
         return body
-            .child(inner.child(paragraph("Metrics provider unreachable", p.sub)))
+            .child(inner.child(metric_icons::state(
+                &metric_icons::UNPLUGGED,
+                "Metrics provider unreachable",
+                p.sub,
+            )))
             .child(el().h(14.))
             .child(hline(p));
     }
@@ -283,33 +290,46 @@ pub(super) fn card(s: &Workspace, resource: &Value, p: P) -> El {
         .child(label(METRICS[f.metric].1, 12., 600., p.fg))
         .child(space());
     if f.data.is_some() {
+        let mut zoom = area("inline-zoom", if f.zoom { "Reset zoom" } else { "Zoom" }, p)
+            .h(25.)
+            .px(5.)
+            .gap(4.);
+        if f.zoom {
+            zoom = zoom.child(pic(&metric_icons::RESET_ZOOM, 12., p.blue).key("inline-reset-icon"));
+        }
         actions = actions.child(
-            area("inline-zoom", "Zoom", p)
-                .h(25.)
-                .px(5.)
-                .child(label(
-                    if f.zoom { "Reset zoom" } else { "Zoom" },
-                    11.,
-                    500.,
-                    p.blue,
-                ))
-                .on_press(|s: &mut Workspace| {
-                    s.grid.inspection.series.zoom = !s.grid.inspection.series.zoom
-                }),
+            zoom.child(label(
+                if f.zoom { "Reset zoom" } else { "Zoom" },
+                11.,
+                500.,
+                p.blue,
+            ))
+            .on_press(|s: &mut Workspace| {
+                s.grid.inspection.series.zoom = !s.grid.inspection.series.zoom
+            }),
         );
     }
     actions = actions
         .child(
-            tool("inline-refresh", "Refresh", &i::BULK_REFRESH, p)
+            metric_icons::tool_button("inline-refresh", "Refresh", &metric_icons::REFRESH, p)
                 .on_press(|s: &mut Workspace| s.metric_choice(None, None)),
         )
         .child(
-            tool("inline-settings", "Monitoring settings", &i::SETTINGS, p)
-                .on_press(|s: &mut Workspace| s.open_panel(Page::Settings)),
+            metric_icons::tool_button(
+                "inline-settings",
+                "Monitoring settings",
+                &metric_icons::GEAR,
+                p,
+            )
+            .on_press(|s: &mut Workspace| s.open_panel(Page::Settings)),
         );
     inner = inner.child(controls(f, p)).child(actions);
     if let Some(error) = &f.error {
-        inner = inner.child(paragraph(error, p.orange));
+        inner = inner.child(metric_icons::state(
+            &metric_icons::UNPLUGGED,
+            error,
+            p.orange,
+        ));
     }
     if let Some(data) = &f.data {
         let chart = collect(f, resource, data);
@@ -348,20 +368,21 @@ pub(super) fn card(s: &Workspace, resource: &Value, p: P) -> El {
                 }
             }
         } else {
-            inner = inner.child(paragraph(
+            inner = inner.child(metric_icons::state(
+                &metric_icons::WAVEFORM,
                 &format!("No samples in the last {}", f.range_name()),
                 p.sub,
             ));
         }
     } else if f.error.is_none() {
-        let status = if !node && f.pods.as_ref().is_some_and(Vec::is_empty) {
-            "No pods found"
+        let (status, glyph) = if !node && f.pods.as_ref().is_some_and(Vec::is_empty) {
+            ("No pods found", &metric_icons::WAVEFORM)
         } else if !node && f.pods.is_some() && f.visible.is_empty() {
-            "Select a pod to display metrics"
+            ("Select a pod to display metrics", &metric_icons::WAVEFORM)
         } else {
-            "Loading metrics…"
+            ("Loading metrics…", &metric_icons::SEARCH)
         };
-        inner = inner.child(paragraph(status, p.sub));
+        inner = inner.child(metric_icons::state(glyph, status, p.sub));
     }
     if let Some(pods) = &f.pods {
         for (i, pod) in pods.iter().take(LEGEND).enumerate() {
@@ -407,4 +428,51 @@ pub(super) fn card(s: &Workspace, resource: &Value, p: P) -> El {
     }
     body = body.child(inner);
     body.child(el().h(14.)).child(hline(p))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{click, settle};
+    use serde_json::json;
+
+    #[test]
+    fn inline_metric_icons_track_real_chart_states_and_controls() {
+        let mut s = Workspace::default();
+        fixture::open(&mut s, "pods", true);
+        s.demo = false;
+        let mut rt = rune::Runtime::new(
+            s,
+            |s, _| card(s, &json!({"kind":"Node"}), colors(true)),
+            (362., 900.),
+            rune::Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        settle(&mut rt);
+        for id in [
+            "inline-state-kanivet-metric-Search",
+            "inline-refresh-icon",
+            "inline-settings-icon",
+            "metrics-icon-inline-network_rx",
+        ] {
+            assert!(rt.find(id).is_some(), "missing {id}");
+        }
+        rt.update(|s, _| {
+            s.grid.inspection.series.error = Some("Metrics provider unavailable".into())
+        });
+        settle(&mut rt);
+        assert!(rt.find("inline-state-kanivet-metric-Unplugged").is_some());
+        rt.update(|s, _| {
+            s.grid.inspection.series.error = None;
+            s.grid.inspection.series.data = Some(json!({"values":[null]}));
+        });
+        settle(&mut rt);
+        assert!(rt.find("inline-state-kanivet-metric-Waveform").is_some());
+        rt.update(|s, _| s.grid.inspection.series.data = Some(json!({"values":[100,200]})));
+        settle(&mut rt);
+        click(&mut rt, "inline-zoom");
+        assert!(rt.find("inline-reset-icon").is_some());
+        click(&mut rt, "inline-zoom");
+        assert!(!rt.state.grid.inspection.series.zoom);
+    }
 }

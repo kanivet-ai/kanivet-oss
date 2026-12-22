@@ -3,6 +3,8 @@ use super::*;
 use actions::health_state::{Case, resource_link};
 #[path = "health_cis.rs"]
 mod benchmark;
+#[path = "health_parts.rs"]
+pub(super) mod parts;
 pub(super) use benchmark::cis;
 
 fn title(value: &Value) -> String {
@@ -80,15 +82,23 @@ pub(in crate::view::panels) fn summary(s: &Workspace, p: P) -> El {
     }
     summary = summary.child(
         bar()
+            .h(56.)
             .child(totals)
             .child(
-                button(
-                    "health-summary-audit",
-                    &format!("Audit   {}", score("score")),
-                    p,
-                )
-                .fill(p.card)
-                .on_press(|s: &mut Workspace| s.open_panel(Audit)),
+                area("health-summary-audit", "Audit", p)
+                    .px(6.)
+                    .gap(6.)
+                    .h(54.)
+                    .child(parts::score_ring(
+                        "summary-score",
+                        "Audit score",
+                        &values("score")["score"],
+                        52.,
+                        p,
+                    ))
+                    .child(label("Audit", 12.5, 500., p.fg))
+                    .fill(p.card)
+                    .on_press(|s: &mut Workspace| s.open_panel(Audit)),
             )
             .child(
                 button("health-summary-cis", &format!("CIS   {}%", score("cis")), p)
@@ -158,47 +168,16 @@ fn open_target(key: &str, resource: &Value, p: P) -> El {
             .min_w(0.)
             .child(title)
             .on_press(move |s: &mut Workspace| {
-                s.panel_close();
-                s.follow_link(link.clone(), false)
+                if s.panel.pending.is_none() && s.panel.cluster == s.desk.current().cluster {
+                    s.panel_close();
+                    s.follow_link(link.clone(), false)
+                }
             })
     } else {
         title
     }
 }
 
-pub(super) fn case_actions(index: usize, item: &Value, p: P) -> El {
-    let mut out = col().w_full().gap(3.);
-    let owner = &item["resource"];
-    if val(owner, "name").is_empty() {
-        return out;
-    }
-    for (n, resource) in std::iter::once(owner)
-        .chain(list(item, "affected"))
-        .enumerate()
-    {
-        let issue = item.clone();
-        let target = resource.clone();
-        let key = if n == 0 {
-            format!("investigate-{index}")
-        } else {
-            format!("investigate-{index}-{n}")
-        };
-        out = out.child(
-            bar()
-                .child(open_target(
-                    &format!("issue-target-{index}-{n}"),
-                    resource,
-                    p,
-                ))
-                .child(space())
-                .child(
-                    button(&key, "Investigate", p)
-                        .on_press(move |s: &mut Workspace| s.health_case(&issue, &target)),
-                ),
-        );
-    }
-    out
-}
 pub(super) fn case_link(s: &Workspace, p: P) -> Option<El> {
     if !scope(s) {
         return None;
@@ -418,7 +397,10 @@ pub(super) fn shelf(s: &Workspace, p: P) -> Option<El> {
         .fill(p.card)
         .child(label("Investigations · this session", 13., 600., p.fg));
     for (n, c) in shelf.cases.iter().enumerate() {
-        let name = format!("{} · {}", c.title, title(&c.target));
+        let mut name = format!("{} · {}", c.title, title(&c.target));
+        if !c.container.is_empty() {
+            name.push_str(&format!(" · {}", c.container));
+        }
         body = body.child(
             area(format!("case-select-{n}"), &name, p)
                 .w_full()

@@ -1,4 +1,6 @@
 use super::*;
+#[path = "cost_visuals.rs"]
+mod visuals;
 
 pub(super) fn explainer(p: P) -> El {
     let mut body = col().w_full().gap(9.);
@@ -394,6 +396,9 @@ fn details(v: &Value, id: &str, p: P) -> El {
         row_ = row_.child(link)
     }
     body = body.child(row_);
+    if let Some(split) = visuals::breakdown(v, id, p) {
+        body = body.child(split);
+    }
     for (index, pod) in list(v, "pods").iter().enumerate() {
         let mut item = row()
             .w_full()

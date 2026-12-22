@@ -2,8 +2,16 @@ use super::*;
 use crate::inspection::Link;
 use serde_json::Value;
 
+#[path = "container_env.rs"]
+mod container_env;
 #[path = "inspector_charts.rs"]
 mod inspector_charts;
+#[path = "inspector_images.rs"]
+mod inspector_images;
+#[path = "inspector_network_view.rs"]
+mod inspector_network_view;
+#[path = "inspector_smart.rs"]
+mod inspector_smart;
 
 #[path = "inspector_resources.rs"]
 mod inspector_resources;
@@ -75,6 +83,9 @@ pub(super) fn properties(s: &Workspace, item: &Item, p: P) -> El {
     }
     if !matches!(kind.3, "Node" | "Pod") && crate::inspection::series::supports(kind.3) {
         body = body.child(inspector_charts::card(s, data, p));
+    }
+    if let Some(images) = inspector_images::workload_images(s, kind.3, p) {
+        body = body.child(images)
     }
     if let Some(health) = health_resource::resource_section(s, p) {
         body = body.child(health);
@@ -209,7 +220,15 @@ pub(super) fn properties(s: &Workspace, item: &Item, p: P) -> El {
             .child(permissions(s, p))
             .child(containers(s, data, p))
             .child(inspector_resources::pod_maps(s, data, p))
-            .child(specification(s, data, p));
+            .child(pod_network(s, data, p));
+    } else if crate::inspection::network::supported(kind.3) {
+        body = body.child(inspector_network_view::card(s, kind.3, p));
+    }
+    if !specialized
+        && !rbac
+        && let Some(spec) = inspector_smart::specification(s, data, p)
+    {
+        body = body.child(spec)
     }
     body = body.child(panels::resource_reports(s, data, p));
     if kind.1 != "customresourcedefinitions" {
@@ -421,6 +440,30 @@ fn metadata(s: &Workspace, data: &Value, item: Option<&Item>, p: P) -> El {
                         move |_: &mut Workspace, tx: &mut rune::Tx| tx.copy(uid.clone())
                     }),
             );
+        }
+        if let Some(item) = item {
+            for (n, c) in item.printer.iter().enumerate() {
+                rows.push(
+                    row()
+                        .key(format!("printer-{n}"))
+                        .w_full()
+                        .h(32.)
+                        .px(14.)
+                        .center_y()
+                        .gap(8.)
+                        .child(
+                            label(&c.name, 12., 400., p.sub)
+                                .max_w(148.)
+                                .help(c.name.clone()),
+                        )
+                        .child(space())
+                        .child(
+                            table_view::printer_value(&c.value, c.date, fixture::clock(s), p, p.fg)
+                                .min_w(0.)
+                                .shrink(),
+                        ),
+                );
+            }
         }
         for (key, title) in [("labels", "Labels"), ("annotations", "Annotations")] {
             if let Some(tags) = tags(s, key, title, meta, p) {
@@ -685,6 +728,7 @@ fn containers(s: &Workspace, data: &Value, p: P) -> El {
                     .child(
                         head.child(pic(if open { &i::DOWN } else { &i::RIGHT }, 11., p.dim))
                             .on_press(move |s: &mut Workspace| {
+                                s.grid.inspection.environments.remove(&entry);
                                 let set = &mut s.grid.inspection.containers;
                                 if !set.remove(&entry) {
                                     set.insert(entry.clone());
@@ -696,7 +740,7 @@ fn containers(s: &Workspace, data: &Value, p: P) -> El {
                     continue;
                 }
                 let image = val(c, "image").to_owned();
-                let display = image.rsplit('/').next().unwrap_or(&image);
+                let display = images::short_reference(&image);
                 let mut sub = col()
                     .w_full()
                     .fill(if p.dark { rgb(0x1c1c1e) } else { p.bg });
@@ -721,6 +765,33 @@ fn containers(s: &Workspace, data: &Value, p: P) -> El {
                             .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| {
                                 tx.copy(full.clone())
                             }),
+                    );
+                }
+                let image_id = val(status, "imageID");
+                if !image_id.is_empty() {
+                    let display: String = image_id
+                        .trim_start_matches("docker-pullable://")
+                        .chars()
+                        .take(20)
+                        .collect();
+                    sub = sub.child(
+                        row()
+                            .w_full()
+                            .h(32.)
+                            .px(14.)
+                            .center_y()
+                            .child(label("Image ID", 12.5, 400., p.sub))
+                            .child(space())
+                            .child(
+                                mono(format!("{display}..."), 11.5, 400., p.sub)
+                                    .help(image_id.to_owned()),
+                            )
+                            .child(copy(
+                                format!("copy-image-id-{name}"),
+                                "Copy image ID",
+                                image_id,
+                                p,
+                            )),
                     );
                 }
                 for state in [
@@ -750,6 +821,9 @@ fn containers(s: &Workspace, data: &Value, p: P) -> El {
                         }
                     }
                 }
+                if let Some(env) = container_env::disclosure(s, c, p) {
+                    sub = sub.child(env);
+                }
                 for (index, port) in list(c, "ports").iter().enumerate() {
                     sub = sub.child(port_row(s, data, port, format!("{name}-{index}"), p))
                 }
@@ -771,17 +845,16 @@ fn containers(s: &Workspace, data: &Value, p: P) -> El {
                 if !image.is_empty() {
                     let container = name.clone();
                     actions = actions.child(
-                        area(format!("inspect-image-{name}"), "Inspect image", p)
-                            .grow(1.)
-                            .center()
-                            .gap(6.)
-                            .h(26.)
-                            .fill(p.card)
-                            .child(pic(&i::POD, 13., p.sub))
-                            .child(label("Inspect image", 12., 500., p.fg))
-                            .on_press(move |s: &mut Workspace| {
-                                s.inspect_image(image.clone(), &container)
-                            }),
+                        inspector_images::inspect_image_button(
+                            format!("inspect-image-{name}"),
+                            &image,
+                            "Inspect image",
+                            p,
+                        )
+                        .grow(1.)
+                        .on_press(move |s: &mut Workspace| {
+                            s.inspect_image(image.clone(), &container)
+                        }),
                     );
                 }
                 actions = actions.child(
@@ -802,7 +875,7 @@ fn containers(s: &Workspace, data: &Value, p: P) -> El {
     }
     body.child(el().h(14.)).child(hline(p))
 }
-fn specification(s: &Workspace, data: &Value, p: P) -> El {
+fn pod_network(s: &Workspace, data: &Value, p: P) -> El {
     let mut body = col()
         .w_full()
         .child(section(s, "network", "Network", &i::NETWORK, p));
@@ -829,44 +902,11 @@ fn specification(s: &Workspace, data: &Value, p: P) -> El {
                 .child(pic(&i::RIGHT, 13., p.sub))
                 .on_press(|s: &mut Workspace| s.open_forwards()),
         );
-        body = body.child(card)
+        body = body
+            .child(card)
+            .child(inspector_network_view::content(s, "Pod", p))
     }
-    body = body.child(el().h(14.)).child(hline(p));
-    if let Some(fields) = data["spec"].as_object() {
-        let fields: Vec<_> = fields
-            .iter()
-            .filter(|(_, v)| v.is_string() || v.is_boolean() || v.is_number())
-            .collect();
-        if !fields.is_empty() {
-            body = body.child(
-                section(s, "spec", "Specification", &i::SETTINGS, p).child(label(
-                    fields.len().to_string(),
-                    11.,
-                    500.,
-                    p.dim,
-                )),
-            );
-            if s.section_open("spec") {
-                let mut card = group_for(p);
-                for (n, (k, v)) in fields.iter().enumerate() {
-                    if n != 0 {
-                        card = card.child(line(p))
-                    }
-                    card = card.child(prop(
-                        k,
-                        &v.as_str()
-                            .map(str::to_string)
-                            .unwrap_or_else(|| v.to_string()),
-                        p.sub,
-                        p,
-                    ))
-                }
-                body = body.child(card)
-            }
-            body = body.child(el().h(14.)).child(hline(p));
-        }
-    }
-    body
+    body.child(el().h(14.)).child(hline(p))
 }
 fn conditions(s: &Workspace, data: &Value, p: P) -> El {
     let entries = list(&data["status"], "conditions");
@@ -960,6 +1000,12 @@ pub(super) fn linked(s: &Workspace, link: &Link, p: P, w: f32) -> El {
             if link.kind == "Pod" {
                 body = body.child(inspector_resources::pod_maps(s, v, p));
             }
+            if let Some(images) = inspector_images::workload_images(s, &link.kind, p) {
+                body = body.child(images)
+            }
+            if crate::inspection::network::supported(&link.kind) {
+                body = body.child(inspector_network_view::card(s, &link.kind, p));
+            }
             if link.kind == "ServiceAccount" {
                 body = body.child(permissions(s, p))
             }
@@ -969,7 +1015,6 @@ pub(super) fn linked(s: &Workspace, link: &Link, p: P, w: f32) -> El {
                 ("info", "System info", &status["nodeInfo"]),
                 ("capacity", "Capacity", &status["capacity"]),
                 ("allocatable", "Allocatable", &status["allocatable"]),
-                ("spec", "Specification", &v["spec"]),
             ] {
                 let Some(values) = fields.as_object() else {
                     continue;
@@ -996,6 +1041,9 @@ pub(super) fn linked(s: &Workspace, link: &Link, p: P, w: f32) -> El {
                         body = body.child(card)
                     }
                 }
+            }
+            if let Some(spec) = inspector_smart::specification(s, v, p) {
+                body = body.child(spec)
             }
             for address in list(status, "addresses") {
                 body = body.child(prop(

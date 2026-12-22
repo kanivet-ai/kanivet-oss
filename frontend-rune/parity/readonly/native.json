@@ -603,7 +603,8 @@
     "checks": {
       "issues-clear": "-issues-no-matches",
       "issues-namespace": "+issues-namespaces",
-      "issues-audit": "page=Audit"
+      "issues-audit": "page=Audit",
+      "issues-clear-filters": "-issues-no-matches"
     }
   },
   {
@@ -617,7 +618,8 @@
       "issues-audit": "page=Audit",
       "report-row-0": "+issue-details-0",
       "issues-group-warning": "-report-row-0",
-      "panel-close": "page=Closed"
+      "panel-close": "page=Closed",
+      "issue-ref-0": "link=Pod"
     }
   },
   {
@@ -630,7 +632,9 @@
     "checks": {
       "report-row-0": "-issue-details-0",
       "investigate-0": "+case-shelf",
-      "issue-target-0-0": "page=Closed"
+      "issue-target-0-0": "page=Closed",
+      "issue-review-0": "page=Chat",
+      "issue-logs-0": "notice=This resource has no logs in the offline demo."
     }
   },
   {
@@ -664,7 +668,8 @@
       "container-logs-proxy": "container=proxy",
       "retry-metrics": "page=Metrics",
       "inspect-image-proxy": "images=1",
-      "detail-tab": "focus-only"
+      "detail-tab": "focus-only",
+      "move-detail": "+center-inspector"
     }
   },
   {
@@ -789,7 +794,8 @@
       "review-context": "review=true",
       "detach-cluster": "chatCluster=false",
       "detach": "context=false",
-      "panel-close": "page=Closed"
+      "panel-close": "page=Closed",
+      "chat-mcp-unavailable": "disabled"
     }
   },
   {
@@ -1883,7 +1889,8 @@
       "graph-check-Policy": "graphHidden={\"Nodes\", \"Policy\"}",
       "graph-check-Nodes": "graphHidden={}",
       "graph-check-Old revisions": "~graphIdle",
-      "graph-dismiss-filter": "graphMenu=false"
+      "graph-dismiss-filter": "graphMenu=false",
+      "graph-check-Show each pod": "~eachPod"
     }
   },
   {
@@ -1909,7 +1916,8 @@
     ],
     "checks": {
       "graph-check-Unused config": "~graphUnused",
-      "graph-dismiss-filter": "graphMenu=false"
+      "graph-dismiss-filter": "graphMenu=false",
+      "graph-check-Show each pod": "~eachPod"
     }
   },
   {
@@ -2860,6 +2868,42 @@
         "via": [
           "zoom-fit"
         ]
+      },
+      "node-2": {
+        "key": "node-2",
+        "via": [
+          "zoom-fit"
+        ]
+      },
+      "node-5": {
+        "key": "node-5",
+        "via": [
+          "zoom-fit"
+        ]
+      },
+      "node-10": {
+        "key": "node-10",
+        "via": [
+          "zoom-fit"
+        ]
+      },
+      "node-11": {
+        "key": "node-11",
+        "via": [
+          "zoom-fit"
+        ]
+      },
+      "node-12": {
+        "key": "node-12",
+        "via": [
+          "zoom-fit"
+        ]
+      },
+      "node-13": {
+        "key": "node-13",
+        "via": [
+          "zoom-fit"
+        ]
       }
     }
   },
@@ -3054,7 +3098,8 @@
     "checks": {
       "probe-labels": "probePlain=true",
       "probe-cancel": "-probe-dialog",
-      "probe-create": "disabled"
+      "probe-create": "disabled",
+      "probe-backdrop": "-probe-dialog"
     }
   },
   {
@@ -3503,6 +3548,82 @@
     ],
     "checks": {
       "code-refresh": "+code-error"
+    }
+  },
+  {
+    "name": "evidence",
+    "scene": "pods",
+    "via": [
+      "Rightsizing",
+      "report-row-0"
+    ],
+    "checks": {
+      "evidence-back": "-sizing-evidence",
+      "evidence-cpu-up": "~scenario",
+      "evidence-cpu-down": "~scenario",
+      "evidence-memory-up": "~scenario",
+      "evidence-memory-down": "~scenario",
+      "evidence-why": "evidenceWhy=true",
+      "output-yaml": "+output-body-yaml",
+      "output-kubectl": "+output-body-kubectl",
+      "evidence-container-0": "~scenarioChoice",
+      "evidence-resource": "link=Deployment"
+    }
+  },
+  {
+    "name": "evidence-output",
+    "scene": "pods",
+    "via": [
+      "Rightsizing",
+      "report-row-0",
+      "evidence-cpu-up",
+      "output-yaml",
+      "evidence-why"
+    ],
+    "checks": {
+      "evidence-reset": "scenario=None",
+      "output-ai": "+output-body-ai",
+      "evidence-why": "evidenceWhy=false"
+    }
+  },
+  {
+    "name": "center-inspector",
+    "scene": "detail",
+    "via": [
+      "move-detail"
+    ],
+    "checks": {
+      "side-detail": "+inspector",
+      "active-list": "-center-inspector",
+      "center-detail-close": "-center-detail",
+      "metadata": "-inspect-namespace",
+      "inspect-namespace": "link=Namespace",
+      "history": "page=Changes"
+    }
+  },
+  {
+    "name": "center-inspector-list",
+    "scene": "detail",
+    "via": [
+      "move-detail",
+      "active-list"
+    ],
+    "checks": {
+      "center-detail": "+center-inspector",
+      "side-detail": "+inspector",
+      "center-detail-close": "-center-detail"
+    }
+  },
+  {
+    "name": "release-status",
+    "scene": "pods",
+    "via": [
+      "toggle-controls",
+      "appearance"
+    ],
+    "checks": {
+      "release-check": "disabled",
+      "panel-close": "page=Closed"
     }
   }
 ]

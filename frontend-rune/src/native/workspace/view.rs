@@ -9,6 +9,10 @@ mod center;
 mod chrome;
 #[path = "external_mcp.rs"]
 pub(crate) mod external_mcp;
+#[path = "kube_icons.rs"]
+mod kube_icons;
+#[path = "metric_icons.rs"]
+mod metric_icons;
 #[path = "panels.rs"]
 mod panels;
 #[path = "picker.rs"]
@@ -1201,6 +1205,14 @@ fn resource_row(s: &Workspace, p: P, item: &Item, cols: &[Column], w: f32, n: us
             {
                 table_view::node_meter(meters, index, &value, p, fg, selected)
                     .key(key_in(id, &format!("node-load-{n}-{index}")))
+            } else if let Some(column) = item
+                .printer
+                .iter()
+                .find(|c| c.name.eq_ignore_ascii_case(name))
+            {
+                table_view::printer_value(&column.value, column.date, fixture::clock(s), p, fg)
+            } else if matches!(name, "Programmed" | "Accepted") {
+                table_view::printer_value(&value, false, fixture::clock(s), p, fg)
             } else {
                 label(&value, 12.5, 400., fg).help(value.clone())
             }
@@ -1354,10 +1366,14 @@ fn table(s: &Workspace, p: P, w: f32, h: f32, id: Id, head: El) -> El {
         .child(controls(s, p, w, n, id))
         .child(thin_line(hair(p)));
     let mut banner_height = 0.;
+    if let Some(status) = table_view::lost(s, id, p) {
+        banner_height += table_view::BANNER_HEIGHT;
+        table = table.child(status);
+    }
     if n > 0
         && let Some(banner) = table_view::banner(d, id, p)
     {
-        banner_height = table_view::BANNER_HEIGHT;
+        banner_height += table_view::BANNER_HEIGHT;
         table = table.child(banner);
     }
     let viewport = (w - 8.).max(1.);
@@ -1529,7 +1545,11 @@ fn detail(s: &Workspace, item: &Item, p: P, w: f32) -> El {
     } else {
         &item.phase
     };
-    let head = center::detail_header(s, p, w);
+    let head = if s.selected_in_center() {
+        el()
+    } else {
+        center::detail_header(s, p, w)
+    };
     let tint = if status == "Running" || item.health == Health::Good {
         p.green
     } else {
@@ -2631,6 +2651,7 @@ pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     let max_right = (w - left - 230.).max(280.);
     let banner = chrome::login_banner(s, p, w - left);
     let right = if banner.is_none()
+        && !s.selected_in_center()
         && !s.collapsed
         && (item.is_some() || s.grid.inspection.active.is_some())
     {

@@ -17,10 +17,14 @@ pub struct Link {
 
 #[path = "inspector_host.rs"]
 pub(super) mod host;
+#[path = "inspector_network.rs"]
+pub(super) mod network;
 #[path = "inspector_reads.rs"]
 pub(super) mod reads;
 #[path = "inspector_series.rs"]
 pub(super) mod series;
+#[path = "inspector_templates.rs"]
+pub(super) mod templates;
 
 const RBAC_API: &str = "rbac.authorization.k8s.io/v1";
 
@@ -51,19 +55,19 @@ impl Link {
         };
         link.valid().then_some(link)
     }
+    fn dns(x: &str) -> bool {
+        !x.is_empty()
+            && x.len() <= 253
+            && x.split('.').all(|label| {
+                !label.is_empty()
+                    && !label.starts_with('-')
+                    && !label.ends_with('-')
+                    && label
+                        .bytes()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+            })
+    }
     pub(super) fn valid(&self) -> bool {
-        let dns = |x: &str| {
-            !x.is_empty()
-                && x.len() <= 253
-                && x.split('.').all(|label| {
-                    !label.is_empty()
-                        && !label.starts_with('-')
-                        && !label.ends_with('-')
-                        && label
-                            .bytes()
-                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-                })
-        };
         let kind_ok = match self.api.as_str() {
             "v1" if self.namespace.is_empty() => matches!(self.kind.as_str(), "Namespace" | "Node"),
             "v1" => matches!(
@@ -79,6 +83,7 @@ impl Link {
             }
             RBAC_API => matches!(self.kind.as_str(), "Role" | "RoleBinding"),
             "batch/v1" => matches!(self.kind.as_str(), "Job" | "CronJob"),
+            "networking.k8s.io/v1" => self.kind == "NetworkPolicy" && !self.namespace.is_empty(),
             _ => false,
         };
         // Built-in RBAC objects often use "system:..." names. Keep the
@@ -91,12 +96,12 @@ impl Link {
                     .bytes()
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_' | b':'))
         } else {
-            dns(&self.name)
+            Self::dns(&self.name)
         };
         kind_ok
             && name_ok
-            && (self.namespace.is_empty() || dns(&self.namespace))
-            && (self.uid.is_empty() || dns(&self.uid))
+            && (self.namespace.is_empty() || Self::dns(&self.namespace))
+            && (self.uid.is_empty() || Self::dns(&self.uid))
     }
     fn same(&self, other: &Self) -> bool {
         self.name == other.name
@@ -148,7 +153,13 @@ impl Link {
 }
 
 #[derive(Default)]
+pub struct Environment {
+    pub filter: TextEdit,
+    pub expanded: bool,
+}
+#[derive(Default)]
 pub struct State {
+    pub environments: std::collections::BTreeMap<String, Environment>,
     pub reads: reads::Reads,
     pub series: series::Series,
     pub active: Option<Link>,
@@ -302,7 +313,10 @@ impl Workspace {
         }
     }
     pub fn inspection_response(&mut self, id: u64, res: &Response) -> bool {
-        if self.receive_inspector_read(id, res) || self.receive_inspector_metrics(id, res) {
+        if self.receive_network_inspector(id, res)
+            || self.receive_inspector_read(id, res)
+            || self.receive_inspector_metrics(id, res)
+        {
             return true;
         }
         let state = &mut self.grid.inspection;
@@ -315,11 +329,9 @@ impl Workspace {
                 }
                 state.pin_after_load = false;
                 state.data = Some(data);
-                if state
-                    .active
-                    .as_ref()
-                    .is_some_and(|link| link.api == RBAC_API || link.kind == "Node")
-                {
+                if state.active.as_ref().is_some_and(|link| {
+                    link.api == RBAC_API || link.kind == "Node" || network::supported(&link.kind)
+                }) {
                     self.sync_inspection();
                 }
             }
@@ -372,13 +384,14 @@ impl Workspace {
     pub fn section_open(&self, key: &str) -> bool {
         match key {
             "permissions" => self.permissions_open,
+            "network" => {
+                self.grid.inspection.folds.contains(key)
+                    != (self.network_inspector_kind() == "NetworkPolicy")
+            }
             "metrics" => !self.hidden_metrics.contains(&self.desk.current().cluster),
             _ => {
                 self.grid.inspection.folds.contains(key)
-                    == matches!(
-                        key,
-                        "labels" | "annotations" | "network" | "role-aggregation"
-                    )
+                    == matches!(key, "labels" | "annotations" | "role-aggregation")
             }
         }
     }
@@ -403,6 +416,7 @@ impl Workspace {
                 }
                 if key == "containers" {
                     self.grid.inspection.containers.clear();
+                    self.grid.inspection.environments.clear();
                 }
             }
         }
@@ -420,6 +434,7 @@ impl Workspace {
             state.reads.clear();
             state.series = Default::default();
             state.containers.clear();
+            state.environments.clear();
             state.folds.clear();
             state.permission_query = TextEdit::default();
             state.role_query = TextEdit::default();
@@ -427,6 +442,7 @@ impl Workspace {
             state.role_rules = false;
         }
         self.poll_node_pods();
+        self.sync_network_inspector();
         // Linked RBAC matrices load only after the object identity has been
         // checked. A failed or superseded read must not leave the old matrix.
         let target = self

@@ -29,6 +29,8 @@ pub struct Sheet {
     pub data: Value,
     pub container: String,
     pub candidate: Option<[f64; 2]>,
+    pub choices: BTreeMap<String, [f64; 2]>,
+    pub output: &'static str,
     pub details: bool,
 }
 

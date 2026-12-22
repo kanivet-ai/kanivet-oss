@@ -1258,7 +1258,7 @@ pub(super) fn host_rows(s: &Workspace, p: P) -> Vec<El> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::{
         engine::{Request, Update},
@@ -1267,7 +1267,7 @@ mod tests {
     use serde_json::json;
     use std::sync::mpsc::{Receiver, channel};
     type Rt = rune::Runtime<Workspace>;
-    fn shown(rt: &Rt, name: &str) -> bool {
+    pub(in crate::view::inspector_view) fn shown(rt: &Rt, name: &str) -> bool {
         rt.elements()
             .iter()
             .any(|e| !e.exiting && e.text.as_deref() == Some(name))
@@ -1276,11 +1276,11 @@ mod tests {
         rt.update(|_, tx| tx.scroll_into_view(key.to_owned()));
         settle(rt);
     }
-    fn hit(rt: &mut Rt, key: &str) {
+    pub(in crate::view::inspector_view) fn hit(rt: &mut Rt, key: &str) {
         expose(rt, key);
         click(rt, key);
     }
-    fn direct(name: &str, mut data: Value) -> Rt {
+    pub(in crate::view::inspector_view) fn direct(name: &str, mut data: Value) -> Rt {
         let mut rt = setup("pods");
         let kind = resources::ALL.into_iter().find(|k| k.1 == name).unwrap();
         let ns = kind.namespace("shop");
@@ -1308,7 +1308,7 @@ mod tests {
         settle(&mut rt);
         rt
     }
-    fn receiver(rt: &mut Rt) -> Receiver<Request> {
+    pub(in crate::view::inspector_view) fn receiver(rt: &mut Rt) -> Receiver<Request> {
         let (tx, rx) = channel();
         rt.update(|s, _| {
             s.desk.tx = Some(tx.clone());
@@ -1317,7 +1317,7 @@ mod tests {
         settle(rt);
         rx
     }
-    fn get(rx: &Receiver<Request>, expected: &str) -> u64 {
+    pub(in crate::view::inspector_view) fn get(rx: &Receiver<Request>, expected: &str) -> u64 {
         match rx.try_recv().expect("a scoped read with no body") {
             Request::Operation(id, path, None) => {
                 assert_eq!(path, expected);

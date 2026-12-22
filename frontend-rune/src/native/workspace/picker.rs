@@ -32,7 +32,7 @@ pub(super) fn resource_icon(name: &str) -> Option<&'static Icon> {
         "grpcroutes" => &i::GRPC_ROUTE,
         "networkpolicies" => &i::NET_POLICY,
         "endpointslices" => &i::ENDPOINT_SLICE,
-        _ => return None,
+        _ => return kube_icons::registered(name),
     })
 }
 // Picker vectors from components/icons/index.tsx in the reference frontend.

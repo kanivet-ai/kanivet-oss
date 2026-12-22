@@ -172,6 +172,7 @@ func main() {
 		nativeMCP(r, h, client, watches)
 	}
 	r.Use(gin.Recovery(), localsecurity.SessionSecretMiddleware())
+	r.GET("/api/v1/workspace/releases", checkWorkspaceUpdates)
 	r.GET("/api/v1/clusters", h.ListClusters)
 	r.GET("/api/v1/cluster/namespaces", h.ListNamespaces)
 	r.GET("/api/v1/cluster/resource/:group/:version/:kind/:namespace/:name", h.GetResourceDetailsQuery)
@@ -229,6 +230,7 @@ func main() {
 		terminals := service.NewTerminalService(infrastructure.NewPTYTerminalFactory())
 		sockets.RegisterHandler("terminal", terminalws.NewTerminalHandler(terminals))
 		r.GET("/api/v1/ws/exec", verifyTarget(client, "Pod"), h.HandleExecWebSocket)
+		r.GET("/api/v1/ws/node-exec", verifyTarget(client, "Node"), h.HandleNodeExecWebSocket)
 	}
 	r.GET("/api/v1/ws", func(c *gin.Context) { sockets.ServeHTTP(c.Writer, c.Request) })
 
