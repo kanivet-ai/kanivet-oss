@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const { randomUUID } = require('node:crypto');
 const catalog = require('./herdrPrograms.json');
+const agentShell = require('./herdrShell');
 const MAX = 16 * 1024 * 1024;
 const DATA = 0,
   CREDIT = 1,
@@ -401,22 +402,33 @@ class Core {
     }
     if (action === 'installed') {
       const commands = launchers.map(([, v]) => v.run[0]);
-      const r = await this.rpc('machine.exec', {
-        on: p.machine || null,
-        timeout: 5,
-        argv: [
-          'sh',
-          '-c',
-          'for cmd do if command -v "$cmd" >/dev/null; then echo "$cmd"; fi; done',
-          'kanivet',
-          ...commands,
-        ],
-      });
-      if (r.timed_out || r.code !== 0)
-        throw Error('Could not check installed agents');
-      const available = new Set(
-        Buffer.from(r.stdout, 'base64').toString().trim().split(/\r?\n/),
+      const probe = async (argv, timeout) => {
+        const r = await this.rpc('machine.exec', {
+          on: p.machine || null, timeout, argv,
+        });
+        return r.timed_out || r.code !== 0
+          ? null
+          : Buffer.from(r.stdout, 'base64').toString();
+      };
+      // Stay below the 15 s RPC deadline, which drops the whole connection.
+      let available = agentShell.found(
+        (await probe(agentShell.check(commands), 12)) || '',
       );
+      if (!available) {
+        // A slow or broken profile must not hide agents on Core's own PATH.
+        const out = await probe(
+          [
+            'sh',
+            '-c',
+            'for cmd do if command -v "$cmd" >/dev/null; then echo "$cmd"; fi; done',
+            'kanivet',
+            ...commands,
+          ],
+          5,
+        );
+        if (out === null) throw Error('Could not check installed agents');
+        available = new Set(out.trim().split(/\r?\n/));
+      }
       return launchers
         .filter(([, v]) => available.has(v.run[0]))
         .map(([key]) => key);
@@ -443,29 +455,42 @@ class Core {
         typeof p.machine !== 'string'
       )
         throw Error('Invalid space');
-      return summary(
-        await this.rpc('terminal.run', {
-          argv: template ? [p.program] : run ? run[1].run : [],
-          cwd: p.cwd || null,
-          on: p.machine || null,
-          keep: p.keep !== false,
-          no_parent: true,
-          wait: false,
-          labels: {
-            // Herdr adopts labelled terminals into its layout and turns
-            // recovery on for them. Respect an explicit opt-out from recovery.
-            ...(p.keep !== false && {
-              'herdr.space': p.space,
-              'herdr.tab': 'tb' + randomUUID().replaceAll('-', ''),
-            }),
-            'kanivet.space': p.space,
-            'kanivet.spaceName': p.name,
-            'kanivet.program': p.program,
-            'herdr.seen': '0',
-            where: p.name + ' / ' + p.program,
-          },
-        }),
-      );
+      const params = {
+        argv: template ? [p.program] : run ? run[1].run : [],
+        // Core falls back to its own folder, which is / when a desktop app
+        // started it. Only the remote machine knows its own home.
+        cwd: p.cwd || (p.machine ? null : os.homedir()),
+        on: p.machine || null,
+        keep: p.keep !== false,
+        no_parent: true,
+        wait: false,
+        labels: {
+          // Herdr adopts labelled terminals into its layout and turns
+          // recovery on for them. Respect an explicit opt-out from recovery.
+          ...(p.keep !== false && {
+            'herdr.space': p.space,
+            'herdr.tab': 'tb' + randomUUID().replaceAll('-', ''),
+          }),
+          'kanivet.space': p.space,
+          'kanivet.spaceName': p.name,
+          'kanivet.program': p.program,
+          'herdr.seen': '0',
+          where: p.name + ' / ' + p.program,
+        },
+      };
+      if (template || !run || (process.platform === 'win32' && !p.machine))
+        return summary(await this.rpc('terminal.run', params));
+      try {
+        return summary(
+          await this.rpc('terminal.run', {
+            ...params, argv: agentShell.launch(params.argv),
+          }),
+        );
+      } catch (e) {
+        // Nothing started. A Windows machine may have no sh.
+        if (!/cannot start "?sh\b/.test(e.message)) throw e;
+        return summary(await this.rpc('terminal.run', params));
+      }
     }
     if (action === 'review') return require('./review').review(this, p);
     if (action === 'github') return require('./reviewGithub').github(this, p);
