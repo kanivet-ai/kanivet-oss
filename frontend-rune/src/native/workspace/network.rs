@@ -1,5 +1,5 @@
-//! Network views operate on the shared, read-only snapshot API. A path calculation
-//! evaluates objects in memory. It never schedules a test pod.
+//! Snapshot checks evaluate objects in memory. Only the separately confirmed
+//! live probe can reach the workload-creating operation.
 use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -20,6 +20,9 @@ pub struct State {
     pub port: TextEdit,
     pub protocol: usize,
     pub result: Value,
+    pub review: Option<(String, Value)>,
+    pub plain_probe: bool,
+    pub probe: Value,
     pub hops: std::collections::BTreeSet<usize>,
     pub protocol_menu: bool,
     pub window: usize,
@@ -69,6 +72,8 @@ impl State {
         rows
     }
     pub fn clear_result(&mut self) {
+        self.review = None;
+        self.probe = Value::Null;
         self.result = Value::Null;
         self.hops.clear();
     }
@@ -164,6 +169,63 @@ impl Workspace {
         );
         self.network_read(path, None);
     }
+    pub fn review_probe(&mut self) {
+        let f = &mut self.panel;
+        if f.page != Network
+            || f.network.tab != Tab::Path
+            || f.pending.is_some()
+            || f.cluster != self.desk.current().cluster
+            || f.network.result.is_null()
+        {
+            return;
+        }
+        if let Ok(request) = f.network.path_request() {
+            f.network.review = Some((f.cluster.clone(), request));
+            f.error.clear();
+        }
+    }
+    pub fn probe_unavailable(&self) -> Option<&'static str> {
+        let f = &self.panel;
+        let n = &f.network;
+        if f.page != Network
+            || n.tab != Tab::Path
+            || f.cluster != self.desk.current().cluster
+            || f.cluster.is_empty()
+            || n.result.is_null()
+            || !n.review.as_ref().is_some_and(|(cluster, request)| {
+                cluster == &f.cluster && n.path_request().as_ref().ok() == Some(request)
+            })
+        {
+            return Some("The path changed. Check it again.");
+        }
+        if n.protocol != 0
+            || n.dest["kind"] == "IP"
+            || n.port.text.trim().parse::<u16>().unwrap_or_default() == 0
+        {
+            return Some("Choose a named cluster destination and a TCP port to run a live probe.");
+        }
+        if self.demo {
+            return Some("Offline demo. Pod creation is disabled.");
+        }
+        if self.manager.context_disabled(&f.cluster) || !self.desk.ready || self.desk.tx.is_none() {
+            return Some("Reconnect to an enabled cluster to run a probe.");
+        }
+        None
+    }
+    pub fn confirm_probe(&mut self) {
+        if self.panel.pending.is_some() || self.probe_unavailable().is_some() {
+            return;
+        }
+        let n = &mut self.panel.network;
+        let Some((cluster, r)) = &n.review else {
+            return;
+        };
+        let path = format!("network/probe?cluster={}", enc(cluster));
+        let body = json!({"source":r["source"],"destination":r["destination"],"port":r["port"],"mimicLabels":!n.plain_probe,"confirm":true});
+        n.probe = Value::Null;
+        self.panel.section = "network/probe".into();
+        self.dispatch(Stage::Commit, path, Some(body));
+    }
     pub fn network_check(&mut self) {
         if self.panel.page != Network
             || self.panel.network.tab != Tab::Path
@@ -225,6 +287,10 @@ impl Panel {
                 }
                 n.targets = payload;
                 n.clear_result();
+            }
+            "network/probe" if self.network.review.is_some() => {
+                self.network.review = None;
+                self.network.probe = payload;
             }
             "network/path" => {
                 if self.network.port.text.is_empty()

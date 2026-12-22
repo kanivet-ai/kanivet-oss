@@ -251,86 +251,88 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
 pub(super) fn group(s: &Workspace, p: P, node: &Node, b: Bounds, center: Bounds) -> El {
     match node {
         Node::Leaf(pane) => {
-            let pane = *pane;
-            let leaf = &s.grid.leaves[&pane];
-            let head = tabs(s, p, pane, b.w, center);
-            if s.comparison_on(pane) {
-                return col()
-                    .key("workspace-panel")
+            application::guard(s, application::Slot::Pane(*pane), p, b.w, b.h, || {
+                let pane = *pane;
+                let leaf = &s.grid.leaves[&pane];
+                let head = tabs(s, p, pane, b.w, center);
+                if s.comparison_on(pane) {
+                    return col()
+                        .key("workspace-panel")
+                        .size(b.w, b.h)
+                        .clip_rounded(0.)
+                        .fill(p.bg)
+                        .child(head)
+                        .child(hline(p))
+                        .child(panels::selection_view::compare(s, p, b.w));
+                }
+                if s.topology_on(pane) {
+                    return col()
+                        .key("workspace-panel")
+                        .size(b.w, b.h)
+                        .clip_rounded(0.)
+                        .fill(p.bg)
+                        .child(head)
+                        .child(hline(p))
+                        .child(panels::graph::graph(&s.panel, p, b.w, (b.h - 36.).max(0.)));
+                }
+                if let Some(image) = s.grid.image_on(pane) {
+                    return col()
+                        .key(format!("image-panel-{}", image.id))
+                        .size(b.w, b.h)
+                        .clip_rounded(0.)
+                        .fill(p.bg)
+                        .child(head)
+                        .child(hline(p))
+                        .child(image_view::render(image, p, b.w));
+                }
+                if s.grid.centered == Some(pane) && s.grid.log_front && s.logging() {
+                    return col()
+                        .size(b.w, b.h)
+                        .clip_rounded(0.)
+                        .child(head)
+                        .child(dock(
+                            s,
+                            s.log_desk().item().unwrap(),
+                            p,
+                            b.w,
+                            (b.h - 35.).max(0.),
+                            center,
+                            true,
+                        ));
+                }
+                if let Some(id) = leaf.active {
+                    return table(s, p, b.w, b.h, id, head);
+                }
+                col()
+                    .key(key_in(pane, "empty"))
                     .size(b.w, b.h)
                     .clip_rounded(0.)
                     .fill(p.bg)
                     .child(head)
                     .child(hline(p))
-                    .child(panels::selection_view::compare(s, p, b.w));
-            }
-            if s.topology_on(pane) {
-                return col()
-                    .key("workspace-panel")
-                    .size(b.w, b.h)
-                    .clip_rounded(0.)
-                    .fill(p.bg)
-                    .child(head)
-                    .child(hline(p))
-                    .child(panels::graph::graph(&s.panel, p, b.w, (b.h - 36.).max(0.)));
-            }
-            if let Some(image) = s.grid.image_on(pane) {
-                return col()
-                    .key(format!("image-panel-{}", image.id))
-                    .size(b.w, b.h)
-                    .clip_rounded(0.)
-                    .fill(p.bg)
-                    .child(head)
-                    .child(hline(p))
-                    .child(image_view::render(image, p, b.w));
-            }
-            if s.grid.centered == Some(pane) && s.grid.log_front && s.logging() {
-                return col()
-                    .size(b.w, b.h)
-                    .clip_rounded(0.)
-                    .child(head)
-                    .child(dock(
-                        s,
-                        s.log_desk().item().unwrap(),
-                        p,
-                        b.w,
-                        (b.h - 35.).max(0.),
-                        center,
-                        true,
-                    ));
-            }
-            if let Some(id) = leaf.active {
-                return table(s, p, b.w, b.h, id, head);
-            }
-            col()
-                .key(key_in(pane, "empty"))
-                .size(b.w, b.h)
-                .clip_rounded(0.)
-                .fill(p.bg)
-                .child(head)
-                .child(hline(p))
-                .child(
-                    fill()
-                        .center()
-                        .gap(4.)
-                        .key(key_in(pane, "focus-empty"))
-                        .label("Focus empty pane")
-                        .child(label("No tabs open in this pane", 16., 400., p.sub))
-                        .child(el().h(4.))
-                        .child(label(
-                            "Select a resource from the sidebar to open a tab",
-                            12.,
-                            400.,
-                            p.sub,
-                        ))
-                        .child(label(
-                            "Or drag tabs here from other panes",
-                            12.,
-                            400.,
-                            p.dim,
-                        ))
-                        .on_press(move |s: &mut Workspace| s.grid.focus = pane),
-                )
+                    .child(
+                        fill()
+                            .center()
+                            .gap(4.)
+                            .key(key_in(pane, "focus-empty"))
+                            .label("Focus empty pane")
+                            .child(label("No tabs open in this pane", 16., 400., p.sub))
+                            .child(el().h(4.))
+                            .child(label(
+                                "Select a resource from the sidebar to open a tab",
+                                12.,
+                                400.,
+                                p.sub,
+                            ))
+                            .child(label(
+                                "Or drag tabs here from other panes",
+                                12.,
+                                400.,
+                                p.dim,
+                            ))
+                            .on_press(move |s: &mut Workspace| s.grid.focus = pane),
+                    )
+            })
         }
         Node::Split {
             key,

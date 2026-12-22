@@ -22,6 +22,9 @@ fn choose_machine(s: &mut Workspace, machine: &str) {
 
 pub(super) fn render(s: &Workspace, p: P, mut body: El) -> El {
     let f = &s.panel;
+    if !s.mcp.open && f.code.open() {
+        return crate::view::external_mcp::code_view::render(s, p);
+    }
     if f.space.review.is_open() {
         return review::repository(s, p, body);
     }
@@ -219,10 +222,15 @@ pub(super) fn render(s: &Workspace, p: P, mut body: El) -> El {
         );
     }
     body = body.child(
-        bar().child(searchbar(f, p).w(0.).grow(1.)).child(
-            button("space-suggestions", "Resource suggestions", p)
-                .on_press(|s: &mut Workspace| s.space_repository("", "", View::Suggestions)),
-        ),
+        bar()
+            .child(searchbar(f, p).w(0.).grow(1.))
+            .child(
+                button("space-code-locations", "Code locations", p).on_press(Workspace::code_open),
+            )
+            .child(
+                button("space-suggestions", "Resource suggestions", p)
+                    .on_press(|s: &mut Workspace| s.space_repository("", "", View::Suggestions)),
+            ),
     );
     let query = f.filter.text.trim().to_lowercase();
     let mut items: Vec<_> = list(&f.data, "terminals")

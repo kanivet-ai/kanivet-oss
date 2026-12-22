@@ -83,6 +83,8 @@ const ENVIRONMENTS: [&str; 6] = [
 ];
 #[derive(Default)]
 struct Workspace {
+    star: view::application::Prompt,
+    failures: view::application::Failures,
     tour: feature_tour::Tour,
     panel: actions::Panel,
     mcp: view::external_mcp::State,
@@ -624,9 +626,14 @@ fn main() {
         families: ("System Font", "Menlo"),
         poll: Some(|s, clock, tx| {
             let changed = s.poll_cluster_click(clock, tx);
-            s.poll_tour(clock, tx) || changed
+            let prompt = s.poll_star(clock, tx);
+            prompt || (!s.star.open && s.poll_tour(clock, tx)) || changed
         }),
         on_key: Some(|s, e, tx| {
+            s.star.touched();
+            if s.star.open {
+                return false;
+            }
             if s.mcp.open {
                 return s.key(e);
             }

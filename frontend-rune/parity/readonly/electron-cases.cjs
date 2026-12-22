@@ -134,6 +134,9 @@ route('pods', 'path', 'network/TargetPicker.tsx', (s) => {
   s('to',to,n('.net-picker-option',1),'net-destination',{type:'cart'});
   s('cart','.net-picker-option', n('.net-picker-value',2),'net-target-1',{ index: 0, activation: 'pointerdown' });
   s('check','.net-form button.net-check-btn',n('.net-strip-node',3),'net-check');
+  s('review', '.net-verdict-actions button|Live probe', exists('.net-probe-confirm'), 'net-probe');
+  s('labels', '.net-probe-confirm input', checked('.net-probe-confirm input', false), 'probe-labels');
+  s('cancel', '.ap-dialog-actions button|Cancel', gone('.net-probe-confirm'), 'probe-cancel');
 });
 route('pods', 'sorting', 'ResourceTable.tsx', (s) => {
   for (const [index, name] of [
@@ -345,7 +348,8 @@ route('logs', 'review', 'logs/LogViewer.tsx', (s) => {
 // Components responsible for targets outside a route's default source.
 const sources = {
   'TreeNode.tsx': ['network.open', 'path.open'],
-  'network/PathChecker.tsx': ['path.check'],
+  'network/PathChecker.tsx': ['path.check', 'path.review', 'path.labels'],
+  'common/Dialog.tsx': ['path.cancel'],
   'ClusterSelector.tsx': ['cloud.open', 'cloud.close', 'new-tab.dismiss'],
   'TabBar.tsx': ['shortcuts.show', 'shortcuts.open'],
   'common/ResourceControlsBar.tsx': ['filter.checkout', 'filter.clear'],

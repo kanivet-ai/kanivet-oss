@@ -388,6 +388,7 @@ async function play(route) {
           'logs.only',
           'topology.open',
           'inspector.more',
+          'path.review',
           'draft-fix.prompt',
           'draft-fix.ask',
           'inspector.History',

@@ -96,6 +96,8 @@ fn health(v: &Value, p: P) -> Color {
 }
 #[path = "editor.rs"]
 mod editor;
+#[path = "node_actions_view.rs"]
+mod node_actions_view;
 fn actions_menu(s: &Workspace, p: P, w: f32, h: f32) -> El {
     use actions::ResourcePrompt;
     let f = &s.panel;
@@ -133,6 +135,20 @@ fn actions_menu(s: &Workspace, p: P, w: f32, h: f32) -> El {
                 .on_press(|s: &mut Workspace| s.compare_inspected()),
         );
     let mut count = 2;
+    if kind == "Node" {
+        use actions::node_actions::{Command, MENU};
+        if let Some(anchor) = f.node.anchor {
+            return node_actions_view::context_menu(s, p, w, h, anchor);
+        }
+        for (key, title, command) in MENU {
+            list = list.child(
+                entry(key, title, &i::ROW_NODES, command == Command::Drain)
+                    .disabled(!s.node_target_matches())
+                    .on_press(move |s: &mut Workspace| s.open_node_action(command)),
+            );
+            count += 1;
+        }
+    }
     if !f.name().is_empty() && !kind.is_empty() {
         for (key, title, prompt, show) in [
             (
@@ -785,8 +801,14 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
                 | Rightsizing
                 | FinOps
         );
+    if f.page == Actions && f.node.active() {
+        return node_actions_view::dialog(s, p, w, h);
+    }
     if f.page == Actions && f.confirm.is_none() {
         return actions_menu(s, p, w, h);
+    }
+    if f.diagnosis && chat_view::diagnosis::available(f) && f.confirm.is_none() {
+        return chat_view::diagnosis::render(s, p, w, h);
     }
     if f.page == Network && f.confirm.is_none() {
         let (x, y, width, height) = if in_center {
@@ -794,7 +816,7 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         } else {
             ((w - width) * 0.5, (h - height) * 0.5, width, height)
         };
-        return network_view::page(s, p, x, y, width, height);
+        return network_view::page(s, p, x, y, width, height, (w, h));
     }
     let (x, y, width, height) = if docked {
         (
@@ -881,7 +903,9 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         )
     }
     title = title.child(
-        tool("panel-close", "Close", &i::X, p).on_press(|s: &mut Workspace| s.panel_close()),
+        tool("panel-close", "Close", &i::X, p)
+            .w(if chat_drawer { 28. } else { 30. })
+            .on_press(|s: &mut Workspace| s.panel_close()),
     );
     let mut panel = col()
         .key("workspace-panel")
@@ -902,14 +926,22 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
         } else {
             p.card
         })
-        .border(if docked || in_center { 0. } else { 1. }, p.line)
+        .border(
+            if docked || in_center || chat_drawer {
+                0.
+            } else {
+                1.
+            },
+            p.line,
+        )
         .radius(if docked || in_center { 0. } else { 14. })
-        .box_shadow(tab_shadow(true, p))
         .child(title)
         .child(hline(p));
-    if chat_drawer {
-        panel = panel.clip_rounded(14.);
-    }
+    panel = if chat_drawer {
+        panel.radius(12.).clip_rounded(12.)
+    } else {
+        panel.box_shadow(tab_shadow(true, p))
+    };
     if f.console.is_some() {
         panel = panel.on_paste(|s: &mut Workspace, text: &str, _: &mut rune::Tx| {
             if let Some(term) = s.panel.console.as_mut() {
@@ -980,15 +1012,23 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
             Closed => el(),
         }
     };
-    let layer = el()
-        .absolute(0., 0.)
-        .size(w, h)
-        .fill(rgb(0x000000).alpha(if docked || in_center || chat_drawer {
+    let layer = el().absolute(0., 0.).size(w, h).fill(rgb(0x000000).alpha(
+        if docked || in_center || chat_drawer {
             0.
         } else {
             0.32
-        }))
-        .child(panel.child(body));
+        },
+    ));
+    // A clipped scroll container also clips its shadow in Rune.
+    let layer = if chat_drawer {
+        layer.child(chat_view::surface(
+            el().absolute(x, y).size(width, height),
+            p,
+        ))
+    } else {
+        layer
+    };
+    let layer = layer.child(panel.child(body));
     if let Some(menu) = argo_view::app_row::context(s, p, w, h) {
         layer.child(menu)
     } else {
@@ -1180,6 +1220,9 @@ fn catalog(f: &Panel, p: P) -> El {
 
 #[path = "chat_view.rs"]
 mod chat_view;
+pub(super) fn diagnosis_return(s: &Workspace, p: P, w: f32, h: f32) -> Option<El> {
+    chat_view::diagnosis::resume_button(s, p, w, h)
+}
 
 fn settings(s: &Workspace, p: P) -> El {
     let f = &s.panel;

@@ -204,7 +204,7 @@ fn facts(rt: &Rt) -> Map {
         "netTab":format!("{:?}",net.tab),"netWindow":net.window,"netPolicies":net.policies,
         "netProtocol":net.protocol,"netPicker":format!("{:?}",net.picker),
         "netSrc":inventory::val(&net.source,"name"),"netDst":inventory::val(&net.dest,"name"),
-        "netResult":inventory::val(&net.result,"verdict"),"netHop":format!("{:?}",net.hops),
+        "probePlain":net.plain_probe,"netResult":inventory::val(&net.result,"verdict"),"netHop":format!("{:?}",net.hops),
         "netNs":f.namespace,"netOpen":format!("{:?}",net.expanded),
         "page":format!("{:?}",f.page),"kind":t.kind.1,"cluster":s.desk.current().cluster,
         "ns":t.ns,"sort":format!("{:?}",t.sort),"desc":t.desc,"selection":d.selected.as_deref().unwrap_or(""),
@@ -841,4 +841,76 @@ fn network_uses_snapshot_reads_and_rejects_late_replies() {
     let (_, path, body) = next();
     assert_eq!(path, "cluster/portforwards?cluster=demo%2Dwest");
     assert!(body.is_none() && rx.try_recv().is_err());
+}
+
+#[test]
+fn probe_is_separate_from_snapshot_and_follows_identity() {
+    let mut rt = open("pods", false);
+    for id in [
+        "Network",
+        "net-source",
+        "net-target-0",
+        "net-destination",
+        "net-target-1",
+        "net-check",
+        "net-probe",
+    ] {
+        let at = target(&mut rt, id).expect("expected probe control");
+        press(&mut rt, at);
+    }
+    let s = &mut rt.state;
+    assert!(s.panel.network.review.is_some() && s.panel.pending.is_none());
+    assert!(s.probe_unavailable().unwrap().contains("Offline demo"));
+    s.panel.network.port = TextEdit::new("81");
+    assert!(s.probe_unavailable().unwrap().contains("changed"));
+    s.panel_close();
+    assert!(s.panel.network.review.is_none());
+    s.panel.network.clear_result();
+    s.review_probe();
+    assert!(s.panel.network.review.is_none());
+    assert!(s.desk.tx.is_none() && s.panel.pending.is_none());
+}
+
+#[test]
+fn probe_result_keeps_cleanup_failure_visible() {
+    let mut rt = open("pods", false);
+    for id in [
+        "Network",
+        "net-source",
+        "net-target-0",
+        "net-destination",
+        "net-target-1",
+        "net-check",
+        "net-probe",
+    ] {
+        let at = target(&mut rt, id).expect("expected probe control");
+        press(&mut rt, at);
+    }
+    for (status, cleaned) in [("failed", false), ("reached", true)] {
+        rt.update(|s,_|{
+            s.review_probe();
+            s.panel.section="network/probe".to_string();
+            s.panel.pending=Some((90,actions::Stage::Commit));
+            let res=Ok(json!({"data":{"status":status,"detail":"test","namespace":"shop","podName":"fixture-only","cleaned":cleaned,"command":"example only"}}));
+            s.panel_response(89,res.clone());
+            assert!(s.panel.network.probe["status"]!=status);
+            s.panel_response(90,res);
+            assert!(s.panel.network.review.is_none());
+            assert_eq!(s.panel.network.probe["status"],status);
+        });
+        frame(&mut rt);
+        assert_eq!(rt.find("probe-copy").is_some(), !cleaned);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(
+                    |e| e.text.as_deref().is_some_and(|t| t.contains(if cleaned {
+                        "was deleted."
+                    } else {
+                        "could not be deleted."
+                    }))
+                )
+        );
+    }
+    assert!(rt.state.desk.tx.is_none());
 }

@@ -9,6 +9,7 @@ from run import ROOT, OUT
 
 # Frame id -> starting scene, reviewed clicks, a required final landmark.
 PAIRS = {
+    'path.review': ('pods', 'Network net-source net-target-0 net-destination net-target-1 net-check net-probe', 'probe-dialog'),
     'network.open': ('pods', 'Network', 'net-source'),
     'network.forwards': ('pods', 'Network net-forwards', 'net-path'),
     'path.check': ('pods', 'Network net-source net-target-0 net-destination net-target-1 net-check', 'net-verdict'),

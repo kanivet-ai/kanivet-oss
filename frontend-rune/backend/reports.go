@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,7 +44,7 @@ func reports(r *gin.Engine, client *k8s.Client, h *api.Handler, watches *watcher
 	v.GET("/workspace/inspector-metrics", inspectorMetrics(h.GetMetricsService()))
 	v.GET("/cluster/argo/applications/:namespace/:name/topology", inspectorApplicationTopology(client))
 	v.GET("/cluster/crossplane/trace/:group/:version/:kind/:namespace/:name", h.TraceCrossplaneResource)
-	_, net := network.Wire(client, pods, network.QuerierFunc(func(ctx context.Context, cluster, query string, at time.Time) ([]traffic.Sample, error) {
+	networkService, net := network.Wire(client, pods, network.QuerierFunc(func(ctx context.Context, cluster, query string, at time.Time) ([]traffic.Sample, error) {
 		series, err := h.GetMetricsService().QueryInstant(ctx, cluster, query, at)
 		if err != nil {
 			return nil, err
@@ -59,6 +60,27 @@ func reports(r *gin.Engine, client *k8s.Client, h *api.Handler, watches *watcher
 	// Path evaluates a snapshot locally. Active probes run workloads and are a separate operation.
 	v.GET("/network/targets", net.GetTargets)
 	v.POST("/network/path", net.CheckPath)
+	// Keep active operations separate from snapshot reads. The native review
+	// permits named cluster objects and the built-in probe image only.
+	v.POST("/network/probe", func(c *gin.Context) {
+		var req network.ProbeRequest
+		cluster := c.Query("cluster")
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
+		if cluster == "" || c.ShouldBindJSON(&req) != nil || req.Image != "" || req.Source.Name == "" || req.Source.Namespace == "" || req.Destination.Name == "" || req.Destination.Namespace == "" || req.Destination.Kind == "IP" || req.Source.Kind == "IP" || req.Destination.IP != "" || req.Source.IP != "" || req.Port < 1 || req.Port > 65535 {
+			c.JSON(400, gin.H{"error": "Choose a named source, destination and TCP port."})
+			return
+		}
+		if !req.Confirm {
+			c.JSON(428, gin.H{"error": "Review the live probe first."})
+			return
+		}
+		result, err := networkService.Probe(c.Request.Context(), cluster, req)
+		if err != nil {
+			c.JSON(400, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(200, gin.H{"data": result})
+	})
 	v.GET("/network/coverage", net.GetCoverage)
 	v.GET("/network/resource", net.GetResource)
 	v.GET("/network/policy", net.GetPolicy)

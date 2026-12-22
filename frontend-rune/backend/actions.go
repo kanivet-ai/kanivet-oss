@@ -49,6 +49,7 @@ func workspaceRoutes(r *gin.Engine, h *api.Handler, client *k8s.Client) {
 	v.POST("/clusters/refresh", h.RefreshClusters)
 	v.POST("/clusters/status/batch", h.GetBatchClusterStatus)
 	v.POST("/workspace/bulk", bulkResources(client))
+	v.POST("/workspace/nodes", nodeActions(client))
 	v.GET("/cluster-aliases", h.GetClusterAliases)
 	v.POST("/cluster-aliases", h.SetClusterAlias)
 	v.DELETE("/cluster-aliases/*clusterName", h.DeleteClusterAlias)

@@ -18,7 +18,7 @@ fn color(severity: &str, p: P) -> Color {
         _ => p.sub,
     }
 }
-fn reference(f: &Panel, key: &str, v: &Value, p: P) -> El {
+pub(super) fn reference(f: &Panel, key: &str, v: &Value, p: P) -> El {
     let ns = val(v, "namespace");
     let title = format!(
         "{} {}{}{}",
@@ -27,8 +27,16 @@ fn reference(f: &Panel, key: &str, v: &Value, p: P) -> El {
         if ns.is_empty() { "" } else { "/" },
         val(v, "name")
     );
+    if !v.is_object() {
+        return paragraph(title, p.sub);
+    }
     let same = val(v, "cluster").is_empty() || v["cluster"] == f.cluster;
-    let Some(link) = actions::health_state::resource_link(v).filter(|_| same) else {
+    let resource = if f.diagnosis {
+        diagnosis::link(v, &f.cluster)
+    } else {
+        actions::health_state::resource_link(v).filter(|_| same)
+    };
+    let Some(link) = resource else {
         return paragraph(title, p.sub);
     };
     let cluster = f.cluster.clone();
@@ -38,6 +46,12 @@ fn reference(f: &Panel, key: &str, v: &Value, p: P) -> El {
         .fill(p.ctrl)
         .child(label(&title, 12., 500., p.blue).help(title.clone()))
         .on_press(move |s: &mut Workspace| {
+            if s.panel.diagnosis {
+                if s.panel.cluster == cluster {
+                    diagnosis::open_resource(s, link.clone());
+                }
+                return;
+            }
             if s.panel.page != Chat
                 || s.panel.cluster != cluster
                 || s.desk.current().cluster != cluster
@@ -53,11 +67,15 @@ fn reference(f: &Panel, key: &str, v: &Value, p: P) -> El {
             }
         })
         .disabled(
-            f.pending.is_some() || !f.first.text.is_empty() || f.data["chat"]["running"] == true,
+            f.pending.is_some()
+                || (!f.diagnosis && !f.first.text.is_empty())
+                || f.data["chat"]["running"] == true,
         )
 }
 pub(super) fn clean(message: &Value) -> String {
-    let mut value = val(message, "text").to_owned();
+    clean_body(message, val(message, "text").to_owned())
+}
+pub(super) fn clean_body(message: &Value, mut value: String) -> String {
     if message["role"] != "assistant" || message["status"] == "running" {
         return value;
     }
@@ -97,7 +115,7 @@ pub(super) fn clean(message: &Value) -> String {
     }
     value
 }
-fn finding(f: &Panel, idx: usize, report: &Value, p: P) -> El {
+pub(super) fn finding(f: &Panel, idx: usize, report: &Value, p: P) -> El {
     let mut body = col()
         .key(format!("chat-findings-{idx}"))
         .w_full()
@@ -139,6 +157,9 @@ fn finding(f: &Panel, idx: usize, report: &Value, p: P) -> El {
             body = body.child(reference(f, &format!("chat-evidence-{idx}-{i}-{j}"), r, p))
         }
     }
+    if f.diagnosis && !list(report, "resources").is_empty() {
+        body = body.child(label("Evidence", 12., 600., p.sub));
+    }
     for (i, r) in list(report, "resources").iter().enumerate() {
         body = body.child(reference(f, &format!("chat-ref-{idx}-{i}"), r, p))
     }
@@ -152,7 +173,7 @@ fn finding(f: &Panel, idx: usize, report: &Value, p: P) -> El {
 }
 
 // Results are paired with calls in dispatch order, matching groupEvents on main.
-fn activity(m: &Value) -> Vec<(&str, &str, Option<i64>)> {
+pub(super) fn activity(m: &Value) -> Vec<(&str, &str, Option<i64>)> {
     let mut calls = Vec::new();
     let mut pending = std::collections::VecDeque::new();
     for e in list(m, "events") {
@@ -261,7 +282,7 @@ fn status(state: &str, p: P) -> (&'static str, Color) {
         _ => ("Unknown", p.dim),
     }
 }
-fn proposal(s: &Workspace, idx: usize, i: usize, v: &Value, p: P) -> El {
+pub(super) fn proposal(s: &Workspace, idx: usize, i: usize, v: &Value, p: P) -> El {
     let f = &s.panel;
     let key = format!("chat-proposal-{idx}-{i}");
     let (caption, ink) = status(val(v, "status"), p);

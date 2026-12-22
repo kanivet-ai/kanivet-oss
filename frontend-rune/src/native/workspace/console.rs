@@ -1,6 +1,8 @@
 use super::*;
 #[path = "terminal_search.rs"]
 pub(super) mod search;
+#[path = "terminal_split.rs"]
+pub(super) mod split;
 use engine::{
     Request, enc,
     transport::{Input, Output},
@@ -144,13 +146,18 @@ impl Terminal {
 }
 impl Workspace {
     pub fn begin_terminal(&mut self, container: String) {
+        if let Some(term) = self.new_console(container) {
+            self.panel.console = Some(term)
+        }
+    }
+    fn new_console(&mut self, container: String) -> Option<Terminal> {
         if self.demo {
             self.panel.error = "Offline demo. Terminals require a live session.".into();
-            return;
+            return None;
         }
-        if !self.desk.ready {
+        if !self.desk.ready || self.desk.tx.is_none() {
             self.panel.error = "Backend disconnected.".into();
-            return;
+            return None;
         }
         let remote = if self.panel.page == Page::Shell {
             let f = &self.panel;
@@ -161,7 +168,7 @@ impl Workspace {
                     .is_some_and(|i| i.uid == f.target["uid"] && i.key == f.key())
             {
                 self.panel.error = "The original pod is no longer selected.".into();
-                return;
+                return None;
             }
             Some(format!(
                 "/exec?cluster={}&namespace={}&pod={}&container={}&uid={}",
@@ -176,13 +183,13 @@ impl Workspace {
         } else if self.panel.page == Page::Terminal {
             None
         } else {
-            return;
+            return None;
         };
         self.operation_id += 1;
         let id = self.operation_id;
         let (input, rx) = sync_channel(1024);
         self.panel.error.clear();
-        self.panel.console = Some(Terminal {
+        let term = Terminal {
             id,
             parser: Terminal::buffer(self.panel.page),
             container,
@@ -190,7 +197,8 @@ impl Workspace {
             find: None,
             status: "Connecting…".into(),
             ready: false,
-        });
-        self.desk.send(Request::Console(id, remote, rx))
+        };
+        self.desk.send(Request::Console(id, remote, rx));
+        Some(term)
     }
 }

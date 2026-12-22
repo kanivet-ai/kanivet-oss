@@ -1,13 +1,23 @@
 # Kanivet Workspace
 
-Local Apple silicon preview 0.12.0 for the native port of Kanivet OSS at `d1089ef32fbb678efb5fe23d6f141866c208a059`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
+Local Apple silicon preview 0.13.0 for the native port of Kanivet OSS at `dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
 
 **Use a disposable context.** The standalone live app can create, update and delete resources. It runs terminals with your local or pod permissions. Cloud Discovery can use installed credentials, start sign-in helpers, change saved portal settings and write kubeconfig entries on import. Use the offline launch below for a walkthrough without kubeconfig, terminal sessions, agent CLIs, or cluster requests.
+
+## Review changes in 0.13
+
+- The [review notes](parity/readonly/status-013.md) cover the offline regression run and known gaps. This is a draft preview.
+- Nested splits in a normal terminal have independent streams and search. Opening a live terminal or splitting one starts a shell. No terminal session is restored from the preview tests.
+- Node context menus include drain, taints and cordon controls. A two-minute review binds the operation to the current resource. Drain uses budget-aware evictions. Keep these out of routine smoke tests.
+- Network now separates the cached path from Live probe. Opening the confirmation is local. Creating a probe on a connected cluster starts a workload. Only named cluster targets and TCP are eligible in this version. Demo confirmation stays disabled.
+- AI & MCP can now detect clients on request and prepare changes to local configurations. An approved update can replace a kanivet entry previously configured by Electron. The Claude Desktop bridge, token-bearing external links and automatic client setup are unavailable. Use the existing manual setup when appropriate.
+- Review code locations for selected local Spaces checkouts, inspect diffs, and open a diagnosis with scoped links and return navigation. Code changes and proposed cluster actions in Ask remain previews.
+- An untouched live startup can show the project prompt. A rendering failure in a resource pane or inspector offers Reload view. Settings, links and startup timing require dedicated testing.
 
 ## Review changes in 0.12
 
 - Start with the [offline checks](parity/readonly/PLAN.md). The fixture uses synthetic contexts and a disabled transport. The local demo launcher creates an isolated home and supplies an absent kubeconfig. Opening the application bundle directly starts live mode.
-- In Network, choose the checkout Deployment as the source, then the cart Service as the destination and check TCP port 80. Inspect the verdict and hop explanations, then try Policy coverage, Traffic and Port forwards. Other demo pairs intentionally lack modelled data. Live probes are unavailable. In live mode the TCP buttons in a Pod or Service inspector start or stop real local forwards.
+- In Network, choose the checkout Deployment as the source, then the cart Service as the destination and check TCP port 80. Inspect the verdict and hop explanations, then try Policy coverage, Traffic and Port forwards. Other demo pairs intentionally lack modelled data. See 0.13 above for probe review and restrictions. In live mode the TCP buttons in a Pod or Service inspector start or stop real local forwards.
 - The shortcut editor and runtime use one registry. Try editing and cancelling a binding. Review conflict handling before changing a preference. Restore tests check split ratios, selected tabs, pins, filters and log placement in memory.
 - Inspect Nodes, Endpoints, referenced ConfigMaps, Secret key metadata and custom resource definitions. The node list joins fresh load data by watch and resource identity. The inspector has range controls for Nodes and workloads.
 - From Overview, open investigations, Audit, CIS or Argo CD applications. Check Changes, compare retained revisions and freeze an incident timeline. Investigations and Argo pins currently live in memory. Argo topology uses local destinations. Check catalog objects for Crossplane trees.
@@ -33,7 +43,7 @@ Local Apple silicon preview 0.12.0 for the native port of Kanivet OSS at `d1089e
 
 ## Acceptance process
 
-Use the [66 acceptance criteria](parity/coverage.json) to track the port. The reference is [Kanivet v0.9.1](https://github.com/kanivet-ai/kanivet-oss/tree/d1089ef32fbb678efb5fe23d6f141866c208a059). Each criterion links to upstream code, describes a user workflow and records outstanding work. The inventory includes every entry in Electron’s full-page registry. That registry covers 19 pages. It excludes many dialogs and context menus, so we also inspect rendered controls and exercise actual actions.
+Use the [66 acceptance criteria](parity/coverage.json) to track the port. The reference is [Kanivet v0.9.2](https://github.com/kanivet-ai/kanivet-oss/tree/dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45). Each criterion links to upstream code, describes a user workflow and records outstanding work. The inventory includes every entry in Electron’s full-page registry. That registry covers 19 pages. It excludes many dialogs and context menus, so we also inspect rendered controls and exercise actual actions.
 
 For individual components, use the [source review and replay report](parity/components/README.md). It covers 280 UI files and 511 named renderers at the pinned revision. Look up a component to see its Electron source, the corresponding Rune code where available, the remaining differences and the next check. The replay report adds the two screenshots and pixel counts for observed controls.
 

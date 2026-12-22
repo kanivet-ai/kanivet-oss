@@ -30,30 +30,107 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
         }
         return menu;
     };
+    let (rows, cols) = t.parser.screen().size();
+    let surface = split::tree(s, p);
+    let container = t.container.clone();
+    let mut controls = bar()
+        .child(dot(7., if t.ready { p.green } else { p.orange }))
+        .child(
+            label(&t.status, 12., 500., p.sub)
+                .help(t.status.clone())
+                .grow(1.),
+        )
+        .child(label(
+            format!("{container}   {cols} × {rows}"),
+            12.,
+            500.,
+            p.sub,
+        ))
+        .child(
+            area("terminal-search", "Search in Terminal", p)
+                .help("Search in Terminal (Ctrl+F)")
+                .size(26., 26.)
+                .center()
+                .fill(if t.find.is_some() { p.ctrl } else { CLEAR })
+                .child(pic(
+                    &i::SEARCH,
+                    15.,
+                    if t.find.is_some() { p.blue } else { p.sub },
+                ))
+                .on_press(toggle),
+        )
+        .child(
+            button("scroll-up", "Page up", p).on_press(|s: &mut Workspace| {
+                if let Some(t) = s.panel.console.as_mut() {
+                    t.scroll(15)
+                }
+            }),
+        )
+        .child(
+            button("scroll-down", "Page down", p).on_press(|s: &mut Workspace| {
+                if let Some(t) = s.panel.console.as_mut() {
+                    t.scroll(-15)
+                }
+            }),
+        )
+        .child(button("copy-screen", "Copy screen", p).on_press(
+            |s: &mut Workspace, tx: &mut rune::Tx| {
+                if let Some(t) = &s.panel.console {
+                    tx.copy(t.parser.screen().contents())
+                }
+            },
+        ));
+    if f.terminals.multiple() {
+        controls = controls.child(label(
+            format!("{} panes", f.terminals.count()),
+            11.,
+            500.,
+            p.sub,
+        ));
+    }
+    if !t.ready {
+        controls = controls.child(
+            button("reconnect", "Reconnect", p)
+                .on_press(move |s: &mut Workspace| s.begin_terminal(container.clone())),
+        )
+    }
+    fill()
+        .gap(8.)
+        .on_key_preview(route)
+        .child(surface)
+        .child(controls)
+}
+
+#[path = "terminal_split_view.rs"]
+mod split;
+
+fn surface(s: &Workspace, t: &console::Terminal, pane: Id, p: P) -> El {
+    let focused = s.panel.terminals.focus == pane;
     let screen = t.parser.screen();
     let (rows, cols) = screen.size();
     let (cr, cc) = screen.cursor_position();
     let mut surface = el()
-        .key("terminal-screen")
+        .key(split::screen_key(pane))
         .role("terminal")
         .focusable(true)
         .w_full()
         .grow(1.)
         .min_h(0.)
         .fill(rgb(0x171719))
-        .clip_rounded(7.)
-        .on_layout(|s: &mut Workspace, [_x, _y, w, h]| {
-            if let Some(t) = s.panel.console.as_mut() {
+        .clip_rounded(if s.panel.terminals.multiple() { 0. } else { 7. })
+        .hover_group()
+        .on_layout(move |s: &mut Workspace, [_x, _y, w, h]| {
+            if let Some(t) = s.panel.terminal_mut(pane) {
                 t.resize(w, h)
             }
         })
-        .on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
-            let open = s.panel.console.as_ref().is_some_and(|t| t.find.is_some());
-            tx.focus(if open { FIELD } else { "terminal-screen" }, false)
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+            s.panel.focus_terminal(pane);
+            split::focus(s, tx);
         });
     let mut marks = vec![0; usize::from(cols)];
     for y in 0..rows {
-        if let Some(find) = &t.find {
+        if focused && let Some(find) = &t.find {
             find.marks(screen, y, &mut marks)
         }
         let mut x = 0;
@@ -63,8 +140,9 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
             };
             let mut fg = ink(first.fgcolor(), 0xe6e6e9);
             let mut bg = ink(first.bgcolor(), 0x171719);
-            let cursor =
-                |c| !screen.hide_cursor() && screen.scrollback() == 0 && y == cr && c == cc;
+            let cursor = |c| {
+                focused && !screen.hide_cursor() && screen.scrollback() == 0 && y == cr && c == cc
+            };
             if first.inverse() ^ cursor(x) {
                 std::mem::swap(&mut fg, &mut bg);
             }
@@ -116,68 +194,11 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
             }
         }
     }
-    if let Some(find) = &t.find {
-        surface = surface.child(search_popover(find, p));
+
+    if s.panel.page == Terminal {
+        surface = surface.child(split::actions(pane, s.panel.terminals.multiple(), p))
     }
-    let container = t.container.clone();
-    let mut controls = bar()
-        .child(dot(7., if t.ready { p.green } else { p.orange }))
-        .child(
-            label(&t.status, 12., 500., p.sub)
-                .help(t.status.clone())
-                .grow(1.),
-        )
-        .child(label(
-            format!("{container}   {cols} × {rows}"),
-            12.,
-            500.,
-            p.sub,
-        ))
-        .child(
-            area("terminal-search", "Search in Terminal", p)
-                .help("Search in Terminal (Ctrl+F)")
-                .size(26., 26.)
-                .center()
-                .fill(if t.find.is_some() { p.ctrl } else { CLEAR })
-                .child(pic(
-                    &i::SEARCH,
-                    15.,
-                    if t.find.is_some() { p.blue } else { p.sub },
-                ))
-                .on_press(toggle),
-        )
-        .child(
-            button("scroll-up", "Page up", p).on_press(|s: &mut Workspace| {
-                if let Some(t) = s.panel.console.as_mut() {
-                    t.scroll(15)
-                }
-            }),
-        )
-        .child(
-            button("scroll-down", "Page down", p).on_press(|s: &mut Workspace| {
-                if let Some(t) = s.panel.console.as_mut() {
-                    t.scroll(-15)
-                }
-            }),
-        )
-        .child(button("copy-screen", "Copy screen", p).on_press(
-            |s: &mut Workspace, tx: &mut rune::Tx| {
-                if let Some(t) = &s.panel.console {
-                    tx.copy(t.parser.screen().contents())
-                }
-            },
-        ));
-    if !t.ready {
-        controls = controls.child(
-            button("reconnect", "Reconnect", p)
-                .on_press(move |s: &mut Workspace| s.begin_terminal(container.clone())),
-        )
-    }
-    fill()
-        .gap(8.)
-        .on_key_preview(route)
-        .child(surface)
-        .child(controls)
+    surface
 }
 
 use console::search::Find;
@@ -188,7 +209,7 @@ fn toggle(s: &mut Workspace, tx: &mut rune::Tx) {
     if let Some(t) = s.panel.console.as_mut() {
         t.toggle_find();
         if t.find.is_none() {
-            tx.focus("terminal-screen", false);
+            tx.focus_when_shown(split::screen_key(s.panel.terminals.focus), false);
         }
     }
 }
@@ -212,7 +233,7 @@ fn route(s: &mut Workspace, e: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
         t.move_find(action == Some("logs.prev"));
         return true;
     }
-    tx.focused() == Some("terminal-screen") && t.key(e)
+    tx.focused() == Some(split::screen_key(s.panel.terminals.focus).as_str()) && t.key(e)
 }
 
 fn search_popover(find: &Find, p: P) -> El {

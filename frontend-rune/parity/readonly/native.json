@@ -190,10 +190,12 @@
       "mcp"
     ],
     "checks": {
+      "clients-detect": "disabled",
       "mcp-tools": "toolsOpen=true",
       "mcp-close": "-mcp-close",
       "mcp-allowExec": "disabled",
-      "mcp-allowWrites": "disabled"
+      "mcp-allowWrites": "disabled",
+      "mcp-code-locations": "+code-locations"
     }
   },
   {
@@ -204,7 +206,8 @@
     ],
     "checks": {
       "space-suggestions": "+space-suggestions-view",
-      "space-program": "error=Offline demo. Open the live app to find installed agents."
+      "space-program": "error=Offline demo. Open the live app to find installed agents.",
+      "space-code-locations": "+code-locations"
     }
   },
   {
@@ -733,7 +736,8 @@
       "fix-proposal": "fixMode=Some(Proposal)",
       "fix-review": "review=true",
       "fix-cancel": "+question",
-      "fix-start": "disabled"
+      "fix-start": "disabled",
+      "fix-locations": "+code-locations"
     }
   },
   {
@@ -745,7 +749,8 @@
       "fix-review"
     ],
     "checks": {
-      "fix-review": "review=false"
+      "fix-review": "review=false",
+      "preview-attachments": "+attachment-preview"
     }
   },
   {
@@ -807,7 +812,8 @@
       "review-context"
     ],
     "checks": {
-      "review-context": "review=false"
+      "review-context": "review=false",
+      "preview-attachments": "+attachment-preview"
     }
   },
   {
@@ -3029,7 +3035,26 @@
       "net-protocol": "+net-UDP",
       "net-clear-to": "-net-verdict",
       "net-clear-from": "-net-verdict",
-      "net-explain": "page=Chat"
+      "net-explain": "page=Chat",
+      "net-probe": "+probe-dialog"
+    }
+  },
+  {
+    "name": "probe-review",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-source",
+      "net-target-0",
+      "net-destination",
+      "net-target-1",
+      "net-check",
+      "net-probe"
+    ],
+    "checks": {
+      "probe-labels": "probePlain=true",
+      "probe-cancel": "-probe-dialog",
+      "probe-create": "disabled"
     }
   },
   {
@@ -3391,6 +3416,93 @@
     ],
     "checks": {
       "open-cluster": "picker=Some(Cluster)"
+    }
+  },
+  {
+    "name": "attachment-preview-cancel",
+    "scene": "detail",
+    "via": [
+      "ask",
+      "review-context",
+      "preview-attachments"
+    ],
+    "checks": {
+      "preview-attachments": "-attachment-preview"
+    }
+  },
+  {
+    "name": "fix-attachment-preview-cancel",
+    "scene": "detail",
+    "via": [
+      "more",
+      "draft-fix",
+      "fix-review",
+      "preview-attachments"
+    ],
+    "checks": {
+      "preview-attachments": "-attachment-preview"
+    }
+  },
+  {
+    "name": "fix-folder-browser",
+    "scene": "detail",
+    "via": [
+      "more",
+      "draft-fix",
+      "fix-locations"
+    ],
+    "checks": {
+      "code-add": "-code-add",
+      "code-back": "-code-locations"
+    }
+  },
+  {
+    "name": "mcp-folder-browser",
+    "scene": "pods",
+    "via": [
+      "mcp",
+      "mcp-code-locations"
+    ],
+    "checks": {
+      "code-add": "-code-add",
+      "code-back": "-code-locations"
+    }
+  },
+  {
+    "name": "space-folder-browser",
+    "scene": "pods",
+    "via": [
+      "spaces",
+      "space-code-locations"
+    ],
+    "checks": {
+      "code-add": "-code-add",
+      "code-back": "-code-locations"
+    }
+  },
+  {
+    "name": "folder-picker-cancel",
+    "scene": "pods",
+    "via": [
+      "mcp",
+      "mcp-code-locations",
+      "code-add"
+    ],
+    "checks": {
+      "code-back": "+code-add"
+    }
+  },
+  {
+    "name": "folder-refresh-disconnected",
+    "scene": "pods",
+    "via": [
+      "mcp",
+      "mcp-code-locations",
+      "code-add",
+      "code-back"
+    ],
+    "checks": {
+      "code-refresh": "+code-error"
     }
   }
 ]

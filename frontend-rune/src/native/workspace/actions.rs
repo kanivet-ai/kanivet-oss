@@ -11,6 +11,8 @@ pub mod argo;
 pub mod changes_state;
 #[path = "cnpg.rs"]
 pub mod cnpg;
+#[path = "code.rs"]
+pub mod code;
 #[path = "cost_state.rs"]
 pub mod cost_state;
 #[path = "gitops.rs"]
@@ -23,6 +25,8 @@ pub mod helm;
 pub mod inline_forwards;
 #[path = "network.rs"]
 pub mod network;
+#[path = "node_actions.rs"]
+pub mod node_actions;
 #[path = "report_links.rs"]
 pub mod report_links;
 #[path = "spaces_model.rs"]
@@ -174,6 +178,7 @@ pub struct SpaceForm {
 }
 #[derive(Default)]
 pub struct Panel {
+    pub node: node_actions::Form,
     pub changes: changes_state::State,
     pub network: network::State,
     pub cost: cost_state::State,
@@ -185,6 +190,7 @@ pub struct Panel {
     pub space: SpaceForm,
     pub comparison: selection::Comparison,
     pub console: Option<console::Terminal>,
+    pub terminals: console::split::Layout,
     pub page: Page,
     pub cluster: String,
     pub target: Value,
@@ -209,7 +215,11 @@ pub struct Panel {
     pub history: bool,
     pub agent: String,
     pub chat_preview: bool,
+    pub diagnosis: bool,
+    pub diagnosis_fix: bool,
+    pub diagnosis_log: Option<inspection::Link>,
     pub fix_mode: Option<FixMode>,
+    pub code: code::State,
     pub cluster_question: Option<(u64, String)>,
     pub log_attachment: Value,
     pub chat_expanded: std::collections::BTreeSet<String>,
@@ -825,6 +835,20 @@ impl Workspace {
         ))
     }
     pub fn panel_close(&mut self) {
+        if self.panel.page == Network && self.panel.network.review.is_some() {
+            if self.panel.pending.is_none() {
+                self.panel.network.review = None;
+                self.panel.error.clear();
+            }
+            return;
+        }
+        if self.panel.page == Chat && self.panel.diagnosis {
+            self.panel.diagnosis = false;
+            return;
+        }
+        if self.panel.node.active() && self.panel.pending.is_some() {
+            return;
+        }
         if matches!(self.panel.page, FinOps | Rightsizing) && self.panel.cost_dismiss() {
             return;
         }
@@ -1073,11 +1097,27 @@ impl Workspace {
             self.panel = Panel::default();
             return;
         }
+        if self.panel.page == Actions && self.panel.node.active() {
+            self.node_result(stage, res);
+            return;
+        }
+        if self.panel.page == Chat
+            && stage == Stage::Read
+            && let Some(link) = self.panel.diagnosis_log.take()
+        {
+            self.diagnosis_log_result(link, res);
+            return;
+        }
         let question = self.panel.cluster_question.take();
         if matches!(self.panel.page, Changes | Incidents) && stage == Stage::Read {
             return self.changes_result(res);
         }
-        if self.panel.page == Network && stage == Stage::Read {
+        if self.panel.page == Network
+            && (stage == Stage::Read
+                || (stage == Stage::Commit
+                    && self.panel.section == "network/probe"
+                    && self.panel.network.review.is_some()))
+        {
             self.panel.network_result(res);
             return;
         }
@@ -1254,6 +1294,28 @@ impl Workspace {
         }
     }
     pub fn panel_key(&mut self, e: &rune::KeyEvent) -> bool {
+        if self.panel.page == Network && self.panel.network.review.is_some() {
+            if e.key == Key::Escape {
+                self.panel_close();
+                return true;
+            }
+            return e.is_command('r') || e.is_command('s');
+        }
+        if self.panel.page == Chat && self.panel.diagnosis && e.is_command('j') {
+            self.panel.diagnosis = false;
+            return true;
+        }
+        if self.panel.node.active() {
+            if e.key == Key::Escape {
+                if self.panel.node.effects_open {
+                    self.panel.node.effects_open = false;
+                } else {
+                    self.panel_close();
+                }
+                return true;
+            }
+            return e.is_command('r') || e.is_command('s');
+        }
         if self.panel.page.editor()
             && self.panel.confirm.is_none()
             && self.panel.pending.is_none()
@@ -1261,11 +1323,13 @@ impl Workspace {
         {
             return true;
         }
-        if let Some(t) = self.panel.console.as_mut() {
-            if e.is_command('w') {
+        if self.panel.console.is_some() && e.is_command('w') {
+            if !self.panel.close_terminal(self.panel.terminals.focus) {
                 self.panel_close();
-                return true;
             }
+            return true;
+        }
+        if let Some(t) = self.panel.console.as_mut() {
             if t.key(e) {
                 return true;
             }

@@ -111,7 +111,7 @@ impl Link {
         let x = Self::owner(v, val(v, "namespace"))?;
         (!x.uid.is_empty()).then_some(x)
     }
-    fn path(&self, cluster: &str) -> String {
+    pub(super) fn path(&self, cluster: &str) -> String {
         let (group, version) = self.api.split_once('/').unwrap_or(("_", self.api.as_str()));
         let ns = if self.namespace.is_empty() {
             "_"
@@ -128,7 +128,7 @@ impl Link {
             enc(cluster)
         )
     }
-    fn identifies(&self, data: &Value) -> bool {
+    pub(super) fn identifies(&self, data: &Value) -> bool {
         let m = &data["metadata"];
         let uid = val(m, "uid");
         val(m, "name") == self.name

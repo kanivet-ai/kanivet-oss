@@ -30,7 +30,15 @@ fn warnings(mut body: El, v: &Value, p: P) -> El {
     body
 }
 
-pub(super) fn page(s: &Workspace, p: P, x: f32, y: f32, width: f32, height: f32) -> El {
+pub(super) fn page(
+    s: &Workspace,
+    p: P,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    window: (f32, f32),
+) -> El {
     let f = &s.panel;
     let strip = row().w_full().h(36.).px(8.).center_y().fill(p.win).child(
         row()
@@ -58,7 +66,7 @@ pub(super) fn page(s: &Workspace, p: P, x: f32, y: f32, width: f32, height: f32)
         .fill(p.bg)
         .child(strip)
         .child(hline(p));
-    if f.pending.is_some() {
+    if f.network.review.is_none() && f.pending.is_some() {
         panel = panel.child(fill().center().child(label("Loading…", 13., 400., p.sub)));
     } else {
         let count = if f.network.tab == Tab::Forwards && f.data["portForwards"].is_array() {
@@ -68,7 +76,14 @@ pub(super) fn page(s: &Workspace, p: P, x: f32, y: f32, width: f32, height: f32)
         };
         panel = panel.child(render(f, p, width, count));
     }
-    panel
+    if f.network.review.is_some() {
+        el().size(window.0, window.1)
+            .absolute(0., 0.)
+            .child(panel)
+            .child(probe_review(s, p, window))
+    } else {
+        panel
+    }
 }
 
 fn render(f: &Panel, p: P, width: f32, count: usize) -> El {
@@ -105,7 +120,7 @@ fn render(f: &Panel, p: P, width: f32, count: usize) -> El {
                 .h(44.)
                 .px(16.)
                 .center_y()
-                .gap(12.)
+                .gap(20.)
                 .fill(p.bar)
                 .child(label("Network", 14., 600., p.fg))
                 .child(tabs)
@@ -119,7 +134,7 @@ fn render(f: &Panel, p: P, width: f32, count: usize) -> El {
     if !f.error.is_empty() {
         body = body.child(text_line(&f.error, p).color(p.red).px(16.));
     }
-    let mut content = fill().gap(10.).padding(14.);
+    let mut content = fill().gap(10.).padding(16.);
     if matches!(n.tab, Tab::Coverage | Tab::Traffic) {
         let ns = if f.namespace.is_empty() {
             "All namespaces"
@@ -483,6 +498,161 @@ fn checker(f: &Panel, p: P, width: f32) -> El {
     }
 }
 
+static BOLT: Icon = Icon {
+    name: "network-probe",
+    view: 15.,
+    body: r#"<path d="M8 1 3 8h4l-1 6 6-8H8z" fill="none" stroke="currentColor" stroke-linejoin="round"/>"#,
+};
+
+fn probe_review(s: &Workspace, p: P, (w, h): (f32, f32)) -> El {
+    let f = &s.panel;
+    let n = &f.network;
+    let blocked = s.probe_unavailable();
+    let pending = f.pending.is_some();
+    let context = format!(
+        "{} · {} → {} · TCP/{}",
+        f.cluster,
+        title(&n.source),
+        title(&n.dest),
+        n.port.text
+    );
+    let message = |value: String| {
+        text(value)
+            .wrap()
+            .font(TextStyle::new(13., 400.).lh(19.))
+            .color(p.sub)
+    };
+    let mut card=col().w(480.).px(22.).pt(16.).pb(18.).radius(13.).fill(p.win)
+        .box_shadow(rune::Shadow{y:30.,blur:80.,spread:-20.,color:Color::BLACK.alpha(if p.dark {0.8}else{0.45}),..Default::default()})
+        .key("probe-dialog").role("dialog").label("Run a live probe?")
+        .modal(true,Workspace::panel_close)
+        .on_mount_any(|tx|tx.focus("probe-cancel",true))
+        .child(label("Run a live probe?",18.,500.,p.fg).h(24.).help(context.clone()))
+        .child(el().h(8.))
+        .child(message(format!("This creates a pod in {}. The pod tries one TCP connection to the destination with nc and is deleted as soon as it has an answer. It runs as non-root with no service account token and a 60 second deadline.",val(&n.source,"namespace"))).w_full())
+        .child(el().h(10.))
+        .child(area("probe-labels","Use the source pod’s labels",p).w_full().gap(8.)
+            .disabled(pending)
+            .child(col().h(76.).pt(1.).child(el().size(14.,14.).radius(4.).center().fill(if n.plain_probe {p.ctrl}else{p.blue})
+                .child(if n.plain_probe{el()}else{pic(&i::TABLE_CHECK,12.,WHITE)})))
+            .child(message("Use the source pod's labels, so label-based policies apply to the probe as they do to the source. The probe is owned by the source pod and never becomes ready, so no controller adopts it and no Service routes to it.".into()).w(414.))
+            .on_press(|s:&mut Workspace|s.panel.network.plain_probe=!s.panel.network.plain_probe));
+    if let Some(reason) = blocked {
+        card = card.child(text_line(reason, p).color(p.orange));
+    } else {
+        card = card.child(text_line(context, p).color(p.fg));
+    }
+    if !f.error.is_empty() {
+        card = card.child(text_line(&f.error, p).color(p.red));
+    }
+    let actions = row()
+        .w_full()
+        .gap(12.)
+        .child(space())
+        .child(
+            button("probe-cancel", "Cancel", p)
+                .fill(p.card)
+                .border(1., p.line)
+                .disabled(pending)
+                .on_press(Workspace::panel_close),
+        )
+        .child(
+            primary(
+                "probe-create",
+                if pending {
+                    "Probing…"
+                } else {
+                    "Create probe pod"
+                },
+                p,
+                true,
+            )
+            .fill(p.orange)
+            .disabled(pending || blocked.is_some())
+            .help(blocked.unwrap_or("Create probe pod"))
+            .on_press(Workspace::confirm_probe),
+        );
+    col()
+        .absolute(0., 0.)
+        .size(w, h)
+        .center()
+        .child(
+            el().absolute(0., 0.)
+                .size(w, h)
+                .fill(Color::BLACK.alpha(0.35))
+                .on_press(Workspace::panel_close),
+        )
+        .child(card.child(el().h(16.)).child(actions))
+}
+fn probe_card(v: &Value, p: P) -> El {
+    let (result, ink) = match val(v, "status") {
+        "reached" => ("connected", p.green),
+        "failed" => ("could not connect", p.red),
+        other => (other, p.orange),
+    };
+    let ms = num(v, "durationMs");
+    let mut card = col()
+        .w_full()
+        .padding(12.)
+        .radius(12.)
+        .fill(p.card)
+        .gap(6.)
+        .child(
+            row()
+                .w_full()
+                .gap(9.)
+                .child(label(format!("Live probe: {result}"), 13., 600., ink))
+                .child(label(
+                    format!(
+                        "{}{}",
+                        val(v, "target"),
+                        if ms > 0 {
+                            format!(" · {:.1}s", ms as f64 / 1000.)
+                        } else {
+                            String::new()
+                        }
+                    ),
+                    12.,
+                    400.,
+                    p.sub,
+                )),
+        )
+        .child(text_line(val(v, "detail"), p).color(p.fg));
+    if !val(v, "podName").is_empty() {
+        let cleaned = v["cleaned"] == true;
+        card = card.child(
+            text_line(
+                format!(
+                    "Pod {}/{} {}",
+                    val(v, "namespace"),
+                    val(v, "podName"),
+                    if cleaned {
+                        "was deleted."
+                    } else {
+                        "could not be deleted. Remove it by hand (label kanivet.io/network-probe)."
+                    }
+                ),
+                p,
+            )
+            .color(if cleaned { p.sub } else { p.red }),
+        );
+    }
+    if v["status"] != "reached" && !val(v, "command").is_empty() {
+        let cmd = val(v, "command").to_owned();
+        card = card.child(
+            row()
+                .w_full()
+                .center_y()
+                .child(mono(&cmd, 12., 400., p.fg).grow(1.))
+                .child(
+                    tool("probe-copy", "Copy command", &i::COPY, p)
+                        .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| tx.copy(cmd.clone())),
+                ),
+        );
+    }
+    card
+}
+
 fn path_prompt(policy: bool, p: P, allowed: bool) -> El {
     let count = if policy {
         "Write a NetworkPolicy"
@@ -493,7 +663,7 @@ fn path_prompt(policy: bool, p: P, allowed: bool) -> El {
     };
     area(if policy {"net-policy-draft"} else {"net-explain"},count,p)
         .h(26.).px(9.).gap(5.).fill(p.card)
-        .child(pic(&i::AI,13.,p.blue)).child(label(count,12.,500.,p.fg))
+        .child(pic(&i::AI,13.,rgb(0xbf5af2))).child(label(count,12.,500.,rgb(if p.dark {0xbf5af2}else{0x9b3ebb})))
         .on_press(move |s:&mut Workspace|{
             let f=&s.panel;
             if f.page!=Network || f.pending.is_some() || f.cluster!=s.desk.current().cluster || f.network.result.is_null(){return;}
@@ -585,6 +755,16 @@ fn diagram(f: &Panel, p: P) -> El {
     let mut actions = row()
         .center_y()
         .gap(4.)
+        .child(
+            area("net-probe", "Live probe", p)
+                .h(26.)
+                .px(9.)
+                .gap(5.)
+                .fill(p.card)
+                .child(pic(&BOLT, 14., p.fg))
+                .child(label("Live probe", 12., 500., p.fg))
+                .on_press(Workspace::review_probe),
+        )
         .child(path_prompt(false, p, allowed));
     if !allowed {
         actions = actions.child(path_prompt(true, p, allowed))
@@ -594,7 +774,7 @@ fn diagram(f: &Panel, p: P) -> El {
             .w_full()
             .gap(8.)
             .px(14.)
-            .py(13.)
+            .py(15.)
             .radius(12.)
             .fill(tint(verdict).alpha(0.13))
             .center_y()
@@ -610,6 +790,9 @@ fn diagram(f: &Panel, p: P) -> El {
     );
     for warning in list(v, "warnings").iter().filter_map(Value::as_str) {
         body = body.child(text_line(warning, p).color(p.orange))
+    }
+    if !n.probe.is_null() {
+        body = body.child(probe_card(&n.probe, p));
     }
     let hops = list(v, "hops");
     if hops.is_empty() {

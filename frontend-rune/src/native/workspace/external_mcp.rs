@@ -1,6 +1,10 @@
 //! External MCP is independent of the Ask drawer. Indicator polling never
 //! retrieves the bearer token. Only an explicit reveal or manual setup does.
 use super::*;
+#[path = "client_install.rs"]
+mod client_install;
+#[path = "code_view.rs"]
+pub(super) mod code_view;
 use engine::{Method, Request};
 use serde_json::{Value, json};
 use std::time::Instant;
@@ -16,6 +20,8 @@ enum Action {
 
 #[derive(Default)]
 pub struct State {
+    clients: client_install::Clients,
+    pub code: actions::code::State,
     pub open: bool,
     status: Value,
     last: Option<Instant>,
@@ -119,6 +125,9 @@ impl Workspace {
             return;
         }
         if !self.desk.ready {
+            self.mcp.code = Default::default();
+            self.panel.code = Default::default();
+            self.mcp.clients = Default::default();
             self.mcp.status = Value::Null;
             self.mcp.pending = None;
             self.mcp.credentials = Value::Null;
@@ -153,7 +162,7 @@ impl Workspace {
         self.mcp_send(Action::Poll(true))
     }
     pub fn close_mcp(&mut self) {
-        if self.mcp.confirm.take().is_some() {
+        if self.mcp.clients.cancel() || self.mcp.confirm.take().is_some() {
             return;
         }
         let mut status = self.mcp.status.take();
@@ -182,6 +191,9 @@ impl Workspace {
         };
     }
     pub fn mcp_response(&mut self, id: u64, result: &engine::Response) -> bool {
+        if self.client_response(id, result) || self.code_response(id, result) {
+            return true;
+        }
         let Some((token, action)) = self.mcp.pending else {
             return false;
         };
@@ -194,6 +206,7 @@ impl Workspace {
             Err(e) => {
                 m.error = e.clone();
                 if matches!(action, Action::Poll(_)) {
+                    m.clients = Default::default();
                     m.status = Value::Null
                 }
             }
@@ -213,18 +226,26 @@ impl Workspace {
                             .get_mut("agents")
                             .map(Value::take)
                             .unwrap_or_default();
+                        if m.status["readOnlyUrl"] != data["readOnlyUrl"] || data["enabled"] != true
+                        {
+                            m.clients = Default::default();
+                        }
                         m.status = data.clone();
                         if detail && !agents.is_null() && m.status["agents"].is_null() {
                             m.status["agents"] = agents
                         }
                     }
                     Action::Set(_, _) => {
+                        m.clients = Default::default();
                         for k in ["enabled", "allowExec", "allowWrites", "tools"] {
                             m.status[k] = data[k].clone()
                         }
                         m.last = None;
                     }
                     Action::Manual | Action::Reveal | Action::Rotate => {
+                        if action == Action::Rotate {
+                            m.clients = Default::default();
+                        }
                         if m.open {
                             m.credentials = json!({"token":data["token"],"setup":data["setup"]});
                             if action == Action::Manual {
@@ -443,7 +464,11 @@ pub(super) fn settings(s: &Workspace, p: P, w: f32, h: f32) -> El {
             .child(label("AI & MCP",16.,600.,p.fg))
             .child(label("Let Claude Code, Codex, Cursor and other agents read your clusters through Kanivet.",12.5,400.,p.sub)))
         .child(tool("mcp-close","Close",&i::X,p).on_press(Workspace::close_mcp));
-    let body = if let Some(action) = m.confirm {
+    let body = if let Some(review) = client_install::review(&m.clients, p) {
+        review
+    } else if m.code.open() {
+        code_view::render(s, p)
+    } else if let Some(action) = m.confirm {
         confirm(action, p)
     } else {
         fill()
@@ -588,6 +613,7 @@ fn details(m: &State, p: P) -> El {
     body=body.child(row_token.child(tool("mcp-rotate","Rotate token",&i::RELOAD,p)
         .on_press(|s:&mut Workspace|s.mcp.confirm=Some(Action::Rotate))))
         .child(note(format!("Loopback only. Tools without a cluster use the one open in Kanivet ({}). This app has a separate MCP token. Check the endpoint port after restarting.",val(v,"activeCluster")),p.sub).pt(7.))
+        .child(client_install::section(m,p))
         .child(row().w_full().center_y().h(42.).child(heading("Manual setup",p)).child(space())
             .child(button("mcp-manual",if m.manual{"Hide"}else{"Show"},p)
                 .on_press(|s:&mut Workspace| {
@@ -649,6 +675,7 @@ fn details(m: &State, p: P) -> El {
                 );
         }
     }
+    body = body.child(code_view::section(p));
     body=body.child(heading("Investigations",p))
         .child(note("Ask AI runs a local CLI with external MCP tools off. Its chats are stored separately from other Kanivet installations.",p.sub));
     for agent in list(v, "agents") {

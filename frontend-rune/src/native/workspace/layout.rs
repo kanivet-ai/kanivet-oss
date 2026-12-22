@@ -13,6 +13,7 @@ fn file() -> Option<PathBuf> {
     ))
 }
 fn apply(s: &mut Workspace, v: &Value) {
+    s.star.dismissed = v["starProjectPromptDismissed"].as_bool().unwrap_or(false);
     s.tour.seen = super::inventory::list(v, "seenTours")
         .iter()
         .any(|id| id == super::feature_tour::ID);
@@ -72,7 +73,7 @@ fn apply(s: &mut Workspace, v: &Value) {
     }
 }
 fn snapshot(s: &Workspace) -> Value {
-    json!({"seenTours":if s.tour.seen {vec![super::feature_tour::ID]} else {vec![]},"shortcuts":s.bindings.custom,"permissionsOpen":s.permissions_open,"hiddenMetrics":s.hidden_metrics,"closedSections":s.closed_sections,"showUndetected":s.show_undetected,"sidebarPins":s.sidebar_pins,"discovery":s.manager.cache,"labels":s.labels,"controls":s.controls_open,"session":super::session::snapshot(s),"sidebar":s.sidebar,"inspector":s.inspector,"dock":s.dock,"wrap":s.wrap,"timestamps":s.timestamps,"dark":s.dark,"columns":s.resize})
+    json!({"starProjectPromptDismissed":s.star.dismissed,"seenTours":if s.tour.seen {vec![super::feature_tour::ID]} else {vec![]},"shortcuts":s.bindings.custom,"permissionsOpen":s.permissions_open,"hiddenMetrics":s.hidden_metrics,"closedSections":s.closed_sections,"showUndetected":s.show_undetected,"sidebarPins":s.sidebar_pins,"discovery":s.manager.cache,"labels":s.labels,"controls":s.controls_open,"session":super::session::snapshot(s),"sidebar":s.sidebar,"inspector":s.inspector,"dock":s.dock,"wrap":s.wrap,"timestamps":s.timestamps,"dark":s.dark,"columns":s.resize})
 }
 pub fn restore(s: &mut Workspace) {
     // Seed the new picker profile from the older preview exactly once.
@@ -237,3 +238,16 @@ fn shortcut_preferences_round_trip_in_memory() {
 #[cfg(test)]
 #[path = "restore_review.rs"]
 mod restore_review;
+
+#[test]
+fn remembered_star_dismissal_is_profile_only() {
+    let mut s = Workspace::default();
+    s.star.dismissed = true;
+    s.star.open = true;
+    let stored = snapshot(&s);
+    let mut next = Workspace::default();
+    apply(&mut next, &stored);
+    assert!(next.star.dismissed && !next.star.open);
+    apply(&mut next, &json!({"starProjectPromptDismissed":"true"}));
+    assert!(!next.star.dismissed);
+}

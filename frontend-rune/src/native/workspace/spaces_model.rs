@@ -96,7 +96,7 @@ impl Preview {
             DiffMode::Split
         });
     }
-    fn load(&mut self, view: View, path: &str, v: &Value, unified: bool) {
+    pub(super) fn load(&mut self, view: View, path: &str, v: &Value, unified: bool) {
         self.notice = val(v, "notice").to_owned();
         if !self.notice.is_empty() {
             return;
@@ -261,7 +261,7 @@ impl Review {
             ..Default::default()
         };
     }
-    fn list(&mut self, value: &Value) {
+    pub(super) fn list(&mut self, value: &Value) {
         self.entries.clear();
         match self.view {
             View::Files | View::Working => {

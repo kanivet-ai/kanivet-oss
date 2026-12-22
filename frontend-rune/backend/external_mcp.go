@@ -173,7 +173,8 @@ func nativeMCPRoutes(v *gin.RouterGroup) {
 		return
 	}
 	// Restrict the upstream control surface to explicitly implemented actions.
-	// Allow only listing proposals. Client configuration writes and dismissal remain unavailable.
+	// Keep direct installation and dismissal routes inaccessible.
+	nativeClientRoutes(v, svc)
 	controls := v.Group("", func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 		switch c.Request.Method + " " + c.Request.URL.Path {

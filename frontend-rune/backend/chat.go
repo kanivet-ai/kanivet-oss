@@ -24,6 +24,7 @@ var nativeChats = sync.OnceValues(func() (*investigate.ChatManager, error) {
 })
 
 func chatRoutes(v *gin.RouterGroup) {
+	v.POST("/workspace/code", codeLocations)
 	v.POST("/workspace/log-review", previewLogSelection)
 	v.POST("/workspace/chat", func(c *gin.Context) {
 		var req struct {

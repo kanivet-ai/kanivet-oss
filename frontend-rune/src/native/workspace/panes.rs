@@ -17,7 +17,7 @@ pub enum Node {
     },
 }
 impl Node {
-    fn split(&mut self, source: Id, new_id: Id, horizontal: bool, before: bool) -> bool {
+    pub(super) fn split(&mut self, source: Id, new_id: Id, horizontal: bool, before: bool) -> bool {
         match self {
             Self::Leaf(id) if *id == source => {
                 *self = Self::Split {
@@ -36,7 +36,7 @@ impl Node {
             }
         }
     }
-    fn remove(&mut self, target: Id) {
+    pub(super) fn remove(&mut self, target: Id) {
         if let Self::Split { a, b, .. } = self {
             if matches!(**a,Self::Leaf(id) if id==target) {
                 *self = (**b).clone()
@@ -174,6 +174,7 @@ pub struct Grid {
     pub inspection: inspection::State,
     pub comparison: Option<Box<actions::Panel>>,
     pub topology: Option<Box<actions::Panel>>,
+    pub diagnosis: Option<Box<actions::Panel>>,
     pub sidebar: counts::Sidebar,
     // Preserve watch failures while this cluster is parked. Never persist them.
     pub watch_errors: BTreeMap<Id, String>,
@@ -202,6 +203,7 @@ impl Default for Grid {
             images: Default::default(),
             comparison: None,
             topology: None,
+            diagnosis: None,
             sidebar: Default::default(),
             watch_errors: Default::default(),
             root: Node::Leaf(0),
@@ -458,9 +460,7 @@ impl Workspace {
         let mut groups = BTreeMap::<Id, Vec<engine::Update>>::new();
         for msg in batch {
             if let engine::Update::Console(id, event) = msg {
-                if let Some(term) = &mut self.panel.console {
-                    term.update(id, event)
-                }
+                self.panel.terminal_output(id, event);
                 continue;
             }
             if let engine::Update::Discovery(id, res) = msg {
@@ -824,6 +824,9 @@ impl Workspace {
         let Some(item) = self.inspected().item().cloned() else {
             return;
         };
+        self.stream_item(kind, item)
+    }
+    pub(super) fn stream_item(&mut self, kind: Kind, item: inventory::Item) {
         if let Some(tab) = self
             .grid
             .streams

@@ -1,6 +1,8 @@
 use super::*;
 #[path = "accounts.rs"]
 mod accounts;
+#[path = "application.rs"]
+pub(crate) mod application;
 #[path = "center.rs"]
 mod center;
 #[path = "chrome.rs"]
@@ -131,6 +133,11 @@ fn area(key: impl Into<String>, title: &str, p: P) -> El {
         .radius(6.)
         .hover(p.hover)
         .press(p.ctrl)
+        .on_pressing_change(|s: &mut Workspace, down, _| {
+            if down {
+                s.star.touched()
+            }
+        })
 }
 fn tool(key: &str, title: &str, svg: &'static Icon, p: P) -> El {
     area(key, title, p)
@@ -451,29 +458,46 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
             Some(true) => ("Dark theme (click for light)", &i::DARK),
             Some(false) => ("Light theme (click for auto)", &chrome::SUN),
         };
-        bar = bar.child(el().w(2.))
-            .child(if connected { create.on_press(|s: &mut Workspace| s.open_panel(Page::Create)) } else { create })
+        bar = bar
             .child(el().w(2.))
-            .child(tool("shortcuts", "Keyboard shortcuts", &i::SHORTCUTS, p)
-                .on_press(|s: &mut Workspace| {
-                    s.shortcut_query = TextEdit::default();
-                    s.bindings.cancel();
-                    s.shortcuts_open = true;
-                }))
+            .child(if connected {
+                create.on_press(|s: &mut Workspace| s.open_panel(Page::Create))
+            } else {
+                create
+            })
             .child(el().w(2.))
-            .child(tool("toggle-theme", theme_title, theme_icon, p)
-                .on_press(|s: &mut Workspace| s.dark = match s.dark {
-                    Some(true) => Some(false), Some(false) => None, None => Some(true)
-                }))
+            .child(
+                tool("shortcuts", "Keyboard shortcuts", &i::SHORTCUTS, p).on_press(
+                    |s: &mut Workspace| {
+                        s.shortcut_query = TextEdit::default();
+                        s.bindings.cancel();
+                        s.shortcuts_open = true;
+                    },
+                ),
+            )
             .child(el().w(2.))
-            .child(tool("report-bug", "Report a bug", &i::BUG, p).on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
-                if let Err(e) = tx.open_url("https://github.com/kanivet-ai/kanivet-oss/issues/new?template=bug_report.md") {
-                    s.notice = Some(format!("{e:?}"))
-                }
-            }))
+            .child(tool("toggle-theme", theme_title, theme_icon, p).on_press(
+                |s: &mut Workspace| {
+                    s.dark = match s.dark {
+                        Some(true) => Some(false),
+                        Some(false) => None,
+                        None => Some(true),
+                    }
+                },
+            ))
             .child(el().w(2.))
-            .child(tool("appearance", "Appearance", &i::APPEARANCE, p)
-                .on_press(|s: &mut Workspace| s.open_panel(Page::Appearance)))
+            .child(tool("report-bug", "Report a bug", &i::BUG, p).on_press(
+                |s: &mut Workspace, tx: &mut rune::Tx| {
+                    if let Err(e) = tx.open_url(application::BUG) {
+                        s.notice = Some(format!("{e:?}"))
+                    }
+                },
+            ))
+            .child(el().w(2.))
+            .child(
+                tool("appearance", "Appearance", &i::APPEARANCE, p)
+                    .on_press(|s: &mut Workspace| s.open_panel(Page::Appearance)),
+            )
             .child(el().w(8.))
             .child(vert(p, 18.));
     }
@@ -1271,6 +1295,31 @@ fn resource_row(s: &Workspace, p: P, item: &Item, cols: &[Column], w: f32, n: us
                 .clip_rounded(0.)
                 .child(cell),
         );
+    }
+    if d.current().kind.1 == "nodes" {
+        let target = key.clone();
+        let uid = item.uid.clone();
+        let watch = d.watch_id;
+        r = r.on_secondary_press(move |s: &mut Workspace, pos, _| {
+            if s.panel.page != Page::Closed || s.grid.pane_of(id).is_none() {
+                return;
+            }
+            let d = s.list(id);
+            if d.watch_id != watch
+                || d.inventory
+                    .rows
+                    .get(&target)
+                    .is_none_or(|row| row.uid != uid)
+            {
+                return;
+            }
+            s.record();
+            s.select_from(id, &target);
+            s.open_panel(Page::Actions);
+            if s.panel.page == Page::Actions {
+                s.panel.node.anchor = Some([pos.x, pos.y]);
+            }
+        });
     }
     let pin_key = key.clone();
     r.on_press(move |s: &mut Workspace| {
@@ -2589,6 +2638,7 @@ pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     } else {
         0.
     };
+    s.failures.retain_mounted(s, right > 0.);
     let cw = w - left - right;
     let editor_dock = s.panel.confirm.is_none()
         && matches!(
@@ -2630,13 +2680,16 @@ pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         }
         body = body.child(center);
         if right > 0. {
-            let inspector = if let Some(link) = &s.grid.inspection.active {
-                inspector_view::linked(s, link, p, right - 1.)
-            } else if let Some(item) = item {
-                detail(s, item, p, right - 1.)
-            } else {
-                el()
-            };
+            let inspector =
+                application::guard(s, application::Slot::Inspector, p, right - 1., h0, || {
+                    if let Some(link) = &s.grid.inspection.active {
+                        inspector_view::linked(s, link, p, right - 1.)
+                    } else if let Some(item) = item {
+                        detail(s, item, p, right - 1.)
+                    } else {
+                        el()
+                    }
+                });
             body = body.child(
                 row()
                     .key("inspector")
@@ -2751,6 +2804,9 @@ pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     if !matches!(s.panel.page, Page::Closed | Page::Topology | Page::Compare) {
         root = root.child(panels::render(s, p, w, h, bounds, editor_dock))
     }
+    if let Some(back) = panels::diagnosis_return(s, p, w, h) {
+        root = root.child(back)
+    }
     if let Some(msg) = &s.notice {
         root = root.child(
             area("dismiss", "Dismiss", p)
@@ -2769,7 +2825,9 @@ pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     if s.mcp.open {
         root = root.child(external_mcp::settings(s, p, w, h));
     }
-    if let Some(tour) = feature_tour_view::overlay(s, cx, p) {
+    if s.star.open {
+        root = root.child(application::dialog(s, p, w, h));
+    } else if let Some(tour) = feature_tour_view::overlay(s, cx, p) {
         root = root.child(tour);
     }
     root
