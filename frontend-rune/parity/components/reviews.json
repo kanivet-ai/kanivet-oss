@@ -1,8 +1,8 @@
 {
   "revision": "dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45",
-  "nativeRevision": "1bac3fe05b202b3c023f9d6520aa3596a87acf23",
+  "nativeRevision": "c9093cea665ed35722bb32a4f4d4d3fd50172cce",
   "nativeBlobs": {
-    "backend/actions.go": "f23f2af6f44452fcafc0f67eff38f0a3f4fe7725",
+    "backend/actions.go": "eb928eda85f5bad973bcf79092733a2697bec392",
     "backend/argo.go": "29d1d150db6cb2e7cf41b2a38c7e458b69bd609d",
     "backend/argo_test.go": "66ae433fb58e99ada68ee55b5af7a563c40809cc",
     "backend/bulk.go": "a368338ebc7f9e22837dbd3acff8c8c49b687850",
@@ -18,22 +18,27 @@
     "backend/helm.go": "d88f3a6397b17c30485a5624bcaf000aa2f4a51d",
     "backend/log_review.go": "1ad6cd0d3a6e964fb8bf3a6b76e4c8018ddf70ad",
     "backend/log_review_test.go": "5baa735ff35e3dbbbe92a6b81673a4c45b718d01",
-    "backend/main.go": "8492e28abf3ec02e5edc56c52c3ec94a67e0800e",
+    "backend/main.go": "9239ef8ab7465af3d50e4189eecd0c4e741aa336",
     "backend/mcp_clients.go": "d0797d3f81a18e849e0a65bdfdd139bda4562ef0",
     "backend/mcp_clients_test.go": "cd85d1c54aebcb92be91a9b5798c2f09b354a6ab",
     "backend/node_actions.go": "5ca2ce4630f923e1eae5450d772dbe02b1a21e2d",
     "backend/node_actions_test.go": "27f8bedfd338278859e2fadd9bbc8cb12a961f7a",
+    "backend/node_session_test.go": "4f88a0d3fe32ca8104a5d63d3536cd2adbbc22f3",
     "backend/reports.go": "7d1c81c1c2717261c698aa2b0cab400a73608c7f",
-    "backend/spaces.go": "7781d824672e71d4f7fef9992763dcd0bfa8bfa9",
+    "backend/spaces.go": "f64e98ee53969c18222c4c225d967a48b334a2e5",
+    "backend/spaces_github.go": "3ebe7072be3a59c1bbe2bf3f631db719fe7d6867",
+    "backend/spaces_github_test.go": "19422559d3d7b59f4c904724b97bae06050b1526",
+    "backend/updates.go": "241891a1344df44b6c0f8c08d1118e991fe5ff1d",
+    "backend/updates_test.go": "0dbdbcce410689877e3eae16646000ccf9652d68",
     "backend/vclusters.go": "fe659c378df17d727bb804d16bf992d73f7e32f8",
     "backend/vclusters_test.go": "3b8c62323e82c416b36568afa067d32e62de4b7b",
     "src/lib.rs": "ba843882baca9c83aee15b7a4fa9cab66e9f13bf",
     "src/native/engine.rs": "792d0313925fbe857f3b8b2a3f0c726f1191290e",
-    "src/native/inventory.rs": "dc3851ec1ff6841cb9686876c7a9f8ce874ab202",
-    "src/native/state.rs": "08d7f3c014b1e25499f270ca5ca373396f0a1897",
+    "src/native/inventory.rs": "fba26c842b6b8ef014efa74f5402a3426869e36d",
+    "src/native/state.rs": "b20d07512ee6a1974751b74148e30b0913e0a426",
     "src/native/workspace.rs": "f5fae6cf1535abd2baf932dc37eb041e16d4099c",
     "src/native/workspace/accounts.rs": "501ac18c0bc9d26c0a4f2ba4d5274489d0b84e23",
-    "src/native/workspace/actions.rs": "1e796ca5b76767a2b56fca19c061c922d0b1f7ad",
+    "src/native/workspace/actions.rs": "f02c46cce54d00c7bbfac351a0ea0554744048c1",
     "src/native/workspace/application.rs": "d2acca6b875c150ca0b267c3fa01288ad88084bd",
     "src/native/workspace/argo.rs": "32cc9ae4c7e8d9eb0e76bcfc76cb5a6a91e9a1ab",
     "src/native/workspace/argo_navigation.rs": "ceb03e6d7696b3610685f8601c421264a7ed72f6",
@@ -45,13 +50,16 @@
     "src/native/workspace/argo_widget.rs": "1ebbe284fde0c8741be674afb8963cb32b6321c5",
     "src/native/workspace/benchmark.rs": "45c6fbf079b58243e3fabd1ad89587b2df216b18",
     "src/native/workspace/bindings.rs": "daf22c2801c9eaae621ed49213628e15d31f4ed1",
-    "src/native/workspace/center.rs": "8b6e18f0f5de91e0aea2912d0da73e88925bc5d2",
+    "src/native/workspace/center.rs": "b6d44bed8ced1cf716969152d48bc9e84573f8aa",
     "src/native/workspace/certificate.rs": "a26976d5c3ab5a31ed76764ca8d2520d1300afdb",
     "src/native/workspace/changes.rs": "54312a5c67fa0738d56199eea710485b6fc97208",
     "src/native/workspace/changes_incidents.rs": "946ce2e445ee590a947489af0990dc0807c9a05d",
     "src/native/workspace/changes_state.rs": "a281f109894f255f6ad689485248bb9b28ea09c6",
-    "src/native/workspace/chat_evidence.rs": "faff3e5dd3f03da534138d701e558adeff6afd8d",
-    "src/native/workspace/chat_view.rs": "3bfabd2b35e95b8db9283fd9db536513c178618c",
+    "src/native/workspace/chat_evidence.rs": "d5c6e26cd68e66d67be10badd55b1a70bb2dabca",
+    "src/native/workspace/chat_inline.rs": "0d080c8801dac145c62440c6abd33011c6f360c7",
+    "src/native/workspace/chat_inline_tests.rs": "11554042e73a8923d3eda2c0c6ecc33433317d0d",
+    "src/native/workspace/chat_steps.rs": "67cafcda00493438ce92494657e4acc4e351d8c7",
+    "src/native/workspace/chat_view.rs": "c1a51acc326da859398908ab842732b33169e8df",
     "src/native/workspace/chrome.rs": "b06b9cb6e6125624a0471418db9b9640a0ef4386",
     "src/native/workspace/client_install.rs": "bfff2c4795e5dc7c5aa8b8f50c278a0c6ce6401d",
     "src/native/workspace/cluster_prompt.rs": "447eaf856415c3956d1188ba0ff91120da18ecde",
@@ -60,17 +68,20 @@
     "src/native/workspace/code.rs": "e4df698db13fd15925bb0d5193e44ae25aa0c4ff",
     "src/native/workspace/code_view.rs": "5b94c22e894b79f1434d79c4bf8cf4097b92f4a0",
     "src/native/workspace/commands.rs": "b1e3934df3f34e7b086d59ea450d356601ae4d13",
-    "src/native/workspace/console.rs": "cb2f2c6a574c790919319d0d30546710c6ca2993",
+    "src/native/workspace/console.rs": "50b85d7ee3b864f8b27d138310f0067152da7a0a",
+    "src/native/workspace/container_env.rs": "d51d7ab22d250c4473dd66c847ee7182bcc809f3",
     "src/native/workspace/cost.rs": "a8365dc97835df053501abd2cbd9218e0ae7dea8",
-    "src/native/workspace/cost_evidence.rs": "89a8b0f964a2675edea0b409fc7b4b404515b3bb",
-    "src/native/workspace/cost_finops.rs": "16eeb33cf778aab5dba6f07d1cfb67debb75507b",
+    "src/native/workspace/cost_evidence.rs": "25973a734a667b1a1b32062558507c0b98c48095",
+    "src/native/workspace/cost_finops.rs": "9878fcc26ab6829f2ee7db3f113660bfc7bb6764",
+    "src/native/workspace/cost_output.rs": "73d07d29af9f65632de3dae9ac25300e22dd2f10",
     "src/native/workspace/cost_sizing.rs": "abb8833236dbe0a8b070123dbc174a18abbda2f2",
-    "src/native/workspace/cost_state.rs": "bf348b56d13577569cc3ca911e0e73e8be426f4d",
-    "src/native/workspace/cost_tests.rs": "39359477e3bd27e400eac0849ecd05bd08c8d0e3",
+    "src/native/workspace/cost_state.rs": "283bc1ad0ee8bf7b04c51f005e2fe6e2848c1b41",
+    "src/native/workspace/cost_tests.rs": "3f2e4d897fbbf894cc3f102caa6e72104b5087b4",
+    "src/native/workspace/cost_visuals.rs": "ed68faf9dd309bd5de66cfc0f8d4bb3f3bc34db4",
     "src/native/workspace/counts.rs": "dae2e337148225489c7b8350c629c0f0344e4da2",
-    "src/native/workspace/diagnosis.rs": "2e34e6e9f6a44eac2bcac6f64162065c47b95ac2",
+    "src/native/workspace/diagnosis.rs": "f9627dad645b860b2ca1b7785bb2f6baf93350d3",
     "src/native/workspace/diagnosis_tests.rs": "f545b0642b4b40cb03a4c34798f5eddcd309c7a0",
-    "src/native/workspace/diagnosis_view.rs": "40ab360dd6abedcd1085bd21e15957557f019a6d",
+    "src/native/workspace/diagnosis_view.rs": "b3f77f5aa2f9cc2674c4c397ff2e4e2f99cf0de6",
     "src/native/workspace/editor.rs": "a01d6d1dfa5cd1b6c4c4a74ccec5eff130e0ab99",
     "src/native/workspace/external_mcp.rs": "53793219c46b243acfa7ec3f0f1d52f52c36cefc",
     "src/native/workspace/feature_tour.rs": "df0663783f584781e1ec2fb8526eee1ef51a96e5",
@@ -78,43 +89,57 @@
     "src/native/workspace/fixture.rs": "5bb9d12183e17d927ce9c32655926088c701b1c8",
     "src/native/workspace/gitops.rs": "99f751e8dbd8f93512d663d884bafe45664bcbe4",
     "src/native/workspace/gitops_view.rs": "1e37e9d2e7f0bb1ebc857486bbec7e4a58661bea",
-    "src/native/workspace/graph.rs": "3e476f4ecb47b707023d2a6ece15eeed4da85a1f",
-    "src/native/workspace/health.rs": "47d6a40a0c42107827580a409506d609b260b4ce",
-    "src/native/workspace/health_cis.rs": "dd6fc5bb742c3b10a4c5545cb40a9afb42fb9389",
+    "src/native/workspace/graph.rs": "85c60483a61c5a882f469da5e40b964f174d09e0",
+    "src/native/workspace/health.rs": "86f60824108b0415e0dbd3f9385c98fbf697713f",
+    "src/native/workspace/health_cis.rs": "b71ceba5600699eeebd5d10865400177e5adbb8a",
+    "src/native/workspace/health_parts.rs": "a1957f542754498cdea363d52a5ea19b078c3e98",
+    "src/native/workspace/health_parts_tests.rs": "0249e0fd54bf1e053604fadbdaca8d3d343e578f",
     "src/native/workspace/health_resource.rs": "61ba678ddb990d561e8b927dfc28e7c0ad47c10b",
-    "src/native/workspace/health_state.rs": "93784a1e1c7773a78481ab19ca1851c60b36faee",
+    "src/native/workspace/health_state.rs": "931757c7380adb5004f1c8395acdb900a77460c0",
     "src/native/workspace/helm.rs": "129098704237bbef95a34d98250c9a6ae4f58b9c",
-    "src/native/workspace/helm_view.rs": "ab1ba6fbd2da1d83d8adec3b1289e33ac5a8ca1a",
+    "src/native/workspace/helm_view.rs": "99be8a9093ca7e2095b4b27bc56306fd51544c94",
     "src/native/workspace/icons.rs": "423c630b9ad462166372459161eee4c85ab113d4",
-    "src/native/workspace/image_view.rs": "17f5d34cd12baf5e7bfbf1ed976d4aee40b55f6f",
-    "src/native/workspace/images.rs": "ae6b9d47fe0cb027c9aaa56d5aa2dc186b20c4d6",
+    "src/native/workspace/image_view.rs": "b71423208b411a527e8ff4a6480030d0ae39a0bb",
+    "src/native/workspace/images.rs": "ce99fd5bc52b2f9c7b91a5ccfdf4bee2a05ddefe",
     "src/native/workspace/inline_forwards.rs": "5933916084a1c29aa4ac5f8837b0040c4fc5e095",
-    "src/native/workspace/inspection.rs": "9195ea0f78c61cc896c3029be6553dbf8de437a1",
-    "src/native/workspace/inspector_charts.rs": "f537709f8776b95c623fb27f73aa4f99b4974d04",
+    "src/native/workspace/inspection.rs": "adca4464a1646d9170eb6167ae5d636500058566",
+    "src/native/workspace/inspector_charts.rs": "0a10b9dd6601033406277bd26306331fc6a9718c",
+    "src/native/workspace/inspector_helm.rs": "6fbcf1898386a78a98b1c1562e9c5d8137b1eb80",
+    "src/native/workspace/inspector_helm_tests.rs": "2cd1592d9aa13f6867bba8e3959d6118e42fc408",
     "src/native/workspace/inspector_host.rs": "cfa3815ed8f1dd3c9e09429f5f71183614459a49",
+    "src/native/workspace/inspector_image_tests.rs": "6fe48abc38cb4c4a86d282a48e50a112ccd4fa6b",
+    "src/native/workspace/inspector_images.rs": "8f6a148c06856ee5b07c3d0b74979ad535335ed0",
+    "src/native/workspace/inspector_network.rs": "7115ab3b1e878fba4621647b9359b64a70db7858",
+    "src/native/workspace/inspector_network_tests.rs": "8d667053dd6ecde3921479b14e47f7ae4c438c43",
+    "src/native/workspace/inspector_network_view.rs": "a763c6dc09dd5a34bc3007f67b22e11706daf710",
     "src/native/workspace/inspector_rbac.rs": "06d7521d3f8c25db25e6b267547874f89c1c3949",
-    "src/native/workspace/inspector_reads.rs": "78fc847cfbde9f755ebe07289e6013eccaacbbaf",
-    "src/native/workspace/inspector_resources.rs": "3855501fc298dbd82de1602da9645d2dec59d02f",
+    "src/native/workspace/inspector_reads.rs": "d8936404c3e1a9eaf3cafac7649ac2606af0674f",
+    "src/native/workspace/inspector_resources.rs": "8e004445cef61d7e223aa68935a5d095ab4a70cb",
     "src/native/workspace/inspector_series.rs": "fa41e5722fa9a0fa618ac13e6228269d0cc82037",
-    "src/native/workspace/inspector_view.rs": "45bd858c933c0f81dfbd60db78cfcf9195db45d3",
+    "src/native/workspace/inspector_smart.rs": "8a5e8d33cd7f5f29423ec65e3e8effe9d6f5c7e1",
+    "src/native/workspace/inspector_smart_tests.rs": "6e5b14ad07c4ac158ef103ee7f3b51ee44de28b6",
+    "src/native/workspace/inspector_templates.rs": "f9d406e4e59f86eb347d2294076513eb3e79546c",
+    "src/native/workspace/inspector_view.rs": "4963bbe080bad55d201a34101e74e4cec0d7b994",
     "src/native/workspace/integration.rs": "39bce216bbd454edf8e4bd4a729b0ef4cc1cc7cd",
+    "src/native/workspace/kube_icons.rs": "bc00ebd00d25de6d632763e0b1c21351fd865cd7",
     "src/native/workspace/layout.rs": "a3f502f436cce4e72191cafc39e0b931c622f47d",
     "src/native/workspace/log_review.rs": "01dfdcff39c5875d44a8527d90ae5bd9af9cbadf",
     "src/native/workspace/manager.rs": "b85d343192b59a02d48cfbf577d63a4565661ed8",
     "src/native/workspace/markdown.rs": "cb5c22bf40a34e71f97df0407dd196a26cec30a3",
+    "src/native/workspace/metric_icons.rs": "7d1ee33d965b455cdd132c271a10dbd1d0051837",
     "src/native/workspace/network.rs": "ffd6f372cebb9c78fdc7236dc70c1058a2e432dd",
-    "src/native/workspace/network_view.rs": "4dac4562926a4c24596c368e22aafb6c761628f3",
-    "src/native/workspace/node_actions.rs": "4ee91b0b4331a2bbb5f5e499bbbc456c9dea9460",
-    "src/native/workspace/node_actions_tests.rs": "5ea9d04cc395f424af4dc15c5c71ca171bfd77ab",
-    "src/native/workspace/node_actions_view.rs": "e35e9e8ce01f05772aceea7d1a7cc5d71a6b0edf",
+    "src/native/workspace/network_view.rs": "fe7d9676053198d8659f694fb19e9a8b355a4aa3",
+    "src/native/workspace/node_actions.rs": "ecd759cf703dbc5410a6ca90a8aa3ece0edc0d53",
+    "src/native/workspace/node_actions_tests.rs": "2fd64571b8409ebc56a8b9f92a5003f1f0396f3c",
+    "src/native/workspace/node_actions_view.rs": "02ad41241d4f0ab903aa6a3398268eba39cb30e2",
     "src/native/workspace/node_load.rs": "2c0fc90a71a74a20121d088e0fdeb299a7dcf60c",
-    "src/native/workspace/panels.rs": "1d147a9cf48b12243041cd80bdd851b5ea38acda",
-    "src/native/workspace/panes.rs": "afa27dab28fec05c4883fb1a318ebc351ff2fa5f",
-    "src/native/workspace/picker.rs": "6a0296a527a1a6e649e59a84b7d317beb6748611",
-    "src/native/workspace/readonly.rs": "57cb8795a95be4c16ab925d55fedf741ed856fae",
+    "src/native/workspace/panels.rs": "bdb34eb5ebec997fde11a26e122b81b39745d753",
+    "src/native/workspace/panes.rs": "dc0a8eb935378012c3baf975b44f2b56e31eae0f",
+    "src/native/workspace/picker.rs": "ab3e3d37edb08566253da85be9f979490c17900f",
+    "src/native/workspace/readonly.rs": "97affdb42a1de7b98fabcde640cb93e50c9b17d9",
     "src/native/workspace/reconnect.rs": "ec1a4a9f68f70016196920986086e0ae33d7ffbd",
     "src/native/workspace/report_links.rs": "64a0463931de0b81c758d8d203f06fea1188a0e0",
-    "src/native/workspace/reports.rs": "0ed4a684c8551cb6422ddaf9232971dba3ec7fdd",
+    "src/native/workspace/reports.rs": "38389270794f5dc066e7d224bbb5ad9b855c5a92",
     "src/native/workspace/reports_security.rs": "5f2bc61fc01a146b6a14364f289e7e6d4f514c79",
     "src/native/workspace/reports_security_tests.rs": "5b11e6fb79938d0fb62ba232c4dce96d84275320",
     "src/native/workspace/resilience.rs": "4c4d8a0d0224b063551e8bb1ee0ccb274ebf5481",
@@ -126,20 +151,23 @@
     "src/native/workspace/session.rs": "8aa02947ebebe32af40171455cebdb20e3a13a91",
     "src/native/workspace/sidebar.json": "5776e72f64215478b80dea0c6652cbcbd27a0077",
     "src/native/workspace/spaces.rs": "1556bc354e8f635ce1dc55bdc235c585abbfbaa7",
-    "src/native/workspace/spaces_model.rs": "a0228645f291e7b00b1c2918fd3e8058d6e0d21e",
-    "src/native/workspace/spaces_review.rs": "008e415fa79f305bbd55d76d63564966437d9c34",
-    "src/native/workspace/table_view.rs": "e97b5d6088c5d60f5ab128a8fc7c6899e0cc5b94",
+    "src/native/workspace/spaces_github.rs": "e5ae5a6ff4e749ec16ce2b2804cbde5f7b5c29f7",
+    "src/native/workspace/spaces_model.rs": "dcfabd6891cadccbe9dae7f49050ad3bdfbeec67",
+    "src/native/workspace/spaces_review.rs": "c3553b89653d36283791122be5aef372a75d6d0d",
+    "src/native/workspace/table_view.rs": "9ae957b2f683bd441c40362a8e13a64bdb700a3f",
     "src/native/workspace/terminal_search.rs": "761bbbaa5c5bd622af88d730c8b82452c7278d3e",
     "src/native/workspace/terminal_split.rs": "f93dc248663b301ef493e334e5cc86b216585760",
     "src/native/workspace/terminal_split_view.rs": "4f51dedbbf83788a6c8c28cf19fe3dd990815fbc",
-    "src/native/workspace/terminal_view.rs": "4fc450e446013072c3df96cd5f4d54578f5a5dc2",
+    "src/native/workspace/terminal_view.rs": "a4058cec89acd71b6e89022afb493465aa484fad",
     "src/native/workspace/tests.rs": "1506164eedf182dff13ee9e69371283fbd18a542",
-    "src/native/workspace/topology.rs": "87e59fad7db68d09609f7934940843269f8dd743",
+    "src/native/workspace/topology.rs": "2f9b59ada37bdc10760a3f27aea45cc6409ecda2",
+    "src/native/workspace/topology_layout.rs": "4403225997e24cd5eed6c446cd6670804a1a9054",
     "src/native/workspace/transport.rs": "259f0defff9c883389cfbe75b0e020c44d6c67bc",
-    "src/native/workspace/tree.rs": "58d60667931d1ba04c9375e83d04c34994f2bd16",
+    "src/native/workspace/tree.rs": "128d599d8c5258be980f5efc7dc8243dfb7d3967",
+    "src/native/workspace/updates.rs": "cd7be1f961292cc54eaa645d500187da5898bd1c",
     "src/native/workspace/upgrade.rs": "3e44da35f0231201fb77e9947d087ae352edecf1",
     "src/native/workspace/vclusters.rs": "928fc654b2cb488e81e97ef1f1721130d856238a",
-    "src/native/workspace/view.rs": "f9ad597248c82df66be4756d7a0b7b8d16c934e0",
+    "src/native/workspace/view.rs": "12276b52e9bc7e98002121f8f2e2b4ad16ea0ff2",
     "src/native/workspace/yaml.rs": "181c3b4fc4952af64a4061800ba9d8328db09fea"
   },
   "files": {
@@ -416,20 +444,20 @@
           "fn overview("
         ],
         [
-          "src/native/workspace/cluster_prompt.rs",
-          "fn card("
+          "src/native/workspace/panels.rs",
+          "overview-provider-{}"
         ],
         [
-          "src/native/workspace/argo_widget.rs",
-          "fn widget("
+          "src/native/workspace/kube_icons.rs",
+          "fn capacity("
         ]
       ],
-      "finding": "Counts, health, Argo and cluster questions are integrated. Resource distribution, event filters and top consumers are incomplete.",
+      "finding": "The dashboard shows provider art without substituting a provider for the current context. Fixtures cover four providers. Check long labels, hover state and measured geometry.",
       "check": "Compare All, Warnings and Normal filters during a stale dashboard update with metrics unavailable.",
       "owners": {
         "ClusterProviderIcon": [
-          "Missing",
-          "The dashboard header lacks the AWS, GCP, Azure and fallback globe switch even though the picker has those assets."
+          "Partial",
+          "The dashboard shows provider art without substituting a provider for the current context. Fixtures cover four providers. Check long labels, hover state and measured geometry."
         ],
         "ClusterDashboard": [
           "Partial",
@@ -628,14 +656,18 @@
         [
           "src/native/workspace/inspector_view.rs",
           "fn containers("
+        ],
+        [
+          "src/native/workspace/container_env.rs",
+          "fn disclosure("
         ]
       ],
-      "finding": "Container details include state, resources and image actions but omit the environment filter and detailed last termination explanation.",
+      "finding": "Per-container environment references, search, ten-row disclosure, expansion, collapse and UID changes are exercised. References stay unresolved. Clipboard effects and visual equivalence are unverified.",
       "check": "Expand a terminated container and compare OOMKilled, signal, duration and filtered environment entries.",
       "owners": {
         "EnvList": [
-          "Missing",
-          "There is no Pod container environment list with value filtering, Show all, Collapse and per-variable copy."
+          "Partial",
+          "Per-container environment references, search, ten-row disclosure, expansion, collapse and UID changes are exercised. References stay unresolved. Clipboard effects and visual equivalence are unverified."
         ],
         "ResourceDisplay": [
           "Partial",
@@ -1011,14 +1043,26 @@
     },
     "components/NodeShell.tsx": {
       "oid": "2aabcb0457d3cf89bd72c49c372a734041de1975",
-      "state": "Missing",
+      "state": "Partial",
       "anchors": [
         [
           "src/native/workspace/console.rs",
-          "fn begin_terminal("
+          "fn confirm_node_shell("
+        ],
+        [
+          "src/native/workspace/console.rs",
+          "fn node_session_block("
+        ],
+        [
+          "src/native/workspace/terminal_view.rs",
+          "node-session-review"
+        ],
+        [
+          "backend/main.go",
+          "h.HandleNodeExecWebSocket"
         ]
       ],
-      "finding": "The native shell creates a Pod exec request and has no node-targeted shell route.",
+      "finding": "An explicit node review checks the selected context and identity before using the authenticated node terminal handler. Reconnect returns to review. Demo and replacement guards are tested. Start, permission, lifetime and cleanup require disposable lab validation.",
       "check": "Select a Node and check the shell target and permission-denied path with a fake transport."
     },
     "components/OwnerLink.tsx": {
@@ -1208,19 +1252,19 @@
       "state": "Partial",
       "anchors": [
         [
-          "src/native/workspace/view.rs",
-          "fn dock("
+          "src/native/workspace/panes.rs",
+          "fn open_center_detail("
+        ],
+        [
+          "src/native/workspace/center.rs",
+          "fn detail_visible("
         ],
         [
           "src/native/workspace/panes.rs",
           "fn move_logs("
-        ],
-        [
-          "src/native/workspace/console.rs",
-          "fn begin_terminal("
         ]
       ],
-      "finding": "Rune moves logs to the center but lacks center tabs for node shells and Crossplane traces.",
+      "finding": "Move one inspector between the right side and the list pane, switch to the list and return by identity. Logs can move independently. Check multiple center details, drag placement, restoration, traces and terminal positioning.",
       "check": "Move a YAML editor, pod shell and Crossplane trace into a center pane and verify retained state.",
       "owners": {
         "BottomTabContent": [
@@ -1228,8 +1272,8 @@
           "Logs can move into the center pane but there is no corresponding center host for Node shell or trace tabs."
         ],
         "DetailTabContent": [
-          "Missing",
-          "Rune has no equivalent center detail tab carrying a deleted-resource flag."
+          "Partial",
+          "Move one inspector between the right side and the list pane, switch to the list and return by identity. Logs can move independently. Check multiple center details, drag placement, restoration, traces and terminal positioning."
         ]
       }
     },
@@ -1567,9 +1611,22 @@
     },
     "components/UpdateBanner.tsx": {
       "oid": "dda04f9acb85bf2d60884d1a1eb107d7711f7946",
-      "state": "Missing",
-      "anchors": [],
-      "finding": "No Rune updater banner handles update checks, download progress, installation or repeated failures.",
+      "state": "Partial",
+      "anchors": [
+        [
+          "src/native/workspace/panels.rs",
+          "fn release_banner("
+        ],
+        [
+          "src/native/workspace/updates.rs",
+          "fn check_releases("
+        ],
+        [
+          "backend/updates.go",
+          "func latestWorkspace("
+        ]
+      ],
+      "finding": "Manual native release checks under Appearance distinguish unavailable packages, a newer package, current, errors and repeated errors. There is no trusted install or restart path for this local build.",
       "check": "Simulate a timeout, download, restart-ready state and repeated failure leading to the reinstall link."
     },
     "components/WorkloadMetrics.tsx": {
@@ -1739,6 +1796,10 @@
         [
           "src/native/workspace/icons.rs",
           "pub static AI:"
+        ],
+        [
+          "src/native/workspace/chat_steps.rs",
+          "static TOOL:"
         ]
       ],
       "finding": "This shared SVG helper supplies sparkle and tool glyphs with no independent workflow.",
@@ -1749,8 +1810,8 @@
           "The generated AI glyph uses the same sparkle path and stroke width, so compare rasterization at small button sizes."
         ],
         "ToolIcon": [
-          "Missing",
-          "The assistant transcript lacks the 12-pixel wrench used for completed tool steps."
+          "Partial",
+          "The transcript uses a tool glyph for activity. Compare its strokes with the shared vector in Electron."
         ]
       }
     },
@@ -1871,19 +1932,23 @@
       "state": "Partial",
       "anchors": [
         [
-          "src/native/workspace/chat_evidence.rs",
-          "fn finding("
+          "src/native/workspace/chat_inline.rs",
+          "fn inline("
         ],
         [
-          "src/native/workspace/chat_evidence.rs",
-          "fn steps("
-        ],
-        [
-          "src/native/workspace/markdown.rs",
+          "src/native/workspace/chat_inline.rs",
           "fn markdown("
+        ],
+        [
+          "src/native/workspace/chat_steps.rs",
+          "fn thinking("
+        ],
+        [
+          "src/native/workspace/chat_steps.rs",
+          "fn group("
         ]
       ],
-      "finding": "Read-only Markdown, findings and tool statuses render in the transcript. Inline formatting, reasoning disclosures and event interleaving still differ.",
+      "finding": "Inline emphasis, code, resource links, tables and grouped progress render from a transcript. Thinking shows timing and safe activity only. Test live provider shapes and link wrapping.",
       "check": "Render a fixture with a failed tool call, a resource link and a root cause card.",
       "owners": {
         "Ref": [
@@ -1891,8 +1956,8 @@
           "Finding references open only when they belong to the same cluster and valid resource."
         ],
         "Inline": [
-          "Missing",
-          "The transcript lacks inline bold text, code spans and recognition of resource references inside code."
+          "Partial",
+          "Inline emphasis, code, resource links, tables and grouped progress render from a transcript. Thinking shows timing and safe activity only. Test live provider shapes and link wrapping."
         ],
         "Markdown": [
           "Partial",
@@ -1903,8 +1968,8 @@
           "Activity pairs tool results in order and shows timing. Inputs and outputs are not expandable."
         ],
         "ThinkingStep": [
-          "Missing",
-          "There is no expandable Thinking section for an agent activity event."
+          "Partial",
+          "Inline emphasis, code, resource links, tables and grouped progress render from a transcript. Thinking shows timing and safe activity only. Test live provider shapes and link wrapping."
         ],
         "FindingsCard": [
           "Partial",
@@ -1922,18 +1987,18 @@
       "anchors": [
         [
           "src/native/workspace/chat_view.rs",
+          "fn thread("
+        ],
+        [
+          "src/native/workspace/chat_steps.rs",
+          "fn running_line("
+        ],
+        [
+          "src/native/workspace/chat_view.rs",
           "fn composer("
-        ],
-        [
-          "src/native/workspace/actions.rs",
-          "fn chat_request("
-        ],
-        [
-          "src/native/workspace/log_review.rs",
-          "fn start_log_review("
         ]
       ],
-      "finding": "Send, stop and redacted log previews are available. YAML attachments and failed-turn recovery are incomplete.",
+      "finding": "Running state has elapsed time and continuity on streaming updates. Expand long messages and check draft guards. Live streaming, editing and approvals need broader coverage.",
       "check": "Fail an attachment read and verify Review failed request restores a draft without sending.",
       "owners": {
         "ToolActivity": [
@@ -1961,8 +2026,8 @@
           "Enter sends and Shift Enter inserts a newline but the draft has no Add suggested resource action."
         ],
         "RunningLine": [
-          "Missing",
-          "The native Stop control has no accompanying Working line with a live elapsed timer."
+          "Partial",
+          "Running state has elapsed time and continuity on streaming updates. Expand long messages and check draft guards. Live streaming, editing and approvals need broader coverage."
         ],
         "ChatComposer": [
           "Partial",
@@ -2139,8 +2204,8 @@
       "state": "Partial",
       "anchors": [
         [
-          "src/native/workspace/health.rs",
-          "fn case_actions("
+          "src/native/workspace/health_parts.rs",
+          "fn issue_actions("
         ],
         [
           "src/native/workspace/health_state.rs",
@@ -2660,20 +2725,20 @@
       "state": "Partial",
       "anchors": [
         [
-          "src/native/workspace/inspector_view.rs",
-          "fn properties("
+          "src/native/workspace/inspector_smart.rs",
+          "fn expandable_complex_value("
         ],
         [
-          "src/native/workspace/inspector_view.rs",
+          "src/native/workspace/inspector_smart.rs",
           "fn specification("
         ]
       ],
-      "finding": "Native property rendering lacks general recursive expansion and masked secret reveal controls.",
+      "finding": "Nested specification groups and named items can be expanded. Rune limits each page to 48 entries and hides sensitive fields. Compare long content and inline layout.",
       "check": "Compare an expandable JSON field and ensure secret copy is unavailable until Show value.",
       "owners": {
         "ExpandableComplexValue": [
-          "Missing",
-          "The native inspector lacks this recursive preview with field counts and independent expansion of nested maps and arrays."
+          "Partial",
+          "Nested specification groups and named items can be expanded. Rune limits each page to 48 entries and hides sensitive fields. Compare long content and inline layout."
         ],
         "SmartValue": [
           "Partial",
@@ -2724,15 +2789,19 @@
       "state": "Partial",
       "anchors": [
         [
-          "src/native/workspace/center.rs",
-          "fn detail_header("
+          "src/native/workspace/table_view.rs",
+          "fn lost("
         ],
         [
-          "src/native/workspace/view.rs",
-          "fn detail("
+          "src/native/state.rs",
+          "pub lost_selection:"
+        ],
+        [
+          "src/native/workspace/center.rs",
+          "fn detail_header("
         ]
       ],
-      "finding": "Native detail controls include logs, editing and pinning but lack the Crossplane trace action.",
+      "finding": "The inspector closes on lost identity and a scoped status offers dismissal or explicit selection of a replacement. Test reconnect timing and linked inspectors in every dock.",
       "check": "Check eligible resource actions and deleted previews in both list and detail tabs.",
       "owners": {
         "HelmReleaseDetailView": [
@@ -2740,8 +2809,8 @@
           "Helm details have a dedicated native panel without this lazy tab route and its release skeleton for center and detail modes."
         ],
         "TabStatusBanner": [
-          "Missing",
-          "No inspector banner distinguishes deletion from recreation under the same resource name."
+          "Partial",
+          "The inspector closes on lost identity and a scoped status offers dismissal or explicit selection of a replacement. Test reconnect timing and linked inspectors in every dock."
         ],
         "TabContent": [
           "Partial",
@@ -3036,19 +3105,23 @@
       "state": "Partial",
       "anchors": [
         [
+          "src/native/workspace/inspector_helm.rs",
+          "fn skeleton_line("
+        ],
+        [
+          "src/native/workspace/inspector_helm.rs",
+          "fn history_skeleton("
+        ],
+        [
+          "src/native/workspace/inspector_helm.rs",
+          "fn code_block_skeleton("
+        ],
+        [
           "src/native/workspace/helm_view.rs",
           "fn history("
-        ],
-        [
-          "src/native/workspace/helm_view.rs",
-          "(\"resources\", \"Managed Resources\")"
-        ],
-        [
-          "src/native/workspace/helm.rs",
-          "fn helm_review("
         ]
       ],
-      "finding": "History, values, manifest and reviewed changes exist but managed resources are rendered as plain text.",
+      "finding": "Static skeletons cover pending history, values and manifest. Failed and empty reads stay distinct. The tab strip and loading animation differ.",
       "check": "Select a managed object and verify cluster, API kind, namespace and editor handoff.",
       "owners": {
         "CodeBlock": [
@@ -3060,16 +3133,16 @@
           "History, values, manifest and reviewed changes exist but managed resources are rendered as plain text."
         ],
         "SkeletonLine": [
-          "Missing",
-          "The pending Helm panel lacks the width-controlled placeholder spans used in its detail sections."
+          "Partial",
+          "Static skeletons cover pending history, values and manifest. Failed and empty reads stay distinct. The tab strip and loading animation differ."
         ],
         "HistorySkeleton": [
-          "Missing",
-          "Loading history does not preserve the three revision rows with placeholder dates and statuses."
+          "Partial",
+          "Static skeletons cover pending history, values and manifest. Failed and empty reads stay distinct. The tab strip and loading animation differ."
         ],
         "CodeBlockSkeleton": [
-          "Missing",
-          "The values and manifest loaders have no placeholder title and six lines of varying widths."
+          "Partial",
+          "Static skeletons cover pending history, values and manifest. Failed and empty reads stay distinct. The tab strip and loading animation differ."
         ]
       }
     },
@@ -3304,7 +3377,7 @@
       "state": "Partial",
       "anchors": [
         [
-          "src/native/workspace/inspector_view.rs",
+          "src/native/workspace/inspector_smart.rs",
           "fn specification("
         ]
       ],
@@ -3483,9 +3556,17 @@
         [
           "src/native/workspace/cost_finops.rs",
           "fn cost_badge("
+        ],
+        [
+          "src/native/workspace/cost_visuals.rs",
+          "fn sparkline("
+        ],
+        [
+          "src/native/workspace/cost_visuals.rs",
+          "fn breakdown("
         ]
       ],
-      "finding": "Monthly prices include hourly and daily hints plus an unavailable state. Check price breakdown and inline utilization.",
+      "finding": "The expanded breakdown labels estimates. The sparkline requires actual points which default FinOps reports lack. Test populated history, currency, and compact widths.",
       "check": "Check CPU, memory and storage breakdowns, source tooltips and missing prices.",
       "owners": {
         "CostBadge": [
@@ -3497,12 +3578,12 @@
           "Monthly prices include hourly and daily hints plus an unavailable state. Check price breakdown and inline utilization."
         ],
         "CostSparkline": [
-          "Missing",
-          "There is no inline sparkline in this implementation."
+          "Partial",
+          "The expanded breakdown labels estimates. The sparkline requires actual points which default FinOps reports lack. Test populated history, currency, and compact widths."
         ],
         "CostBreakdownBar": [
-          "Missing",
-          "Inline cost proportions do not have a dedicated bar."
+          "Partial",
+          "The expanded breakdown labels estimates. The sparkline requires actual points which default FinOps reports lack. Test populated history, currency, and compact widths."
         ],
         "PricingSourceBadge": [
           "Partial",
@@ -3829,8 +3910,8 @@
       "state": "Partial",
       "anchors": [
         [
-          "src/native/workspace/health.rs",
-          "fn case_actions("
+          "src/native/workspace/health_parts.rs",
+          "fn issue_actions("
         ]
       ],
       "finding": "Audit findings and checks link into investigation and CIS views. Verify system namespace filters, exception handling and exports.",
@@ -3933,44 +4014,52 @@
       "state": "Partial",
       "anchors": [
         [
-          "src/native/workspace/reports.rs",
-          "fn status("
+          "src/native/workspace/health_parts.rs",
+          "fn score_ring("
         ],
         [
-          "src/native/workspace/reports.rs",
-          "fn description("
+          "src/native/workspace/health_parts.rs",
+          "fn empty("
+        ],
+        [
+          "src/native/workspace/health_parts.rs",
+          "fn reference("
+        ],
+        [
+          "src/native/workspace/health_parts.rs",
+          "fn issue_actions("
         ]
       ],
-      "finding": "Severity colors and expanded messages exist without the score ring, grouped object selector or snippet actions.",
+      "finding": "Score rings, reset after no matches, grouped issue selection, resource links, log handoff and AI preview have fixture coverage. Session-only cases and live investigations differ.",
       "check": "Select an Affected object and verify Copy snippet targets the displayed fix.",
       "owners": {
         "ScoreRing": [
-          "Missing",
-          "Numeric audit scores appear without the circular progress indicator or its accessible score label."
+          "Partial",
+          "Score rings, reset after no matches, grouped issue selection, resource links, log handoff and AI preview have fixture coverage. Session-only cases and live investigations differ."
         ],
         "SeverityDot": [
           "Partial",
           "The native severity dot uses the report palette but lacks the severity title on hover."
         ],
         "RefLink": [
-          "Missing",
-          "Issue and finding references are displayed as text without opening the namespaced object."
+          "Partial",
+          "Score rings, reset after no matches, grouped issue selection, resource links, log handoff and AI preview have fixture coverage. Session-only cases and live investigations differ."
         ],
         "FixSnippet": [
           "Partial",
           "Expanded findings can show fix text but lack Copy snippet and Open in YAML editor."
         ],
         "IssueActions": [
-          "Missing",
-          "The issue view has no container-specific Logs, Inspect, Save investigation or Prepare fix actions."
+          "Partial",
+          "Score rings, reset after no matches, grouped issue selection, resource links, log handoff and AI preview have fixture coverage. Session-only cases and live investigations differ."
         ],
         "IssueRow": [
           "Partial",
           "Rows expand to a message and hint without an affected-object selector, trend or Copy issue message."
         ],
         "HealthEmpty": [
-          "Missing",
-          "A result count replaces dedicated empty, filtered-out and failed states with recovery actions."
+          "Partial",
+          "Score rings, reset after no matches, grouped issue selection, resource links, log handoff and AI preview have fixture coverage. Session-only cases and live investigations differ."
         ],
         "UnavailableNote": [
           "Partial",
@@ -4175,15 +4264,15 @@
           "fn groups("
         ],
         [
-          "src/native/workspace/icons.rs",
-          "pub static GROUP_EDIT:"
+          "src/native/workspace/picker.rs",
+          "static GROUP_FOLDER:"
         ],
         [
-          "src/native/workspace/picker.rs",
-          "static GROUP_DELETE:"
+          "src/native/workspace/icons.rs",
+          "pub static GROUP_EDIT:"
         ]
       ],
-      "finding": "The picker has edit, delete, save and cancel icons. Compare stroke widths, sizes and hover states.",
+      "finding": "Group editing uses the FolderIcon path. It was present in the picker before this pass. Native size, stroke and state behavior still need direct comparison.",
       "check": "Compare group edit, move, reset, delete and drag handles side by side.",
       "owners": {
         "PlusIcon": [
@@ -4211,8 +4300,8 @@
           "Check the bottom movement control where Rune shows a text arrow and omits the disabled last-row state."
         ],
         "FolderIcon": [
-          "Missing",
-          "The folder glyph is absent between the disclosure arrow and the group name."
+          "Partial",
+          "Group editing uses the FolderIcon path. It was present in the picker before this pass. Native size, stroke and state behavior still need direct comparison."
         ],
         "EditIcon": [
           "Unverified",
@@ -4245,19 +4334,23 @@
       "state": "Partial",
       "anchors": [
         [
+          "src/native/workspace/kube_icons.rs",
+          "fn registered("
+        ],
+        [
+          "src/native/workspace/kube_icons.rs",
+          "fn catalog("
+        ],
+        [
+          "src/native/workspace/kube_icons.rs",
+          "fn capacity("
+        ],
+        [
           "src/native/workspace/picker.rs",
           "fn resource_icon("
-        ],
-        [
-          "src/native/workspace/center.rs",
-          "fn kind_icon("
-        ],
-        [
-          "src/native/workspace/tree.rs",
-          "static VIRTUAL:"
         ]
       ],
-      "finding": "Native resource mappings cover core kinds but lack dedicated glyphs for some kinds such as vertical autoscalers and admission webhooks.",
+      "finding": "Additional Kubernetes art is registered and appears in the API catalog, overview and resource tree. Sixteen typed rows have fixture coverage. Verify inferred custom kinds, unsupported logos and sizing.",
       "check": "Check fallback behavior and the 16-unit strokes for uncommon resource kinds.",
       "owners": {
         "Svg": [
@@ -4305,12 +4398,12 @@
           "Check that the autoscaler’s small hexagon and sideways arrows fit beside a long resource name."
         ],
         "VerticalPodAutoscalerIcon": [
-          "Missing",
-          "The vertical autoscaler’s up and down arrow paths are absent from the native resource icon set."
+          "Partial",
+          "Additional Kubernetes art is registered and appears in the API catalog, overview and resource tree. Sixteen typed rows have fixture coverage. Verify inferred custom kinds, unsupported logos and sizing."
         ],
         "PodDisruptionBudgetIcon": [
-          "Missing",
-          "No umbrella glyph is registered for disruption budgets in the native kind mapping."
+          "Partial",
+          "Additional Kubernetes art is registered and appears in the API catalog, overview and resource tree. Sixteen typed rows have fixture coverage. Verify inferred custom kinds, unsupported logos and sizing."
         ],
         "ServiceIcon": [
           "Unverified",
@@ -4401,24 +4494,24 @@
           "Check the puzzle outline at the custom resource category and definition row sizes."
         ],
         "MutatingWebhookIcon": [
-          "Missing",
-          "The native registry lacks the two opposing arrows used for mutating webhooks."
+          "Partial",
+          "Additional Kubernetes art is registered and appears in the API catalog, overview and resource tree. Sixteen typed rows have fixture coverage. Verify inferred custom kinds, unsupported logos and sizing."
         ],
         "ValidatingWebhookIcon": [
-          "Missing",
-          "The square validation checkmark is absent from native admission webhook mappings."
+          "Partial",
+          "Additional Kubernetes art is registered and appears in the API catalog, overview and resource tree. Sixteen typed rows have fixture coverage. Verify inferred custom kinds, unsupported logos and sizing."
         ],
         "CertificateIcon": [
-          "Missing",
-          "The single-certificate rosette used by certificate request rows has no native vector entry."
+          "Partial",
+          "Additional Kubernetes art is registered and appears in the API catalog, overview and resource tree. Sixteen typed rows have fixture coverage. Verify inferred custom kinds, unsupported logos and sizing."
         ],
         "IssuerIcon": [
-          "Missing",
-          "No native issuer stamp matches the namespaced cert-manager kind."
+          "Partial",
+          "Additional Kubernetes art is registered and appears in the API catalog, overview and resource tree. Sixteen typed rows have fixture coverage. Verify inferred custom kinds, unsupported logos and sizing."
         ],
         "ClusterIssuerIcon": [
-          "Missing",
-          "The cluster issuer’s stamp and scope ring combination is absent from the native pack."
+          "Partial",
+          "Additional Kubernetes art is registered and appears in the API catalog, overview and resource tree. Sixteen typed rows have fixture coverage. Verify inferred custom kinds, unsupported logos and sizing."
         ],
         "OverviewIcon": [
           "Unverified",
@@ -4465,8 +4558,8 @@
           "Check the Storage drive indicator and slot line against the rounded case."
         ],
         "RbacIcon": [
-          "Missing",
-          "The Kubernetes padlock geometry used for secret store and RBAC categories is missing from native mappings."
+          "Partial",
+          "Additional Kubernetes art is registered and appears in the API catalog, overview and resource tree. Sixteen typed rows have fixture coverage. Verify inferred custom kinds, unsupported logos and sizing."
         ],
         "ClusterIcon": [
           "Unverified",
@@ -4477,12 +4570,12 @@
           "The sidebar has the virtual cluster glyph. Check its geometry and match the virtual tab treatment."
         ],
         "PackageIcon": [
-          "Missing",
-          "The native icon registry lacks the box used for APIService and package fallbacks."
+          "Partial",
+          "Additional Kubernetes art is registered and appears in the API catalog, overview and resource tree. Sixteen typed rows have fixture coverage. Verify inferred custom kinds, unsupported logos and sizing."
         ],
         "FolderIcon": [
-          "Missing",
-          "The resource pack’s folder for AppProject rows is absent from native kind lookup."
+          "Partial",
+          "Additional Kubernetes art is registered and appears in the API catalog, overview and resource tree. Sixteen typed rows have fixture coverage. Verify inferred custom kinds, unsupported logos and sizing."
         ],
         "ResourceIcon": [
           "Unverified",
@@ -4497,32 +4590,32 @@
           "Compare endpoint dots and the curved connection on HTTPRoute and GRPCRoute rows."
         ],
         "MonitorIcon": [
-          "Missing",
-          "The pulse-line glyph for monitoring kinds and metric settings is absent from the native pack."
+          "Partial",
+          "Additional Kubernetes art is registered and appears in the API catalog, overview and resource tree. Sixteen typed rows have fixture coverage. Verify inferred custom kinds, unsupported logos and sizing."
         ],
         "CpuIcon": [
-          "Missing",
-          "The dashboard lacks the nested processor squares and contact pins for CPU cards."
+          "Partial",
+          "Additional Kubernetes art is registered and appears in the API catalog, overview and resource tree. Sixteen typed rows have fixture coverage. Verify inferred custom kinds, unsupported logos and sizing."
         ],
         "MemoryIcon": [
-          "Missing",
-          "The dashboard memory module symbol with bottom contacts is absent from the native asset set."
+          "Partial",
+          "Additional Kubernetes art is registered and appears in the API catalog, overview and resource tree. Sixteen typed rows have fixture coverage. Verify inferred custom kinds, unsupported logos and sizing."
         ],
         "ArchiveIcon": [
-          "Missing",
-          "There is no matching box-and-lid symbol for the backup, snapshot and archive fallbacks."
+          "Partial",
+          "Additional Kubernetes art is registered and appears in the API catalog, overview and resource tree. Sixteen typed rows have fixture coverage. Verify inferred custom kinds, unsupported logos and sizing."
         ],
         "ClockIcon": [
           "Partial",
           "A chrome clock exists but native lease and schedule mappings omit the Kubernetes clock variant."
         ],
         "PipelineIcon": [
-          "Missing",
-          "Workflow and task rows lack the connected pair of boxes and directional pipeline arrow."
+          "Partial",
+          "Additional Kubernetes art is registered and appears in the API catalog, overview and resource tree. Sixteen typed rows have fixture coverage. Verify inferred custom kinds, unsupported logos and sizing."
         ],
         "PersonIcon": [
-          "Missing",
-          "The user and identity fallback has no matching head-and-shoulders vector."
+          "Partial",
+          "Additional Kubernetes art is registered and appears in the API catalog, overview and resource tree. Sixteen typed rows have fixture coverage. Verify inferred custom kinds, unsupported logos and sizing."
         ],
         "TopologyIcon": [
           "Unverified",
@@ -4597,15 +4690,23 @@
       "state": "Partial",
       "anchors": [
         [
-          "src/native/workspace/inspector_view.rs",
-          "inspect-image-{name}"
+          "src/native/workspace/inspector_images.rs",
+          "fn workload_images("
+        ],
+        [
+          "src/native/workspace/inspector_images.rs",
+          "fn inspect_image_button("
+        ],
+        [
+          "src/native/workspace/inspector_templates.rs",
+          "fn template_images("
         ],
         [
           "src/native/workspace/images.rs",
-          "fn inspect_image("
+          "fn inspect_template_image("
         ]
       ],
-      "finding": "Pod container actions validate the image and container but workload template images do not expose Inspect.",
+      "finding": "Pod status image IDs and six template kinds can open an image tab with a scoped return target. Registry lookups, multi-architecture images and replacement timing still need validation.",
       "check": "Exercise a deployment and CronJob with init images, service accounts and pull-secret references using a fake service.",
       "owners": {
         "InspectImageButton": [
@@ -4613,8 +4714,8 @@
           "A Pod image opens a scoped tab, so verify repeated clicks reuse it and the same image on another Pod opens separately."
         ],
         "WorkloadImagesSection": [
-          "Missing",
-          "Deployment and CronJob template containers lack the Images group with per-image Inspect controls and init badges."
+          "Partial",
+          "Pod status image IDs and six template kinds can open an image tab with a scoped return target. Registry lookups, multi-architecture images and replacement timing still need validation."
         ]
       }
     },
@@ -4691,7 +4792,7 @@
           "fn detail("
         ],
         [
-          "src/native/workspace/inspector_view.rs",
+          "src/native/workspace/inspector_smart.rs",
           "fn specification("
         ]
       ],
@@ -4788,48 +4889,56 @@
       "state": "Partial",
       "anchors": [
         [
-          "src/native/workspace/icons.rs",
-          "pub static PLUG:"
+          "src/native/workspace/metric_icons.rs",
+          "fn selector("
         ],
         [
-          "src/native/workspace/panels.rs",
-          "fn metrics("
+          "src/native/workspace/metric_icons.rs",
+          "fn series("
+        ],
+        [
+          "src/native/workspace/metric_icons.rs",
+          "fn state("
+        ],
+        [
+          "src/native/workspace/inspector_charts.rs",
+          "fn controls("
         ]
       ],
-      "finding": "The unavailable state has a plug glyph but metric controls are text-only.",
+      "finding": "Series selectors, range, refresh, settings and zoom reset use the native artwork. Presets, empty and loading states and tenant context differ from custom dates and provider-specific errors.",
       "check": "Compare CPU, memory, network and disk glyphs plus custom range and zoom icons.",
       "owners": {
         "ClockIcon": [
-          "Missing",
-          "The preset range buttons lack the clock glyph that opens the custom time dialog."
+          "Partial",
+          "Series selectors, range, refresh, settings and zoom reset use the native artwork. Presets, empty and loading states and tenant context differ from custom dates and provider-specific errors."
         ],
         "RefreshIcon": [
-          "Missing",
-          "The chart panel uses a text-only Refresh control without the curved-arrow glyph."
+          "Partial",
+          "Series selectors, range, refresh, settings and zoom reset use the native artwork. Presets, empty and loading states and tenant context differ from custom dates and provider-specific errors."
         ],
         "ResetZoomIcon": [
-          "Missing",
-          "No magnifier-minus control appears after zoom because the native chart does not support zoom."
+          "Partial",
+          "Series selectors, range, refresh, settings and zoom reset use the native artwork. Presets, empty and loading states and tenant context differ from custom dates and provider-specific errors."
         ],
         "GearIcon": [
-          "Missing",
-          "The chart toolbar has no gear button for Monitoring settings."
+          "Partial",
+          "Series selectors, range, refresh, settings and zoom reset use the native artwork. Presets, empty and loading states and tenant context differ from custom dates and provider-specific errors."
         ],
         "WaveformIcon": [
-          "Missing",
-          "The missing-provider state lacks the waveform illustration."
+          "Partial",
+          "Series selectors, range, refresh, settings and zoom reset use the native artwork. Presets, empty and loading states and tenant context differ from custom dates and provider-specific errors."
         ],
         "UnpluggedIcon": [
           "Unverified",
           "Rune has the matching crossed plug paths in its demo, so compare the 22-pixel glyph and background in both themes."
         ],
         "KeyIcon": [
-          "Missing",
-          "The Mimir tenant prompt and its key symbol are absent from the chart."
+          "Partial",
+          "Series selectors, range, refresh, settings and zoom reset use the native artwork. Presets, empty and loading states and tenant context differ from custom dates and provider-specific errors."
         ],
         "SearchIcon": [
-          "Missing",
-          "No provider detection view displays the large search glyph while detection is pending."
+          "Partial",
+          "Series selectors, range, refresh, settings and zoom reset use the native artwork. Presets, empty and loading states and tenant context differ from custom dates and provider-specific errors."
         ]
       }
     },
@@ -4898,36 +5007,52 @@
       "state": "Partial",
       "anchors": [
         [
-          "src/native/workspace/inspector_view.rs",
-          "fn specification("
+          "src/native/workspace/inspector_network_view.rs",
+          "fn object_link("
         ],
         [
-          "src/native/workspace/inspector_view.rs",
-          "area(\"inspect-forwards\""
+          "src/native/workspace/inspector_network_view.rs",
+          "fn rules("
+        ],
+        [
+          "src/native/workspace/inspector_network_view.rs",
+          "fn direction("
+        ],
+        [
+          "src/native/workspace/inspector_network_view.rs",
+          "fn resource_body("
+        ],
+        [
+          "src/native/workspace/inspector_network_view.rs",
+          "fn policy_body("
+        ],
+        [
+          "src/native/workspace/inspector_network.rs",
+          "fn sync_network_inspector("
         ]
       ],
-      "finding": "The pod Network section lists addresses and forwards without ingress or egress policy analysis.",
+      "finding": "Inspection covers Services, ports, selected workloads, policies, isolation, peers and prefilled paths across eight kinds. Rune stacks linked rows. Check live policy results and cross-subject fold behavior.",
       "check": "Expand What can reach it and follow a selecting policy to Namespace coverage.",
       "owners": {
         "Link": [
-          "Missing",
-          "The inspector does not render clickable Service, peer workload or policy names in network analysis."
+          "Partial",
+          "Inspection covers Services, ports, selected workloads, policies, isolation, peers and prefilled paths across eight kinds. Rune stacks linked rows. Check live policy results and cross-subject fold behavior."
         ],
         "Rules": [
-          "Missing",
-          "Rule numbers, peer expressions, ports and matching workload counts are absent."
+          "Partial",
+          "Inspection covers Services, ports, selected workloads, policies, isolation, peers and prefilled paths across eight kinds. Rune stacks linked rows. Check live policy results and cross-subject fold behavior."
         ],
         "Direction": [
-          "Missing",
-          "There is no isolation summary with peer links, truncation notices and external address ranges."
+          "Partial",
+          "Inspection covers Services, ports, selected workloads, policies, isolation, peers and prefilled paths across eight kinds. Rune stacks linked rows. Check live policy results and cross-subject fold behavior."
         ],
         "ResourceBody": [
-          "Missing",
-          "No exposure report resolves target ports or links from endpoint readiness to prefilled path checks."
+          "Partial",
+          "Inspection covers Services, ports, selected workloads, policies, isolation, peers and prefilled paths across eight kinds. Rune stacks linked rows. Check live policy results and cross-subject fold behavior."
         ],
         "PolicyBody": [
-          "Missing",
-          "NetworkPolicy details lack selected workloads, explicit deny-all states and Namespace coverage navigation."
+          "Partial",
+          "Inspection covers Services, ports, selected workloads, policies, isolation, peers and prefilled paths across eight kinds. Rune stacks linked rows. Check live policy results and cross-subject fold behavior."
         ],
         "NetworkInspectorSection": [
           "Partial",
@@ -5112,9 +5237,17 @@
         [
           "src/native/workspace/cost_evidence.rs",
           "fn render("
+        ],
+        [
+          "src/native/workspace/cost_output.rs",
+          "fn preview("
+        ],
+        [
+          "src/native/workspace/cost_output.rs",
+          "fn copy_block("
         ]
       ],
-      "finding": "Independent evidence reads retain list state during scenario changes. Check long history and clipboard actions.",
+      "finding": "Scenario choices update repository prompts, patch YAML, command previews and paired HPA targets. No command execution. Startup boost output, VPA details and clipboard feedback need work.",
       "check": "Check presets, candidate limits, copyable change formats, dismissal with a reason and undo.",
       "owners": {
         "EvidenceSheet": [
@@ -5126,8 +5259,8 @@
           "Independent evidence reads retain list state during scenario changes. Check long history and clipboard actions."
         ],
         "CopyBlock": [
-          "Missing",
-          "Copyable evidence snippets need a separate clipboard implementation."
+          "Partial",
+          "Scenario choices update repository prompts, patch YAML, command previews and paired HPA targets. No command execution. Startup boost output, VPA details and clipboard feedback need work."
         ]
       }
     },
@@ -5358,14 +5491,26 @@
         [
           "src/native/workspace/spaces_review.rs",
           "fn repository("
+        ],
+        [
+          "src/native/workspace/spaces_github.rs",
+          "fn render("
+        ],
+        [
+          "src/native/workspace/spaces_model.rs",
+          "fn space_github("
+        ],
+        [
+          "backend/spaces_github.go",
+          "func githubRead("
         ]
       ],
-      "finding": "Browse files, status and revisions. GitHub sign-in and PR creation are unavailable.",
+      "finding": "Local checkout identity and the active system GitHub CLI account are checked before PR and file review. Missing in-app device sign-in, secondary profiles, remote checkouts and PR creation.",
       "check": "Use a fake GitHub CLI to test cancellation, revision filtering and source selection without a sign-in.",
       "owners": {
         "SignIn": [
-          "Missing",
-          "Signing in to GitHub from a repository is unavailable."
+          "Partial",
+          "Local checkout identity and the active system GitHub CLI account are checked before PR and file review. Missing in-app device sign-in, secondary profiles, remote checkouts and PR creation."
         ],
         "Revisions": [
           "Partial",
@@ -5536,32 +5681,44 @@
           "fn canvas("
         ],
         [
-          "src/native/workspace/graph.rs",
-          "fn card("
+          "src/native/workspace/topology_layout.rs",
+          "fn health_bar("
+        ],
+        [
+          "src/native/workspace/topology_layout.rs",
+          "fn frame("
+        ],
+        [
+          "src/native/workspace/topology_layout.rs",
+          "fn dependencies("
+        ],
+        [
+          "src/native/workspace/topology_layout.rs",
+          "fn group_summary("
         ]
       ],
-      "finding": "The native canvas offers drag, fit and zoom controls without edge hover highlighting or directional node selection.",
+      "finding": "Application lanes, pod groups, health bars, resource chips and overflow open real members by UID. Routing and search differ from Electron. Group-level logs need work.",
       "check": "Hover an edge and navigate adjacent nodes with the arrow keys before opening one with Enter.",
       "owners": {
         "HealthBar": [
-          "Missing",
-          "The native canvas has no segmented health bar for aggregated Pod groups inside a graph card."
+          "Partial",
+          "Application lanes, pod groups, health bars, resource chips and overflow open real members by UID. Routing and search differ from Electron. Group-level logs need work."
         ],
         "TopologyCard": [
           "Partial",
           "Cards handle focus, selection and neighbor expansion without grouped Pod counts, missing-resource labels or hidden-neighbor counts."
         ],
         "SatelliteChip": [
-          "Missing",
-          "The graph lacks compact satellite resource chips with a missing flag."
+          "Partial",
+          "Application lanes, pod groups, health bars, resource chips and overflow open real members by UID. Routing and search differ from Electron. Group-level logs need work."
         ],
         "MoreChip": [
-          "Missing",
-          "There is no overflow chip reporting the number of additional satellite resources."
+          "Partial",
+          "Application lanes, pod groups, health bars, resource chips and overflow open real members by UID. Routing and search differ from Electron. Group-level logs need work."
         ],
         "LaneFrame": [
-          "Missing",
-          "The canvas lacks application lane headers summarizing resource counts and failing or degraded members."
+          "Partial",
+          "Application lanes, pod groups, health bars, resource chips and overflow open real members by UID. Routing and search differ from Electron. Group-level logs need work."
         ],
         "Canvas": [
           "Partial",
@@ -5725,15 +5882,19 @@
       "state": "Partial",
       "anchors": [
         [
+          "src/native/workspace/table_view.rs",
+          "fn printer_value("
+        ],
+        [
           "src/native/workspace/view.rs",
           "fn resource_row("
         ],
         [
-          "src/native/workspace/resources.rs",
-          "fn status("
+          "src/native/inventory.rs",
+          "pub struct PrinterCell"
         ]
       ],
-      "finding": "Rune renders status and readiness in selected typed tables.",
+      "finding": "Typed Gateway watch rows display supplied booleans, unknowns, dates and empty fields. Additional data is available in metadata. Arbitrary catalog rows remain metadata-only.",
       "check": "Compare initialization failures, waiting containers, restart thresholds and printer badges.",
       "owners": {
         "StatusBadge": [
@@ -5749,8 +5910,8 @@
           "A readiness value exists. Confirm denominator, unknown values and per-container readiness."
         ],
         "PrinterValueBadge": [
-          "Missing",
-          "Custom resource printer columns have no matching tone and tooltip rendering."
+          "Partial",
+          "Typed Gateway watch rows display supplied booleans, unknowns, dates and empty fields. Additional data is available in metadata. Arbitrary catalog rows remain metadata-only."
         ]
       }
     },

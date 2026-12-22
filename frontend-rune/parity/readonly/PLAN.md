@@ -1,6 +1,6 @@
 # Read-only desktop transition plan
 
-Compare Electron at 8c80f71 (0.9.1) with the native Rune workspace starting at d4068de. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
+The [current review](status-014.md) compares Electron 0.9.2 at `dd6e982` with the Rune workspace at `c9093ce`. The initial baseline used Electron 0.9.1 at `8c80f71` and native `d4068de`. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
 
 ## Scope and isolation
 

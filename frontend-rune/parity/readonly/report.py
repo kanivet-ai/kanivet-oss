@@ -109,6 +109,9 @@ samples = ''.join(
 pairs = sorted(frames,key=lambda f:-f['over8']/f['pixels'])
 buttons = ''.join(f'<option value="{f["id"]}">{f["id"]} · {f["over8"] / f["pixels"]:.2%} over 8</option>' for f in pairs)
 pixel_rows = ''.join(f'<tr><td>{f["id"]}</td><td>{f["changed"]/f["pixels"]:.3%}</td><td>{f["over8"]/f["pixels"]:.3%}</td></tr>' for f in pairs)
+regions = {r['id']: r.get('regions', []) for r in pairs}
+table('regions.csv', ['Frame','Rank','Left pixel','Top pixel','Over 8 of 14400 pixels'],
+      ((name,rank,r['x'],r['y'],r['over8']) for name,rs in regions.items() for rank,r in enumerate(rs,1)))
 review_counts = Counter(v['state'] for v in review['files'].values())
 assert all(x['id'].replace('.','').replace('-','').isalnum() for x in frames)
 components = sorted((row['state'],file,row['finding']) for file,row in review['files'].items())
@@ -139,6 +142,7 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <style>
 *{{box-sizing:border-box}}body{{margin:0 auto;max-width:1220px;padding:38px 4vw 100px;color:#192c33;background:#f6f7f4;font:16px/1.53 -apple-system,BlinkMacSystemFont,Arial,sans-serif}}h1,h2,h3{{letter-spacing:-.03em;line-height:1.13}}h1{{font-size:clamp(34px,4vw,54px);max-width:850px;margin:16px 0}}h2{{margin:34px 0 14px;padding-top:22px;border-top:1px solid #c9d6d3;font-size:26px}}a{{color:#075b74;text-underline-offset:3px}}small,.muted{{color:#49656f}}strong{{font-weight:620}}p{{max-width:85ch}}.eyebrow{{font-size:12px;letter-spacing:1.6px;color:#116861;font-weight:bold}}.stats,.photos{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:14px}}.stats div{{background:white;border:1px solid #d5dfdc;border-radius:10px;padding:14px}}.stats b{{display:block;font-weight:600;font-size:32px;line-height:1.4}}section{{overflow-x:auto}}table{{border-collapse:collapse;width:100%;font-size:14px}}td,th{{text-align:left;padding:8px 11px;border-bottom:1px solid #d8e0de}}th{{font-size:13px;font-weight:600;background:#e8efec}}select{{font:inherit;background:white;color:inherit;padding:8px;border:1px solid #aebebd;border-radius:6px;max-width:100%}}img{{display:block;width:100%;margin:7px 0;border-radius:6px}}.photos{{margin-top:16px}}li{{margin:7px 0}}summary{{cursor:pointer;font-weight:600}}code{{font-size:13px}}
 .swipe{{position:relative;overflow:hidden;border:1px solid #d2dcd8;border-radius:10px;aspect-ratio:8/5;background:#101923}}.swipe img{{display:block;width:100%;height:100%;position:absolute;inset:0}}.swipe #front{{clip-path:inset(0 50% 0 0)}}.swipe #divider{{position:absolute;left:50%;height:100%;width:2px;background:#fcba74}}.drag{{display:flex;gap:14px;align-items:center;margin:14px 0}}.drag input{{flex:1;accent-color:#147264}}.mask img{{display:block;width:100%;height:auto;border-radius:10px}}.mask summary{{cursor:pointer;font-weight:600}}.swipe img,.mask img{{max-width:none}}
+.swipe{{cursor:crosshair;touch-action:pan-y}}.lens{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;font-size:13px;font-weight:600}}.lens div div{{margin-top:5px;width:100%;aspect-ratio:1;border:1px solid #879aa1;border-radius:6px;image-rendering:pixelated;background-size:2400% 1500%;background-repeat:no-repeat}}.spot-row{{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:15px 0}}.spot-row select{{width:auto;max-width:100%;margin:0}}#position{{font-variant-numeric:tabular-nums;font-size:13px}}
 </style>
 <div class="eyebrow">KANIVET / NATIVE DESKTOP &nbsp; • &nbsp; OFFLINE REVIEW</div>
 <h1>What changed when we clicked</h1>
@@ -167,7 +171,7 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <li><strong>Visual follow-up.</strong> Review the largest differences first. The More menu now opens under the button and preserves extra native shortcuts below a divider. Check attachment previews, the fix chooser, composer spacing and Compare.</li>
 </ol>
 <p><strong>Source review</strong> · {len(components)} Electron files · {' · '.join(f'{v} {escape(k.lower())}' for k,v in sorted(review_counts.items()))}. <a href="components.csv">Open the component backlog</a>.{source_link}</p>
-<details><summary>Show the {review_counts['Missing']} files with missing workflows</summary><table><thead><tr><th>Electron source</th><th>Outstanding work</th></tr></thead><tbody>{missing}</tbody></table></details>
+<details {'' if review_counts['Missing'] else 'hidden'}><summary>Show the {review_counts['Missing']} files with missing workflows</summary><table><thead><tr><th>Electron source</th><th>Outstanding work</th></tr></thead><tbody>{missing}</tbody></table></details>
 <p>Partial files can also contain missing controls. The component report tracks each named renderer separately. No entire application workflow has been certified from these counts.</p>
 <h2>Pointer replay results</h2>
 <p>{states['failed']} failed · {states['preexisting']} already true · {states['blocked']} blocked · {states['preserved']} focus checks with preserved content · {states['observed']} clicks without a verified transition · {states['disabled']} disabled-state checks without clicks.</p>
@@ -179,6 +183,10 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <select aria-label="Screen to compare" id="state">{buttons}</select>
 <div class="drag"><b>Electron</b><input aria-label="Electron and Rune split position" type="range" id="split" min="0" max="100" step="0.1" value="50"><b>Rune</b></div>
 <div class="swipe"><img id="back" alt="Rune comparison"><img id="front" alt="Electron comparison"><span id="divider"></span></div>
+<h3>Inspect a 120 × 120 pixel region</h3>
+<p>Choose one of the three most changed regions, or click the large image to inspect any spot. Coordinates start at the upper left of the original PNG. The rankings use a fixed grid of 360 regions and the same threshold as the full image. <a href="regions.csv">Download the ranked regions</a></p>
+<div class="spot-row"><select id="spot" aria-label="Region to inspect"></select><output id="position" aria-live="polite"></output></div>
+<div class="lens"><div>Electron<div id="lens-el"></div></div><div>Rune<div id="lens-ru"></div></div><div>Difference<div id="lens-delta"></div></div></div>
 <details class="mask"><summary>Show changed pixels</summary><p>Coral marks differences above eight levels in at least one channel. Blue-gray marks smaller changes. Identical pixels are dark. Open the map for the original resolution.</p>
 <a id="delta"><img alt="Pixel difference map"></a></details>
 <div class="photos">
@@ -202,8 +210,33 @@ split.oninput = () => {{
  document.getElementById('front').style.clipPath='inset(0 '+(100-Number(split.value))+'% 0 0)';
  document.getElementById('divider').style.left=split.value+'%';
 }};
+const regions = {json.dumps(regions)};
+const spot=document.getElementById('spot');
+const preview=document.querySelector('.swipe');
+function inspectAt(x,y) {{
+ x=Math.max(0,Math.min(2760,Math.round(x)));
+ y=Math.max(0,Math.min(1680,Math.round(y)));
+ document.getElementById('position').textContent='x '+x+' – '+(x+119)+'   ·   y '+y+' – '+(y+119);
+ for (const id of ['el','ru','delta']) {{
+  const lens=document.getElementById('lens-'+id);
+  lens.style.backgroundImage='url("'+document.getElementById(id).getAttribute('href')+'")';
+  lens.style.backgroundPosition=(100*x/2760)+'% '+(100*y/1680)+'%';
+ }}
+}}
+spot.onchange=()=>{{
+ const r=regions[dropdown.value][Number(spot.value)];
+ if(r) inspectAt(r.x,r.y);
+}};
+preview.onclick=e=>{{
+ const b=preview.getBoundingClientRect();
+ spot.selectedIndex=-1;
+ inspectAt((e.clientX-b.left)/b.width*2880-60,(e.clientY-b.top)/b.height*1800-60);
+}};
 function update() {{
  show();
+ const ranked=regions[dropdown.value];
+ spot.replaceChildren(...ranked.map((r,i)=>new Option('Region '+(i+1)+' · '+(100*r.over8/14400).toFixed(1)+'% over 8',i)));
+ if(ranked.length)spot.onchange();else inspectAt(1380,840);
  document.getElementById('front').src=document.getElementById('el').href;
  document.getElementById('back').src=document.getElementById('ru').href;
 }}
