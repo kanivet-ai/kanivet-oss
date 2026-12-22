@@ -2,6 +2,9 @@ use super::*;
 use crate::inspection::Link;
 use serde_json::Value;
 
+#[path = "inspector_rbac.rs"]
+mod inspector_rbac;
+
 fn section(s: &Workspace, key: &'static str, name: &str, svg: &'static Icon, p: P) -> El {
     let id = if key == "metadata" {
         key.into()
@@ -43,10 +46,29 @@ pub(super) fn properties(s: &Workspace, item: &Item, p: P) -> El {
     let divider = || line(p);
     body = body.child(metadata(s, data, Some(item), p));
     let kind = d.current().kind;
-    if kind != POD {
+    let rbac = kind.2 == "rbac.authorization.k8s.io";
+    if rbac {
+        if s.selected_rbac().is_none() {
+            return body.child(label(
+                "Resource changed. Refresh the list.",
+                12.,
+                500.,
+                p.red,
+            ));
+        }
+        let binding = matches!(kind.3, "RoleBinding" | "ClusterRoleBinding");
+        let detail = if binding {
+            inspector_rbac::binding(s, data, p)
+        } else {
+            inspector_rbac::role(s, data, p)
+        };
+        body = body
+            .child(detail)
+            .child(inspector_rbac::probe(s, binding, p));
+    } else if kind != POD {
         body = body.child(section(s, "resource", kind.3, center::kind_icon(kind), p));
     }
-    if kind != POD && s.section_open("resource") {
+    if kind != POD && !rbac && s.section_open("resource") {
         let mut card = group();
         if kind.1 == "configmaps" {
             let mut keys: Vec<_> = ["data", "binaryData"]
@@ -416,93 +438,16 @@ fn paragraph(content: &str, ink: Color) -> El {
         .wrap()
 }
 fn matrix(s: &Workspace, v: &Value, p: P) -> El {
-    let query = &s.grid.inspection.permission_query;
     let mut body = col().w_full().gap(4.).py(8.);
-    for warning in list(v, "warnings") {
-        body = body.child(paragraph(warning.as_str().unwrap_or_default(), p.orange));
-    }
     for risk in list(v, "risks") {
         body = body.child(paragraph(
             &format!("{} · {}", val(risk, "title"), val(risk, "detail")),
             p.orange,
         ));
     }
-    body = body.child(
-        field(query, "permission-search", "Filter permissions…", p, 26.)
-            .on_edit(|s: &mut Workspace| &mut s.grid.inspection.permission_query),
-    );
-    let filter = query.text.to_lowercase();
-    let mut count = 0;
-    for r in list(v, "rows") {
-        let group = val(r, "group");
-        let mut name = val(r, "resource").to_string();
-        if !group.is_empty() {
-            name.push('.');
-            name.push_str(group)
-        }
-        let Some(cells) = r["cells"].as_object() else {
-            continue;
-        };
-        let verbs = cells
-            .iter()
-            .filter(|(_, cell)| cell["allowed"] == true)
-            .map(|(verb, cell)| {
-                if cell["limited"] == true {
-                    format!("{verb} (limited)")
-                } else {
-                    verb.clone()
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        if verbs.is_empty() || !format!("{name} {verbs}").to_lowercase().contains(&filter) {
-            continue;
-        }
-        count += 1;
-        body = body
-            .child(line(p))
-            .child(paragraph(&name, p.fg))
-            .child(paragraph(&verbs, p.sub));
-    }
-    for grant in list(v, "nonResourceURLs") {
-        let value = format!(
-            "{} · {}",
-            val(grant, "url"),
-            list(grant, "verbs")
-                .iter()
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
-        if value.to_lowercase().contains(&filter) {
-            body = body.child(paragraph(&value, p.fg));
-            count += 1;
-        }
-    }
-    if count == 0 {
-        body = body.child(paragraph(
-            if filter.is_empty() {
-                "No permissions found"
-            } else {
-                "No matches"
-            },
-            p.sub,
-        ));
-    }
-    for b in list(v, "bindings") {
-        body = body.child(line(p)).child(paragraph(
-            &format!(
-                "{} → {} · {}",
-                val(&b["binding"], "name"),
-                val(&b["role"], "name"),
-                val(b, "scope")
-            ),
-            if b["roleMissing"] == true {
-                p.orange
-            } else {
-                p.sub
-            },
-        ));
+    body = body.child(inspector_rbac::matrix_view(s, v, p));
+    for warning in list(v, "warnings") {
+        body = body.child(paragraph(warning.as_str().unwrap_or_default(), p.orange));
     }
     body
 }
@@ -884,6 +829,16 @@ pub(super) fn linked(s: &Workspace, link: &Link, p: P, w: f32) -> El {
         );
     let mut body = col().w_full().px(14.).gap(6.);
     match &s.grid.inspection.data {
+        Some(Ok(v)) if matches!(link.kind.as_str(), "Role" | "ClusterRole") => {
+            body = body
+                .child(inspector_rbac::role(s, v, p))
+                .child(inspector_rbac::probe(s, false, p));
+        }
+        Some(Ok(v)) if matches!(link.kind.as_str(), "RoleBinding" | "ClusterRoleBinding") => {
+            body = body
+                .child(inspector_rbac::binding(s, v, p))
+                .child(inspector_rbac::probe(s, true, p));
+        }
         Some(Ok(v)) => {
             body = body.child(metadata(s, v, None, p));
             if link.kind == "ServiceAccount" {

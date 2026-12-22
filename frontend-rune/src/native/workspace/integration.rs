@@ -706,7 +706,7 @@ fn live() {
         }
     }
     assert_ne!(rt.state.desk.inventory.rows["shop/checkout-api"].uid, uid);
-    for kind in KINDS.into_iter().skip(1) {
+    for kind in resources::SEEDED.into_iter().skip(1) {
         if kind.1 == "services" {
             click(&mut rt, "networking");
         }

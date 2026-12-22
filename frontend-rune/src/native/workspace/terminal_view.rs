@@ -47,11 +47,15 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
                 t.resize(w, h)
             }
         })
-        .on_press(|_: &mut Workspace, tx: &mut rune::Tx| tx.focus("terminal-screen", false))
-        .on_key_preview(|s: &mut Workspace, e: &rune::KeyEvent, _: &mut rune::Tx| {
-            s.panel.console.as_mut().is_some_and(|t| t.key(e))
+        .on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
+            let open = s.panel.console.as_ref().is_some_and(|t| t.find.is_some());
+            tx.focus(if open { FIELD } else { "terminal-screen" }, false)
         });
+    let mut marks = vec![0; usize::from(cols)];
     for y in 0..rows {
+        if let Some(find) = &t.find {
+            find.marks(screen, y, &mut marks)
+        }
         let mut x = 0;
         while x < cols {
             let Some(first) = screen.cell(y, x) else {
@@ -64,6 +68,15 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
             if first.inverse() ^ cursor(x) {
                 std::mem::swap(&mut fg, &mut bg);
             }
+            let mark = marks[usize::from(x)];
+            let backdrop = match mark {
+                2 => {
+                    fg = 0x171719;
+                    p.orange
+                }
+                1 => p.blue.alpha(0.35),
+                _ => rgb(bg),
+            };
             let start = x;
             let mut run = String::new();
             while x < cols {
@@ -73,6 +86,7 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
                     || cell.inverse() != first.inverse()
                     || cell.bold() != first.bold()
                     || cursor(start) != cursor(x)
+                    || mark != marks[usize::from(x)]
                 {
                     break;
                 }
@@ -85,12 +99,12 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
                 }
                 x += 1;
             }
-            if bg != 0x171719 || !run.trim().is_empty() {
+            if mark != 0 || bg != 0x171719 || !run.trim().is_empty() {
                 surface = surface.child(
                     row()
                         .absolute(9. + start as f32 * 8., 6. + y as f32 * 17.)
                         .size((x - start) as f32 * 8., 17.)
-                        .fill(rgb(bg))
+                        .fill(backdrop)
                         .center_y()
                         .child(mono(
                             &run,
@@ -101,6 +115,9 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
                 )
             }
         }
+    }
+    if let Some(find) = &t.find {
+        surface = surface.child(search_popover(find, p));
     }
     let container = t.container.clone();
     let mut controls = bar()
@@ -116,6 +133,19 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
             500.,
             p.sub,
         ))
+        .child(
+            area("terminal-search", "Search in Terminal", p)
+                .help("Search in Terminal (Ctrl+F)")
+                .size(26., 26.)
+                .center()
+                .fill(if t.find.is_some() { p.ctrl } else { CLEAR })
+                .child(pic(
+                    &i::SEARCH,
+                    15.,
+                    if t.find.is_some() { p.blue } else { p.sub },
+                ))
+                .on_press(toggle),
+        )
         .child(
             button("scroll-up", "Page up", p).on_press(|s: &mut Workspace| {
                 if let Some(t) = s.panel.console.as_mut() {
@@ -143,5 +173,221 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
                 .on_press(move |s: &mut Workspace| s.begin_terminal(container.clone())),
         )
     }
-    fill().gap(8.).child(surface).child(controls)
+    fill()
+        .gap(8.)
+        .on_key_preview(route)
+        .child(surface)
+        .child(controls)
 }
+
+use console::search::Find;
+
+const FIELD: &str = "terminal-find";
+
+fn toggle(s: &mut Workspace, tx: &mut rune::Tx) {
+    if let Some(t) = s.panel.console.as_mut() {
+        t.toggle_find();
+        if t.find.is_none() {
+            tx.focus("terminal-screen", false);
+        }
+    }
+}
+
+fn route(s: &mut Workspace, e: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    let Some(t) = s.panel.console.as_mut() else {
+        return false;
+    };
+    if console::search::shortcut(e) || (t.find.is_some() && e.key == Key::Escape) {
+        toggle(s, tx);
+        return true;
+    }
+    if tx.focused() == Some(FIELD) && e.key == Key::Enter && t.find.is_some() {
+        t.move_find(e.mods.shift);
+        return true;
+    }
+    tx.focused() == Some("terminal-screen") && t.key(e)
+}
+
+fn search_popover(find: &Find, p: P) -> El {
+    let status = find.status();
+    let info_width = (status.len() as f32 * 6.).max(44.);
+    let input = field(&find.query, FIELD, "Find...", p, 22.)
+        .on_mount_any(|tx| tx.focus(FIELD, false))
+        .on_edit_opt(|s: &mut Workspace| Some(&mut s.panel.console.as_mut()?.find.as_mut()?.query))
+        .on_input_change(|s: &mut Workspace, _| {
+            if let Some(t) = s.panel.console.as_mut() {
+                t.refresh_find(true)
+            }
+        });
+    let mut options = row().padding(2.).gap(1.).fill(p.ctrl).radius(6.);
+    for (key, title, help, svg, enabled) in [
+        (
+            "find-case",
+            "Match Case",
+            "Match Case - When enabled, 'main' will not match 'Main'",
+            &CASE_ICON,
+            find.case,
+        ),
+        (
+            "find-word",
+            "Match Whole Word",
+            "Match Whole Word - When enabled, 'main' will not match 'mainly'",
+            &WORD_ICON,
+            find.word,
+        ),
+        (
+            "find-regex",
+            "Use Regular Expression",
+            "Use Regular Expression - Enable regex patterns like 'ma.*' to match 'main', 'make', etc.",
+            &REGEX_ICON,
+            find.regex,
+        ),
+    ] {
+        options = options.child(
+            area(key, title, p)
+                .help(help)
+                .size(22., 18.)
+                .center()
+                .radius(4.)
+                .fill(if enabled { p.card } else { CLEAR })
+                .box_shadow(tab_shadow(enabled, p))
+                .child(pic(svg, 12., if enabled { p.fg } else { p.sub }))
+                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                    if let Some(t) = s.panel.console.as_mut()
+                        && let Some(find) = t.find.as_mut()
+                    {
+                        match key {
+                            "find-case" => find.case = !find.case,
+                            "find-word" => find.word = !find.word,
+                            _ => find.regex = !find.regex,
+                        }
+                        t.refresh_find(true);
+                        tx.focus(FIELD, false)
+                    }
+                }),
+        );
+    }
+    let mut actions = row().gap(2.);
+    for (key, title, help, icon, prev) in [
+        (
+            "find-prev",
+            "Previous match",
+            "Previous match (Shift+Enter)",
+            &i::UP_MATCH,
+            true,
+        ),
+        (
+            "find-next",
+            "Next match",
+            "Next match (Enter)",
+            &i::DOWN_MATCH,
+            false,
+        ),
+    ] {
+        let button = area(key, title, p)
+            .help(help)
+            .size(22., 22.)
+            .center()
+            .radius(5.)
+            .child(pic(icon, 13., p.sub))
+            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                if let Some(t) = s.panel.console.as_mut() {
+                    t.move_find(prev);
+                    tx.focus(FIELD, false);
+                }
+            });
+        actions = actions.child(if find.has_results() {
+            button
+        } else {
+            button.disabled(true).opacity(0.4)
+        });
+    }
+    actions = actions.child(
+        area("find-close", "Close search", p)
+            .help("Close search (Escape)")
+            .size(22., 22.)
+            .center()
+            .radius(5.)
+            .child(pic(&i::X, 13., p.sub))
+            .on_press(toggle),
+    );
+    let mut overlay = row()
+        .key("terminal-find-bar")
+        .h(34.)
+        .w(352. + info_width)
+        .min_w(0.)
+        .shrink()
+        .center_y()
+        .gap(6.)
+        .padding(6.)
+        .radius(10.)
+        .fill(p.card)
+        .box_shadow(rune::Shadow {
+            y: 5.,
+            blur: 17.,
+            color: Color::BLACK.alpha(if p.dark { 0.4 } else { 0.14 }),
+            ..Default::default()
+        })
+        .child(
+            row()
+                .grow(1.)
+                .min_w(0.)
+                .h(22.)
+                .center_y()
+                .px(8.)
+                .radius(6.)
+                .fill(p.ctrl)
+                .box_shadow(rune::Shadow {
+                    spread: 3.,
+                    color: p.blue.alpha(0.35),
+                    ..Default::default()
+                })
+                .child(input),
+        )
+        .child(
+            label(
+                status,
+                11.,
+                400.,
+                if find.has_results() { p.sub } else { p.dim },
+            )
+            .w(info_width)
+            .key("terminal-find-count"),
+        )
+        .child(options)
+        .child(actions);
+    if let Some(key) = find.refresh_key() {
+        // Coalesce all terminal packets received in one frame into one re-scan.
+        overlay = overlay.child(
+            el().absolute(0., 0.)
+                .key(key)
+                .on_mount(|s: &mut Workspace, _| {
+                    if let Some(t) = s.panel.console.as_mut() {
+                        t.refresh_find(false)
+                    }
+                }),
+        );
+    }
+    row()
+        .absolute(0., 8.)
+        .w_full()
+        .px(12.)
+        .child(space())
+        .child(overlay)
+}
+// Radix UI Icons 1.3.2, under the MIT license in parity/LICENSE-Radix.
+static CASE_ICON: Icon = Icon {
+    name: "kanivet-terminal-CASE",
+    view: 15.,
+    body: r###"<g fill="none"><path d="M3.68979 2.75C3.89667 2.74979 4.08232 2.87701 4.15679 3.07003L7.36662 11.39C7.46602 11.6477 7.33774 11.9371 7.0801 12.0365C6.82247 12.1359 6.53304 12.0076 6.43365 11.75L5.3825 9.02537H2.01133L0.966992 11.749C0.868128 12.0068 0.578964 12.1357 0.321126 12.0369C0.0632878 11.938 -0.0655864 11.6488 0.0332774 11.391L3.22344 3.07099C3.29751 2.87782 3.4829 2.75021 3.68979 2.75ZM3.69174 4.64284L5.05458 8.17537H2.33724L3.69174 4.64284ZM10.8989 5.20703C9.25818 5.20703 8.00915 6.68569 8.00915 8.60972C8.00915 10.6337 9.35818 12.0124 10.8989 12.0124C11.7214 12.0124 12.5744 11.6692 13.1543 11.0219V11.53C13.1543 11.7785 13.3557 11.98 13.6043 11.98C13.8528 11.98 14.0543 11.7785 14.0543 11.53V5.72C14.0543 5.47147 13.8528 5.27 13.6043 5.27C13.3557 5.27 13.1543 5.47147 13.1543 5.72V6.22317C12.6054 5.60095 11.7924 5.20703 10.8989 5.20703ZM13.1543 9.79823V7.30195C12.7639 6.58101 11.9414 6.05757 11.0868 6.05757C10.1088 6.05757 9.03503 6.96581 9.03503 8.60955C9.03503 10.1533 10.0088 11.1615 11.0868 11.1615C11.9701 11.1615 12.7719 10.4952 13.1543 9.79823Z" fill="currentColor" fill-rule="evenodd" clip-rule="evenodd"></path></g>"###,
+};
+static WORD_ICON: Icon = Icon {
+    name: "kanivet-terminal-WORD",
+    view: 15.,
+    body: r###"<g fill="none"><path d="M2 4.5C2 4.22386 2.22386 4 2.5 4H12.5C12.7761 4 13 4.22386 13 4.5C13 4.77614 12.7761 5 12.5 5H2.5C2.22386 5 2 4.77614 2 4.5ZM4 7.5C4 7.22386 4.22386 7 4.5 7H10.5C10.7761 7 11 7.22386 11 7.5C11 7.77614 10.7761 8 10.5 8H4.5C4.22386 8 4 7.77614 4 7.5ZM3 10.5C3 10.2239 3.22386 10 3.5 10H11.5C11.7761 10 12 10.2239 12 10.5C12 10.7761 11.7761 11 11.5 11H3.5C3.22386 11 3 10.7761 3 10.5Z" fill="currentColor" fill-rule="evenodd" clip-rule="evenodd"></path></g>"###,
+};
+static REGEX_ICON: Icon = Icon {
+    name: "kanivet-terminal-REGEX",
+    view: 15.,
+    body: r###"<g fill="none"><path d="M9.96424 2.68571C10.0668 2.42931 9.94209 2.13833 9.6857 2.03577C9.4293 1.93322 9.13832 2.05792 9.03576 2.31432L5.03576 12.3143C4.9332 12.5707 5.05791 12.8617 5.3143 12.9642C5.5707 13.0668 5.86168 12.9421 5.96424 12.6857L9.96424 2.68571ZM3.85355 5.14646C4.04882 5.34172 4.04882 5.6583 3.85355 5.85356L2.20711 7.50001L3.85355 9.14646C4.04882 9.34172 4.04882 9.6583 3.85355 9.85356C3.65829 10.0488 3.34171 10.0488 3.14645 9.85356L1.14645 7.85356C0.951184 7.6583 0.951184 7.34172 1.14645 7.14646L3.14645 5.14646C3.34171 4.9512 3.65829 4.9512 3.85355 5.14646ZM11.1464 5.14646C11.3417 4.9512 11.6583 4.9512 11.8536 5.14646L13.8536 7.14646C14.0488 7.34172 14.0488 7.6583 13.8536 7.85356L11.8536 9.85356C11.6583 10.0488 11.3417 10.0488 11.1464 9.85356C10.9512 9.6583 10.9512 9.34172 11.1464 9.14646L12.7929 7.50001L11.1464 5.85356C10.9512 5.6583 10.9512 5.34172 11.1464 5.14646Z" fill="currentColor" fill-rule="evenodd" clip-rule="evenodd"></path></g>"###,
+};

@@ -45,6 +45,9 @@ pub enum Update {
     Discovery(u64, Response),
     Reset(String),
     Ready(Vec<String>),
+    // Keep availability and names atomic. An early Ready must never restore a
+    // context before the app knows it is disabled.
+    ContextIndex(Vec<String>, Vec<String>),
     Namespace(u64, Response),
     Details(u64, Response),
     Events(u64, Response),
@@ -62,6 +65,7 @@ impl Update {
             Self::Discovery(..)
             | Self::Counts(..)
             | Self::Ready(_)
+            | Self::ContextIndex(..)
             | Self::Reset(_)
             | Self::Operation(..)
             | Self::Console(..) => None,
@@ -211,11 +215,15 @@ impl Api {
             .header("Content-Type", "application/json")
             .config()
             .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(if path == "workspace/helm" {
-                360
-            } else {
-                32
-            })))
+            .timeout_global(Some(Duration::from_secs(
+                if path.starts_with("cluster/login?") {
+                    210
+                } else if path == "workspace/helm" {
+                    360
+                } else {
+                    32
+                },
+            )))
             .build()
             .send(serde_json::to_vec(&body).map_err(|_| "Could not encode the request")?),
             Method::Get | Method::Delete => (if method == Method::Get {
@@ -267,8 +275,15 @@ impl Api {
                 .unwrap_or_else(|| status.to_string()))
         }
     }
-    fn clusters(&self) -> Result<Vec<String>, String> {
+    fn clusters(&self) -> Result<(Vec<String>, Vec<String>), String> {
         let res = self.get("clusters")?;
+        let disabled = res["clusters"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|row| row["disabled"] == true)
+            .filter_map(|row| row["name"].as_str().map(str::to_owned))
+            .collect();
         let mut names = res["clusters"]
             .as_array()
             .into_iter()
@@ -277,7 +292,7 @@ impl Api {
             .collect::<Vec<_>>();
         names.sort();
         names.dedup();
-        Ok(names)
+        Ok((names, disabled))
     }
     fn listen(
         &self,
@@ -420,8 +435,11 @@ fn supervise(input: Receiver<Request>, events: Updates) {
             Ok((process, api, clusters))
         });
         let failure = result.as_ref().err().cloned();
-        if let Ok((mut process, api, clusters)) = result {
-            if events.send(Update::Ready(clusters)).is_err() {
+        if let Ok((mut process, api, (clusters, disabled))) = result {
+            if events
+                .send(Update::ContextIndex(clusters, disabled))
+                .is_err()
+            {
                 return;
             }
             let mut _counts = None;

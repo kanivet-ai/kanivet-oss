@@ -1,6 +1,6 @@
 # Kanivet Workspace preview
 
-This experimental client includes icons, adapted interface elements and an adapted build of the Go services from Kanivet OSS 8c80f71. The SVG paths are extracted by parity/icons.mjs. See LICENSE-Kanivet and LICENSE-Radix. Terminal emulation uses vt100 and vte. See LICENSE-vt100 and LICENSE-vte-MIT.
+This experimental client includes icons, adapted interface elements and an adapted build of the Go services from Kanivet OSS d1089ef. The SVG paths are extracted by parity/icons.mjs. See LICENSE-Kanivet and LICENSE-Radix. Terminal emulation uses vt100 and vte. See LICENSE-vt100 and LICENSE-vte-MIT.
 
 Rune and rune-kit-core come from anomalyco/rune at 295c17c77be13f6477935de0b390af7b1debc760 (MIT). See LICENSE-Rune.
 https://github.com/anomalyco/rune/tree/295c17c77be13f6477935de0b390af7b1debc760

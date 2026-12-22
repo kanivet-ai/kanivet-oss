@@ -1102,7 +1102,7 @@ fn settings(s: &Workspace, p: P) -> El {
                 s.sidebar = None;
                 s.inspector = None;
                 s.dock = None;
-                s.resize = [0.; 12]
+                s.resize.fill(0.)
             },
         ));
     }

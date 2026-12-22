@@ -1,0 +1,71 @@
+"""Capture known read-only fixture journeys in Rune. No live startup or Go process."""
+import json
+import os
+from pathlib import Path
+import subprocess as sp
+import tempfile
+
+from run import ROOT, OUT
+
+# Frame id -> starting scene, reviewed clicks, a required final landmark.
+PAIRS = {
+    'groups.form': ('picker', 'picker-tab-1 new-group', 'group-name'),
+    'groups.quick': ('picker', 'picker-tab-1 new-group cancel-group picker-tab-0', 'choice-demo-west'),
+    'cloud.open': ('picker', 'picker-tab-2', 'source-aws-demo-east'),
+    'accounts.open': ('pods', 'accounts', 'add-portal'),
+    'shortcuts.open': ('pods', 'toggle-controls shortcuts', 'shortcut-search'),
+    'shortcuts.close': ('pods', 'toggle-controls shortcuts close-shortcuts', 'shortcuts'),
+    'accounts.cancel': ('pods', 'accounts add-portal cancel-portal', 'add-portal'),
+    'shell.search': ('pods', 'toggle-controls toggle-controls find', 'command-input'),
+    'new-tab.dismiss': ('pods', 'new-tab cancel', 'active-list'),
+    'pane-horizontal.open': ('pods', 'split-h', 'list-1-close-pane'),
+    'pane-vertical.open': ('pods', 'split-v', 'list-1-close-pane'),
+    'selection.remove': ('pods', 'select-all select-all check-0 check-0', 'res-platform/auth-685b47d9-dlfch'),
+    'compare.open': ('pods', 'check-0 check-1 bulk-actions option-3', 'includeMetadata'),
+    'inspector.more': ('detail', 'more', 'edit-yaml'),
+    'chat.review': ('detail', 'ask review-context', 'review-context'),
+    'topology.open': ('detail', 'topology', 'node-0'),
+    'dock.close': ('detail', 'logs close-dock', 'inspector'),
+    'review.review-spaces-dismiss': ('logs', 'review dismiss-log-review review-spaces dismiss-log-review', 'log-container'),
+}
+
+
+def main():
+    binary = Path(os.environ.get('KANIVET_NATIVE_BIN', ROOT/'target/release/kanivet-workspace')).resolve()
+    reference = json.loads((OUT/'electron.json').read_text())
+    native = json.loads((OUT/'native.json').read_text())
+    seen = {x['key'] for x in native['results'] if x['status'] == 'passed' and x['width'] == 1440}
+    baseline = {x['id'] for x in reference['results'] if x['status'] == 'passed'}
+    dest = OUT/'native-shots'
+    dest.mkdir(exist_ok=True)
+    (OUT/'pixels.json').unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(dir=OUT) as tmp:
+        lab = Path(tmp).resolve()
+        env = dict(HOME=str(lab), TMPDIR=str(lab), KUBECONFIG=str(lab/'absent'),
+                   PATH='/usr/bin:/bin', LANG='en_US.UTF-8', RUNE_CPU_FIRST='only',
+                   KANIVET_WORKSPACE_DEMO='1')
+        profile = f"""(version 1) (allow default) (deny network*) (deny process-fork)
+            (deny file-write*) (allow file-write* (subpath {json.dumps(str(lab))}))"""
+        for name, (scene, clicks, landmark) in PAIRS.items():
+            assert name in baseline and (OUT/'electron-shots'/f'{name}.png').is_file(), name
+            assert set(clicks.split()) <= seen, (name, set(clicks.split()) - seen)
+            actions = [dict(t=round(.25 + .35*i, 2), type='click', key=k)
+                       for i, k in enumerate(clicks.split())]
+            (lab/'steps.json').write_text(json.dumps(actions))
+            cmd = ['/usr/bin/sandbox-exec', '-p', profile, binary, '--scene', scene+'-dark',
+                   '--script', 'steps.json', '--size', '1440x900', '--scale', '2',
+                   '--at', str(round(actions[-1]['t'] + 1, 2)),
+                   '--tree', name+'.json', '--snap', name+'.png']
+            sp.run(cmd, env=env, cwd=lab, check=True, timeout=60)
+            elements = json.loads((lab/f'{name}.json').read_text())['elements']
+            keys = {el.get('key') for el in elements}
+            if landmark not in keys:
+                raise RuntimeError(f'{name} missing {landmark} in {list(keys)[:30]}')
+            (lab/f'{name}.png').replace(dest/f'{name}.png')
+        exe = Path(os.environ.get('ELECTRON_BIN', ROOT.parent/'frontend/node_modules/.bin/electron')).absolute()
+        sp.run([exe, '--force-color-profile=srgb', ROOT/'parity/readonly/diff.cjs', '--frames', *PAIRS],
+               cwd=lab, env={**env, 'PATH': os.environ['PATH']}, check=True, timeout=120)
+
+
+if __name__ == '__main__':
+    main()

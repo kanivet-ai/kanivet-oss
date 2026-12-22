@@ -30,6 +30,13 @@ pub struct State {
     full: bool,
 }
 
+#[cfg(test)]
+impl State {
+    pub(crate) fn tools_visible(&self) -> bool {
+        self.tools
+    }
+}
+
 fn access(v: &Value) -> &'static str {
     if v["enabled"] != true {
         return "";

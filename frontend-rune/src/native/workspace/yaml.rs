@@ -444,12 +444,8 @@ impl Workspace {
                 .iter()
                 .map(|k| Template {
                     kind: k.3.into(),
-                    api: if k.2.is_empty() {
-                        "v1".into()
-                    } else {
-                        format!("{}/v1", k.2)
-                    },
-                    namespaced: k.3 != "Node",
+                    api: k.api_version(),
+                    namespaced: k.namespaced(),
                 })
                 .collect();
             f.yaml.catalog.sort_by(|a, b| a.kind.cmp(&b.kind));

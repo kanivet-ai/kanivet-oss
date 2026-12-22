@@ -1,0 +1,165 @@
+"""Assemble raw evidence and a local, searchable report. No server or network."""
+from collections import Counter, defaultdict
+import csv
+from html import escape
+import json
+from pathlib import Path
+import shutil
+import sys
+from run import ROOT, OUT
+
+HERE = Path(__file__).resolve().parent
+DEST = Path(sys.argv[1]) if len(sys.argv) > 1 else OUT / 'report'
+DEST.mkdir(parents=True, exist_ok=True)
+read = lambda file: json.loads(file.read_text())
+native, electron = [read(OUT/(name+'.json')) for name in ['native', 'electron']]
+frames = read(OUT/'pixels.json')
+review = read(ROOT/'parity/components/reviews.json')
+assert electron['revision'] == review['revision']
+routes = {r['name']: r for r in read(HERE/'native.json')}
+rr = native['results']
+assert len(rr) == sum(2 * len(r['checks']) for r in routes.values())
+assert all(r['key'] in routes[r['scope']]['checks'] for r in rr)
+assert native['tests'] == read(HERE/'tests.json')
+states = Counter(r['status'] for r in rr)
+ref = electron['summary']
+safety = electron['isolation']
+assert not safety['rejectedEffects']
+for f in ['native.json','electron.json','pixels.json']:
+    shutil.copyfile(OUT/f, DEST/f)
+for f in HERE.glob('*.md'):
+    shutil.copyfile(f, DEST/f.name)
+shutil.copyfile(HERE/'native.json', DEST/'routes.json')
+for side in ('electron', 'native'):
+    folder = side + '-shots'
+    (DEST/folder).mkdir(exist_ok=True)
+    for f in (OUT/folder).glob('*.png'):
+        shutil.copyfile(f, DEST/folder/f.name)
+
+def table(file, header, rows):
+    with (DEST/file).open('w', newline='') as f:
+        csvout = csv.writer(f)
+        csvout.writerow(header)
+        csvout.writerows(rows)
+
+def actual(r):
+    return r.get('alternate',{}).get('key', r['key'])
+
+table('native.csv',['Scene','Route','Width','Preconditions','Key','Hit','Expected','Status','Reason'],
+      ((r['scene'], r['scope'], r['width'], ' → '.join(routes[r['scope']]['via'] + r.get('alternate',{}).get('via',[])),
+        r['key'],actual(r),r['expected'],r['status'],r.get('reason','')) for r in rr))
+passes = defaultdict(set)
+for r in rr:
+    if r['status']=='passed':
+        passes[actual(r)].add(r['scope'])
+table('reference.csv',['Electron action','Source','Selector','Result','Expected','Observed','Candidate Rune key','Rune routes with same key'],
+      ((r['id'],r['source'],r['selector'],r['status'],r.get('expected'),r.get('observed'),r.get('nativeKey'),
+        ', '.join(sorted(passes.get(r.get('nativeKey'),[])))) for r in electron['results']))
+# Classify inventory only. These labels never authorize test execution.
+def classify(key):
+    if not key:
+        return 'No stable key'
+    if any(actual(r)==key and r['status']=='disabled' for r in rr):
+        return 'Verified disabled'
+    if key not in enabled_keys:
+        return 'Only mounted disabled'
+    if key in passes:
+        return 'Verified in at least one route'
+    if any(actual(r)==key and r['status']=='observed' for r in rr):
+        return 'Click only'
+    if key.startswith(('pin-', 'context-toggle-', 'mcp-', 'argo-bulk-', 'argo-sync', 'argo-hard-', 'argo-refresh',
+                       'argo-rollback', 'gitops-reconcile', 'gitops-suspend', 'pg-backup',
+                       'pg-promote', 'pg-restart', 'helm-rollback', 'helm-uninstall', 'helm-edit',
+                       'save', 'delete', 'reconcile', 'toggle-theme', 'yaml-replace', 'yaml-save',
+                       'space-recovery', 'apply-', 'compare-apply')):
+        return 'Excluded settings, edit or operation'
+    if (key.startswith(('copy', 'send-', 'login-', 'space-agents','discover','reload-groups',
+                        'terminal','new-space','shell','report-bug','explain-diff','container-image-'))
+            or 'copy' in key or key.endswith('-login')):
+        return 'Excluded external effect'
+    return 'Needs review'
+
+enabled_keys = {x['key'] for x in native['inventory'] if not x['disabled']}
+inventory = defaultdict(set)
+for x in native['inventory']:
+    inventory[(x['key'] or '', x['label'] or '', x['role'],x['disabled'])].add(x['scope'])
+rows = sorted((classify(k), k, label, role, disabled, ' '.join(sorted(scopes)))
+              for (k,label,role,disabled),scopes in inventory.items())
+table('inventory.csv',['Disposition by key','Key','Label','Role','Disabled','Mounted in routes'],rows)
+todo = {k for label,k,*_ in rows if label=='Needs review'}
+table('reference-inventory.csv',['Route','Scene','Key','Label','Role','Disabled'],
+      ((x['scope'],x['scene'],b.get('key'),b['label'],b['kind'],b.get('disabled'))
+       for x in electron['inventory'] for b in x['buttons']))
+print('Transition counts', states, 'routes',len(routes),'distinct verified keys',len(passes),'unreviewed',sorted(todo))
+print('Reference',ref, 'frames',len(frames))
+
+unresolved = [r for r in rr if r['status'] not in ('passed','disabled')]
+samples = ''.join(
+    f'<tr><td>{escape(r["scope"])}</td><td>{escape(r["key"])}</td><td>{r["width"]}</td>'
+    f'<td>{escape(r["status"])}</td><td>{escape(r.get("reason", "") or ("No assertion" if r["expected"]=="?" else r["expected"]))}</td></tr>'
+    for r in unresolved)
+pairs = sorted(frames,key=lambda f:-f['over8']/f['pixels'])
+buttons = ''.join(f'<option value="{f["id"]}">{f["id"]} · {f["over8"] / f["pixels"]:.2%} over 8</option>' for f in pairs)
+pixel_rows = ''.join(f'<tr><td>{f["id"]}</td><td>{f["changed"]/f["pixels"]:.3%}</td><td>{f["over8"]/f["pixels"]:.3%}</td></tr>' for f in pairs)
+review_counts = Counter(v['state'] for v in review['files'].values())
+assert all(x['id'].replace('.','').replace('-','').isalnum() for x in frames)
+components = sorted((row['state'],file,row['finding']) for file,row in review['files'].items())
+table('components.csv',['Status','Electron file','Outstanding review'],components)
+table('pixels.csv',['Frame','Total pixels','Changed pixels','Max channel difference above eight'],
+      ((x['id'],x['pixels'],x['changed'],x['over8']) for x in pairs))
+links = ' · '.join(f'<a href="{f.name}">{escape(f.stem)}</a>' for f in sorted(HERE.glob('*.md')))
+ids = sorted(todo)
+html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kanivet • Desktop transition review</title>
+<style>
+*{{box-sizing:border-box}}body{{margin:0 auto;max-width:1220px;padding:38px 4vw 100px;color:#192c33;background:#f6f7f4;font:16px/1.53 -apple-system,BlinkMacSystemFont,Arial,sans-serif}}h1,h2,h3{{letter-spacing:-.03em;line-height:1.13}}h1{{font-size:clamp(34px,4vw,54px);max-width:850px;margin:16px 0}}h2{{margin:34px 0 14px;padding-top:22px;border-top:1px solid #c9d6d3;font-size:26px}}a{{color:#075b74;text-underline-offset:3px}}small,.muted{{color:#49656f}}strong{{font-weight:620}}p{{max-width:85ch}}.eyebrow{{font-size:12px;letter-spacing:1.6px;color:#116861;font-weight:bold}}.stats,.photos{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:14px}}.stats div{{background:white;border:1px solid #d5dfdc;border-radius:10px;padding:14px}}.stats b{{display:block;font-weight:600;font-size:32px;line-height:1.4}}section{{overflow-x:auto}}table{{border-collapse:collapse;width:100%;font-size:14px}}td,th{{text-align:left;padding:8px 11px;border-bottom:1px solid #d8e0de}}th{{font-size:13px;font-weight:600;background:#e8efec}}select{{font:inherit;background:white;color:inherit;padding:8px;border:1px solid #aebebd;border-radius:6px;max-width:100%}}img{{display:block;width:100%;margin:7px 0;border-radius:6px}}.photos{{margin-top:16px}}li{{margin:7px 0}}summary{{cursor:pointer;font-weight:600}}code{{font-size:13px}}
+</style>
+<div class="eyebrow">KANIVET / NATIVE DESKTOP &nbsp; • &nbsp; OFFLINE REVIEW</div>
+<h1>What changed when we clicked</h1>
+<p>Electron <code>{electron['revision'][:10]}</code> and Rune <code>{review['nativeRevision'][:10]}</code> on macOS. This preview still has functional and visual differences. No live Kubernetes API, cloud provider or terminal session was needed.</p>
+<div class="stats">
+<div>Rune transitions<b>{states['passed']:,}</b><small>{len(routes)} routes · two layouts</small></div>
+<div>Electron checks<b>{ref['passed']} / {ref['planned']}</b><small>{ref['journeys']} journeys · {ref['distinctTargets']} targets</small></div>
+<div>Synthetic tests<b>{len(native['tests'])}</b><small>Reads, permissions and terminal search</small></div>
+<div>Exact image matches<b>{sum(r['changed']==0 for r in frames)} / {len(frames)}</b><small>Unmasked full windows at 2×</small></div>
+</div>
+<h2>How to read the counts</h2>
+<p>Rune replayed {len(rr)//2} cases at 1440 × 900 in dark mode and 900 × 560 in light mode. {len(passes)} distinct keys passed in at least one route. Fixtures, widths and repeated rows contribute separate checks. Keys can repeat on different screens. Each transition starts from a fresh workspace, uses actual pointer events and verifies the state change.</p>
+<p>Electron replayed {ref['confirmedClicks']} clicks and {ref['confirmedPointerDownOnly']} pointer-down activation at 1440 × 900. Its isolated renderer blocked {safety['blockedReads']} reads, {safety['blockedContextSync']} MCP context updates and {safety['blockedStatusQueries']} batch health requests before transport. Rune ran without networking or subprocesses. No production or lab cluster was contacted.</p>
+<p>These suites have different scopes. Matching key names are hints for review. Only the screenshot pairs below compare both applications directly. The state checks do not certify every transition, platform or data source.</p>
+<h2>Corrections and follow-up</h2>
+<ol>
+<li><strong>Sidebar and history.</strong> The initial replay found 25 wrong destinations. All six default categories now resolve their resource rows to lists. An in-memory receiver checks watch and detail requests, including autoscaling/v2, scoped namespaces and cluster-wide reads. Check real discovery, retries, load metrics and counts in a disposable lab.</li>
+<li><strong>Inspectors.</strong> Role and binding links, direct table selection, permission paths and rule filtering now have dedicated checks. Compare independent Access page flows, permission errors, linked Events and narrow layouts.</li>
+<li><strong>Controls.</strong> Check the revised Containers sort, compact Helm and Argo headers, shortcut filtering, Back and Forward, and the empty graph reset. Shortcut editing, resource context menus and Shift selection need more work.</li>
+<li><strong>Terminal.</strong> Search, match navigation, highlights and keyboard controls run against synthetic output. Review soft wrapping, regex differences, text selection, tabs, splits and sustained throughput.</li>
+<li><strong>Reconnect.</strong> The sign-in prompt and disabled contexts have synthetic tests. Real login, disabling and watch release still need a disposable lab. No credential helper ran.</li>
+<li><strong>Visual follow-up.</strong> Review the largest differences first. The inspector overflow menu exposes different actions and placement. The chat attachment preview, composer spacing and Compare view still differ.</li>
+</ol>
+<p><strong>Source review</strong> · {len(components)} Electron files · {' · '.join(f'{v} {escape(k.lower())}' for k,v in sorted(review_counts.items()))}. <a href="components.csv">Open the component backlog</a>.</p>
+<h2>Open cases</h2>
+<p>{states['failed']} failed · {states['preexisting']} already true · {states['blocked']} blocked · {states['observed']} clicks without a verified transition · {states['disabled']} disabled-state checks without clicks.</p>
+<section><table><thead><tr><th>Route</th><th>Control</th><th>Width</th><th>Result</th><th>Expected or reason</th></tr></thead><tbody>{samples}</tbody></table></section>
+<p>{len(ids)} other stable keys still need review in these mounted views. The <a href="inventory.csv">inventory by label and key</a> includes controls behind dialogs, disabled controls and unkeyed elements. It does not cover every screen. No save, submission, credential operation, clipboard action, export, terminal input or live mutation was authorized by this audit.</p>
+<p class="muted">{escape(' · '.join(ids))}</p>
+<h2>Visual comparison</h2>
+<p>Select a state, then open either image to inspect its original pixels. Percentages measure the share of the entire window that changed. The second measure counts pixels where the largest channel difference exceeds 8 on a 0 to 255 scale. Neither measure is a percentage of functional parity.</p>
+<select aria-label="Screen to compare" id="state">{buttons}</select><div class="photos">
+<div>Electron<a id="el"><img alt="Electron screenshot"></a></div>
+<div>Rune<a id="ru"><img alt="Rune screenshot"></a></div></div>
+<details><summary>All image measurements</summary><table><tr><th>Frame</th><th>Any difference</th><th>Difference above 8</th></tr>{pixel_rows}</table></details>
+<h2>Evidence</h2>
+<p>Tables &nbsp; <a href="native.csv">Rune</a> · <a href="reference.csv">Electron</a> · <a href="reference-inventory.csv">Electron inventory</a> · <a href="pixels.csv">Screenshots</a></p>
+<p>Raw results &nbsp; <a href="native.json">Rune events</a> · <a href="routes.json">Action list</a> · <a href="electron.json">Electron events</a> · <a href="pixels.json">Image measurements</a></p>
+<p>Review notes &nbsp; {links}</p>
+<script>
+const dropdown = document.getElementById('state');
+function show() {{
+ for (const [id, prefix] of [['el','electron'], ['ru','native']]) {{
+  const a = document.getElementById(id);
+  a.href = a.firstElementChild.src = prefix + '-shots/' + dropdown.value + '.png';
+ }}
+}}
+dropdown.onchange = show; show();
+</script></html>"""
+(DEST/'index.html').write_text(html)

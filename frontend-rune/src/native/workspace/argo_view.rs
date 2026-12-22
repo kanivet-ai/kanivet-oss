@@ -255,9 +255,8 @@ fn applications(s: &Workspace, p: P, w: f32) -> El {
             ),
         );
     }
-    let show_project = projects.len() > 1 && w >= 805.;
-    let show_times = w >= 928.;
-    let show_revision = w >= 728.;
+    let show_project = projects.len() > 1;
+    let table_width = w.max(if show_project { 928. } else { 837. });
     let mut headers = bar()
         .fill(p.win)
         .gap(4.)
@@ -278,15 +277,11 @@ fn applications(s: &Workspace, p: P, w: f32) -> El {
         cols.push(("project", "Project", 91.))
     }
     cols.extend([("syncStatus", "Sync", 92.), ("health", "Health", 92.)]);
-    if show_revision {
-        cols.push(("revision", "Revision", 76.))
-    }
-    if show_times {
-        cols.extend([
-            ("lastSyncedAt", "Last sync", 76.),
-            ("createdAt", "Age", 56.),
-        ])
-    }
+    cols.extend([
+        ("revision", "Revision", 76.),
+        ("lastSyncedAt", "Last sync", 76.),
+        ("createdAt", "Age", 56.),
+    ]);
     for (col, name, width) in cols {
         let current = if a.sort.is_empty() {
             "name"
@@ -311,7 +306,7 @@ fn applications(s: &Workspace, p: P, w: f32) -> El {
             });
         headers = headers.child(if width == 0. { head.grow(1.) } else { head });
     }
-    body = body.child(headers);
+    let table = col().w(table_width).h_full().child(headers);
     let mut rows = col().w_full().gap(2.);
     if groups.is_empty() {
         let message = if f.data["installed"] == false {
@@ -399,8 +394,8 @@ fn applications(s: &Workspace, p: P, w: f32) -> El {
             cells = cells
                 .child(badge(sync, p))
                 .child(badge(status(item, "health"), p));
-            if show_revision {
-                cells = cells.child(
+            cells = cells
+                .child(
                     label(
                         pretty(val(item, "revision"))
                             .chars()
@@ -413,12 +408,8 @@ fn applications(s: &Workspace, p: P, w: f32) -> El {
                     .w(76.)
                     .help(val(item, "revision").to_owned()),
                 )
-            }
-            if show_times {
-                cells = cells
-                    .child(label(age("lastSyncedAt"), 12., 400., p.sub).w(76.))
-                    .child(label(age("createdAt"), 12., 400., p.sub).w(56.))
-            }
+                .child(label(age("lastSyncedAt"), 12., 400., p.sub).w(76.))
+                .child(label(age("createdAt"), 12., 400., p.sub).w(56.));
             let entry = item.clone();
             rows = rows
                 .child(
@@ -433,7 +424,14 @@ fn applications(s: &Workspace, p: P, w: f32) -> El {
                 .child(hline(p));
         }
     }
-    body.child(scroll(rows))
+    body.child(
+        row()
+            .w_full()
+            .grow(1.)
+            .min_h(0.)
+            .scroll_x()
+            .child(table.child(scroll(rows))),
+    )
 }
 
 fn check(id: &str, active: bool, p: P) -> El {

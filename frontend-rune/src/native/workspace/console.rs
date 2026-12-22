@@ -1,4 +1,6 @@
 use super::*;
+#[path = "terminal_search.rs"]
+pub(super) mod search;
 use engine::{
     Request, enc,
     transport::{Input, Output},
@@ -11,8 +13,15 @@ pub struct Terminal {
     pub ready: bool,
     pub container: String,
     input: SyncSender<Input>,
+    pub find: Option<search::Find>,
 }
 impl Terminal {
+    // Match the history searchable in TerminalManager and in Spaces' defaults.
+    fn buffer(page: Page) -> vt100::Parser {
+        let history = if page == Page::Spaces { 20_000 } else { 10_000 };
+        vt100::Parser::new(26, 96, history)
+    }
+
     pub fn update(&mut self, token: u64, msg: Output) {
         if token != self.id {
             return;
@@ -26,7 +35,12 @@ impl Terminal {
                 self.ready = false;
                 self.status = text;
             }
-            Output::Bytes(bytes) => self.parser.process(&bytes),
+            Output::Bytes(bytes) => {
+                self.parser.process(&bytes);
+                if let Some(find) = self.find.as_mut() {
+                    find.invalidate();
+                }
+            }
         }
     }
     fn send(&mut self, input: Input) {
@@ -41,11 +55,12 @@ impl Terminal {
         );
         if self.parser.screen().size() != size {
             self.parser.screen_mut().set_size(size.0, size.1);
+            self.refresh_find(false);
             self.send(Input::Size(size.1, size.0))
         }
     }
     pub fn paste(&mut self, text: &str) {
-        if !self.ready {
+        if !self.ready || self.find.is_some() {
             return;
         }
         let data = if self.parser.screen().bracketed_paste() {
@@ -60,6 +75,18 @@ impl Terminal {
         screen.set_scrollback(screen.scrollback().saturating_add_signed(delta));
     }
     pub fn key(&mut self, e: &rune::KeyEvent) -> bool {
+        // The panel's fallback key handler must never forward a find command
+        // or a keystroke intended for the search field to the connected shell.
+        if search::shortcut(e) {
+            self.toggle_find();
+            return true;
+        }
+        if self.find.is_some() {
+            if e.key == Key::Escape {
+                self.find = None;
+            }
+            return true;
+        }
         if !self.ready {
             return false;
         }
@@ -157,9 +184,10 @@ impl Workspace {
         self.panel.error.clear();
         self.panel.console = Some(Terminal {
             id,
-            parser: vt100::Parser::new(26, 96, 4000),
+            parser: Terminal::buffer(self.panel.page),
             container,
             input,
+            find: None,
             status: "Connecting…".into(),
             ready: false,
         });

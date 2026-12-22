@@ -75,6 +75,10 @@ fn navigate(s: &mut Workspace, nodes: &[Node], e: &rune::KeyEvent, tx: &mut rune
         tx.scroll_into_view(key.to_owned());
         true
     };
+    if !e.mods.ctrl && !e.mods.cmd && !e.mods.alt && matches!(&e.key, Key::Text(t) if t=="/") {
+        tx.focus("tree-search", false);
+        return true;
+    }
     if e.key == Key::Enter {
         current.open(s, true, e.mods.alt);
         return true;
@@ -137,7 +141,9 @@ fn append(tree: El, (node, row): (Node, El), path: &mut Vec<Node>) -> El {
     // same snapshot. Mouse activation does not paint a keyboard focus ring.
     let action = Node::new(&node.id, node.parent, node.action.clone());
     let row = if matches!(action.action, Action::Disabled) {
-        row.opacity(0.45).help("Not detected on this cluster")
+        row.disabled(true)
+            .opacity(0.45)
+            .help("Not detected on this cluster")
     } else {
         row.on_press(move |s: &mut Workspace| action.open(s, false, false))
     };

@@ -474,15 +474,19 @@ impl Desk {
             self.send(Request::Clear(self.scope()));
             return;
         }
-        let (c, k, ns) = (t.cluster.clone(), t.kind, t.ns.clone());
-        self.topic = format!("items:{c}:{}:v1:{}:{ns}", k.2, k.1);
+        let (c, k, ns) = (
+            t.cluster.clone(),
+            t.kind,
+            t.kind.namespace(&t.ns).to_owned(),
+        );
+        self.topic = format!("items:{c}:{}:{}:{}:{ns}", k.2, k.version(), k.1);
         self.inventory.note = format!("Loading {}…", k.0.to_lowercase());
         self.inventory.sync_started = Some(Instant::now());
         self.send(Request::Watch(
             self.watch_id,
             c,
             k.2.into(),
-            "v1".into(),
+            k.version().into(),
             k.1.into(),
             ns,
         ))
@@ -532,9 +536,9 @@ impl Desk {
             self.detail_id,
             t.cluster.clone(),
             t.kind.2.into(),
-            "v1".into(),
+            t.kind.version().into(),
             t.kind.3.into(),
-            item.ns,
+            t.kind.namespace(&item.ns).into(),
             item.name,
             item.uid,
         ));
@@ -616,7 +620,7 @@ impl Desk {
                     self.watch_id = self.issue();
                     self.deselect();
                 }
-                Update::Ready(names) => {
+                Update::Ready(names) | Update::ContextIndex(names, _) => {
                     self.clusters = names;
                     self.backend = "Backend connected".into();
                     self.ready = true;

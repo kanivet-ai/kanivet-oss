@@ -103,7 +103,11 @@ fn dismiss(s: &mut Workspace) {
     s.shortcuts_open = false
 }
 pub(super) fn modal(s: &Workspace, p: P, w: f32, h: f32) -> El {
-    let width = (w - 32.).clamp(120., 660.);
+    let width = if s.shortcuts_open {
+        (w * 0.9).min(700.)
+    } else {
+        (w - 32.).clamp(120., 660.)
+    };
     let mut content = col()
         .key(if s.shortcuts_open {
             "shortcut-panel"
@@ -116,7 +120,13 @@ pub(super) fn modal(s: &Workspace, p: P, w: f32, h: f32) -> El {
         .w(width)
         .radius(13.)
         .clip_rounded(13.)
-        .fill(if p.dark { rgb(0x323235) } else { rgb(0xfafafa) })
+        .fill(if s.shortcuts_open {
+            p.win.alpha(0.94)
+        } else if p.dark {
+            rgb(0x323235)
+        } else {
+            rgb(0xfafafa)
+        })
         .box_shadow(tab_shadow(true, p));
     if let Some(input) = &s.commands {
         content = content.child(
@@ -221,35 +231,169 @@ pub(super) fn modal(s: &Workspace, p: P, w: f32, h: f32) -> El {
     } else {
         content = content.child(
             row()
-                .h(46.)
+                .h(51.)
                 .center_y()
                 .w_full()
-                .px(18.)
-                .child(label("Keyboard shortcuts", 16., 600., p.fg))
+                .pl(20.)
+                .pr(14.)
+                .child(label("Keyboard Shortcuts", 15., 600., p.fg))
                 .child(space())
                 .child(tool("close-shortcuts", "Close", &i::X, p).on_press(dismiss)),
         );
-        for (keys, description) in [
-            ("⌘K", "Search"),
-            ("⌘T", "New tab"),
-            ("⌘W", "Close tab"),
-            ("⌘R", "Refresh"),
-            ("⌘F", "Find"),
-            ("⌘[ / ⌘]", "Back / Forward"),
-            ("↵ / ⇧↵", "Next / Previous match"),
-            ("esc", "Close"),
-        ] {
-            content = content.child(
-                row()
-                    .w_full()
-                    .px(18.)
-                    .h(32.)
-                    .center_y()
-                    .child(label(description, 13., 400., p.fg))
-                    .child(space())
-                    .child(label(keys, 13., 500., p.sub)),
+        let query = s.shortcut_query.text.to_lowercase();
+        let mut input = search(
+            field(
+                &s.shortcut_query,
+                "shortcut-search",
+                "Search shortcuts... (⌘+F)",
+                p,
+                28.,
             )
+            .on_edit(|s: &mut Workspace| &mut s.shortcut_query),
+            p,
+            28.,
+        )
+        .grow(1.);
+        if !query.is_empty() {
+            input = input.child(
+                tool("clear-shortcut-search", "Clear search", &i::X, p).on_press(
+                    |s: &mut Workspace, tx: &mut rune::Tx| {
+                        s.shortcut_query = TextEdit::default();
+                        tx.focus("shortcut-search", false);
+                    },
+                ),
+            );
         }
+        content = content
+            .child(hline(p))
+            .child(row().h(48.).w_full().center_y().px(20.).child(input))
+            .child(hline(p));
+        // Keep this list limited to bindings dispatched by the native workspace.
+        const GROUPS: &[(&str, &[(&str, &str)])] = &[
+            (
+                "Tree",
+                &[
+                    ("/", "Focus tree search"),
+                    ("⌘ F", "Focus tree search (alt)"),
+                    ("⌥ ↵", "Open in split pane"),
+                    ("J", "Navigate tree (j)"),
+                    ("K", "Navigate tree (k)"),
+                    ("↓", "Navigate tree (down)"),
+                    ("↑", "Navigate tree (up)"),
+                    ("⌃ D", "Navigate tree (ctrl+d)"),
+                    ("⌃ U", "Navigate tree (ctrl+u)"),
+                    ("H", "Collapse / go to parent"),
+                    ("←", "Collapse / go to parent (arrow)"),
+                    ("L", "Expand / go to first child"),
+                    ("→", "Expand / go to first child (arrow)"),
+                    ("↵", "Open resource"),
+                ],
+            ),
+            (
+                "Resource List",
+                &[
+                    ("↓", "Navigate list (down)"),
+                    ("↑", "Navigate list (up)"),
+                    ("⌘ R", "Refresh"),
+                    ("⌘ \\", "Split vertically"),
+                    ("⌘ ⇧ \\", "Split horizontally"),
+                ],
+            ),
+            (
+                "Tabs",
+                &[
+                    ("⌘ T", "New tab"),
+                    ("⌘ W", "Close tab"),
+                    ("⌘ ⇧ W", "Close all tabs"),
+                    ("⌘ ⌥ T", "Close other tabs"),
+                    ("⌘ [", "Back"),
+                    ("⌘ ]", "Forward"),
+                ],
+            ),
+            (
+                "Logs and terminal",
+                &[
+                    ("⌘ F", "Find"),
+                    ("↵", "Next match"),
+                    ("⇧ ↵", "Previous match"),
+                ],
+            ),
+            (
+                "General",
+                &[("⌘ K", "Search"), ("⌘ J", "Ask AI"), ("esc", "Close")],
+            ),
+        ];
+        let mut choices = col().w_full().px(20.).pt(16.).pb(20.).gap(16.);
+        let mut height = 36.;
+        let mut groups = 0;
+        for &(name, keys) in GROUPS {
+            let category_match = name.to_lowercase().contains(&query);
+            let mut list = col()
+                .w_full()
+                .radius(10.)
+                .fill(p.card)
+                .child(label(name, 11.5, 600., p.sub).h(32.).px(14.));
+            let mut count = 0;
+            for &(binding, description) in keys {
+                if !category_match
+                    && !description.to_lowercase().contains(&query)
+                    && !binding.to_lowercase().replace(' ', "").contains(&query)
+                {
+                    continue;
+                }
+                count += 1;
+                let mut item = row()
+                    .w_full()
+                    .h(36.)
+                    .pl(14.)
+                    .pr(44.)
+                    .gap(3.)
+                    .center_y()
+                    .child(label(description, 12.5, 400., p.fg))
+                    .child(space());
+                for cap in binding.split_whitespace() {
+                    item = item.child(
+                        el().min_w(18.)
+                            .px(5.)
+                            .h(16.)
+                            .center()
+                            .radius(4.)
+                            .fill(p.ctrl)
+                            .child(label(cap, 10.5, 400., p.sub)),
+                    );
+                }
+                list = list.child(hline(p)).child(item);
+            }
+            if count > 0 {
+                height += 32. + count as f32 * 37. + if groups > 0 { 16. } else { 0. };
+                groups += 1;
+                choices = choices.child(list);
+            }
+        }
+        if groups == 0 {
+            choices = choices.child(
+                label(
+                    format!("No shortcuts found matching \"{}\"", s.shortcut_query.text),
+                    13.,
+                    400.,
+                    p.sub,
+                )
+                .key("shortcut-empty")
+                .h(32.)
+                .px(18.),
+            );
+            height += 32.;
+        }
+        let height = height.min((h * 0.85 - 101.).max(40.));
+        content = content
+            .absolute((w - width) * 0.5, (h - height - 101.) * 0.5)
+            .child(
+                col()
+                    .w_full()
+                    .h(height)
+                    .scroll(ScrollSpec::default())
+                    .child(choices),
+            );
     }
     el().absolute(0., 0.)
         .size(w, h)

@@ -1,0 +1,441 @@
+// Read-only Kanivet renderer probe. Run via electron.sh so HOME and OS paths are also isolated.
+const { app, BrowserWindow } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { fileURLToPath } = require('node:url');
+const plan = require('./electron-cases.cjs');
+const root = path.resolve(__dirname, '../..');
+const base = path.join(root, 'target/reference');
+const build = fs.realpathSync(path.join(base, 'build'));
+const out = path.join(root, 'target/readonly');
+const scratch = fs.realpathSync(process.env.KANIVET_READONLY_TMP);
+assert(scratch.startsWith(fs.realpathSync(out) + '/electron-'));
+assert.equal(process.env.HOME, scratch);
+assert.equal(process.versions.electron, '28.3.3');
+const ref = require('../reference.json');
+const { execFileSync } = require('node:child_process');
+const repo = fs.existsSync(path.join(root, 'target/planning-source/.git'))
+  ? path.join(root, 'target/planning-source')
+  : path.dirname(root);
+const git = (...args) => execFileSync('git', ['-C', repo, ...args]);
+assert.equal(git('rev-parse', ref.revision).toString().trim(), ref.revision);
+for (const file of ['fixture.json', 'reference.tsx', 'desktop-fixture.tsx'])
+  assert(
+    fs.readFileSync(path.join(base, file)).equals(fs.readFileSync(path.join(root, 'parity', file))),
+    'Rebuild reference ' + file,
+  );
+const scopes = new Set(plan.map((r) => r.scope));
+assert.equal(scopes.size, plan.length);
+for (const source of new Set(plan.flatMap((r) => r.actions.map((a) => a.source)))) {
+  const file = 'src/components/' + source;
+  assert(
+    git('show', ref.revision + ':frontend/' + file).equals(fs.readFileSync(path.join(base, file))),
+    'Unpinned component ' + file,
+  );
+}
+const only = process.argv.filter((s) => s.startsWith('--only=')).flatMap((s) => s.slice(7).split(','));
+assert(only.every((s) => scopes.has(s)));
+const resultFile = path.join(out, only.length ? 'electron-subset.json' : 'electron.json');
+const shots = path.join(out, only.length ? 'electron-subset' : 'electron-shots');
+fs.mkdirSync(shots, { recursive: true });
+app.setPath('userData', scratch);
+app.setPath('sessionData', scratch);
+app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('disable-background-networking');
+app.commandLine.appendSwitch('force-color-profile', 'srgb');
+app.on('window-all-closed', () => {});
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const isolation = { blockedReads: 0, blockedContextSync: 0, blockedStatusQueries: 0, rejectedEffects: [] };
+const results = [];
+const inventory = [];
+const skipped = [
+  {
+    scope: 'Integrations',
+    reason:
+      'The offline reference fixture supplies Helm only. No disabled integrations exist, so the Not detected fold is unavailable in Electron.',
+  },
+  {
+    scope: 'Cluster and cloud',
+    reason: 'No kubeconfig refresh, discovery, import, alias change, credential operation, save or login.',
+  },
+  {
+    scope: 'Resource changes',
+    reason:
+      'No writes, submit, delete, restart, finalizer, sync or other mutation. Compare is handled by the in-memory stub.',
+  },
+  {
+    scope: 'External actions',
+    reason:
+      'No shell, agent send, API tools, image fetch, port forwarding, downloads, clipboard, browser or OS menu operations.',
+  },
+  {
+    scope: 'Settings',
+    reason:
+      'No changes to persistent application preferences. UI filters and disclosures use an in-memory test session.',
+  },
+  {
+    scope: 'Coverage',
+    reason:
+      'Only reviewed controls in the specified sample states are attempted. Other source components and alternate data states remain unverified.',
+  },
+];
+function block(scope, effect) {
+  isolation.rejectedEffects.push({ scope, effect });
+}
+function isolated(scope) {
+  const w = new BrowserWindow({
+    show: false,
+    width: 1440,
+    height: 900,
+    frame: false,
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+      partition: 'readonly-' + scope,
+    },
+  });
+  const wc = w.webContents,
+    session = wc.session;
+  assert(!session.isPersistent());
+  session.webRequest.onBeforeRequest((d, cb) => {
+    let allow = false;
+    if (d.url.startsWith('file:') && d.method === 'GET') {
+      try {
+        const real = fs.realpathSync(fileURLToPath(d.url));
+        allow = real.startsWith(build + path.sep);
+      } catch {}
+    }
+    if (!allow) {
+      // The desktop app automatically attempts context sync and a batch health
+      // query on startup. Cancel both before transport and account for them.
+      const pathName = new URL(d.url).pathname;
+      if (d.method === 'POST' && pathName === '/api/v1/mcp/context') isolation.blockedContextSync++;
+      else if (d.method === 'POST' && pathName === '/api/v1/clusters/status/batch')
+        isolation.blockedStatusQueries++;
+      else if (!['GET', 'OPTIONS', 'HEAD'].includes(d.method))
+        block(scope, 'blocked ' + d.method + ' ' + d.resourceType + ' ' + pathName);
+      else isolation.blockedReads++;
+    }
+    cb({ cancel: !allow });
+  });
+  session.setPermissionCheckHandler(() => false);
+  session.setPermissionRequestHandler((wc, p, cb) => cb(false));
+  session.on('will-download', (e) => {
+    e.preventDefault();
+    block(scope, 'download');
+  });
+  wc.setWindowOpenHandler(() => {
+    block(scope, 'external window');
+    return { action: 'deny' };
+  });
+  wc.on('will-navigate', (e) => {
+    e.preventDefault();
+    block(scope, 'navigation');
+  });
+  wc.on('will-attach-webview', (e) => {
+    e.preventDefault();
+    block(scope, 'webview');
+  });
+  return w;
+}
+// Executed in the fixture, independent of application components.
+function renderer() {
+  const clean = (s) => (s || '').trim().replace(/\s+/g, ' ');
+  const text = (e) => clean(e.querySelector('.property-group-title')?.textContent || e.textContent);
+  const label = (e) =>
+    clean(
+      e.getAttribute('aria-label') || e.title || e.placeholder || text(e) || e.closest('label')?.textContent,
+    );
+  const query = (sel) => {
+    const [css, match] = sel.split('|');
+    return [...document.querySelectorAll(css)].filter((e) => !match || text(e) === match);
+  };
+  const observe = ([selector, prop, value]) => {
+    const nodes = query(selector),
+      e = nodes[0];
+    if (prop === 'count') return nodes.length;
+    if (!e) return null;
+    if (prop === 'contains') return text(e).includes(value) ? value : '';
+    if (prop === 'first' || prop === 'text') return text(e);
+    if (prop === 'lv-on') return e.classList.contains('lv-on');
+    if (prop === 'checked') return e.checked;
+    return e.getAttribute(prop);
+  };
+  let clicked = false,
+    pressed = false,
+    armed = null;
+  const effects = [];
+  const deny = () => {
+    effects.push('clipboard');
+    throw Error('Clipboard disabled');
+  };
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { write: deny, writeText: deny, read: deny, readText: deny },
+  });
+  for (const name of ['copy', 'cut', 'paste', 'submit', 'drop'])
+    window.addEventListener(
+      name,
+      (e) => {
+        effects.push(name);
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      },
+      true,
+    );
+  for (const name of ['pointerdown', 'mousedown', 'mouseup', 'pointerup', 'click']) {
+    window.addEventListener(
+      name,
+      (e) => {
+        const path = e.composedPath();
+        const button = e.target.closest('button,a,[role=button],input,select,[role=menuitem]');
+        const hit =
+          armed &&
+          armed.isConnected &&
+          path.includes(armed) &&
+          (!button || button === armed || button.contains(armed));
+        if (!hit) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return;
+        }
+        if (name === 'click') clicked = true;
+        if (name === 'pointerdown') pressed = true;
+      },
+      true,
+    );
+  }
+  const ready = () => !!document.querySelector('.cluster-selector-modal,.resource-table');
+  const inventory = () =>
+    [
+      ...document.querySelectorAll('button,[role=button],input[type=checkbox],.bulk-action-item,summary'),
+    ].flatMap((e) => {
+      const r = e.getBoundingClientRect();
+      if (
+        r.width <= 0 ||
+        r.height <= 0 ||
+        r.right <= 0 ||
+        r.bottom <= 0 ||
+        r.left >= innerWidth ||
+        r.top >= innerHeight
+      )
+        return [];
+      return [
+        {
+          label: label(e).slice(0, 100),
+          kind: e.tagName,
+          key: clean(e.className).split(' ')[0],
+          disabled: e.matches(':disabled,[aria-disabled=true]'),
+        },
+      ];
+    });
+  const target = (action, arm) => {
+    const nodes = query(action.selector);
+    if (!nodes.length) return { blocked: 'no target' };
+    if (nodes.length > 1 && action.index == null)
+      return { blocked: 'ambiguous target (' + nodes.length + ')' };
+    const e = nodes[action.index || 0];
+    if (!e || e.matches(':disabled,[aria-disabled=true]') || e.closest('[inert],a,[aria-hidden=true]'))
+      return { blocked: 'disabled or unavailable' };
+    if (action.emptySelection && window.getSelection().toString()) return { blocked: 'unexpected selection' };
+    if (!arm) {
+      e.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      return {};
+    }
+    const r = e.getBoundingClientRect(),
+      x = Math.floor(r.left + r.width / 2),
+      y = Math.floor(r.top + r.height / 2);
+    const actual = document.elementFromPoint(x, y);
+    if (
+      !actual ||
+      !e.contains(actual) ||
+      !e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    )
+      return { blocked: 'not hittable', label: label(e) };
+    clicked = false;
+    pressed = false;
+    armed = e;
+    return {
+      x,
+      y,
+      label: label(e),
+      role: e.getAttribute('role') || e.tagName,
+      before: observe(action.check),
+    };
+  };
+  window.__probe = {
+    ready,
+    target,
+    observe,
+    inventory,
+    effects,
+    clicked: () => clicked,
+    pressed: () => pressed,
+    disarm: () => {
+      armed = null;
+    },
+  };
+  return document.fonts.ready.then(() => true);
+}
+async function play(route) {
+  const { scene, scope, actions } = route;
+  const w = isolated(scope);
+  const wc = w.webContents;
+  const call = (name, ...args) =>
+    wc.executeJavaScript('window.__probe.' + name + '(...' + JSON.stringify(args) + ')');
+  const effectsBefore = isolation.rejectedEffects.length;
+  const items = new Map();
+  let predecessor = null;
+  const sample = async () => {
+    for (const item of await call('inventory')) items.set(JSON.stringify(item), item);
+  };
+  try {
+    await wc.loadFile(path.join(build, 'index.html'), { query: { scene, theme: 'dark' } });
+    await wc.executeJavaScript('(' + renderer.toString() + ')()');
+    for (let i = 0; i < 40 && !(await call('ready')); i++) await sleep(50);
+    await sleep(350);
+    await sample();
+    for (const step of actions) {
+      const { id, selector, check, nativeKey, source } = step;
+      const [query, prop, expected] = check;
+      const row = {
+        id,
+        scene,
+        scope,
+        source,
+        selector,
+        label: selector,
+        nativeKey: nativeKey ?? null,
+        expected,
+        query,
+        prop,
+        observed: null,
+        status: 'blocked',
+        clicked: false,
+      };
+      results.push(row);
+      if (predecessor) {
+        row.reason = 'prerequisite ' + predecessor;
+        continue;
+      }
+      if (isolation.rejectedEffects.length !== effectsBefore) throw Error('rejected operation ' + scope);
+      let pos;
+      for (let i = 0; i < 18; i++) {
+        pos = await call('target', step, false);
+        await sleep(42);
+        if (!pos.blocked) pos = await call('target', step, true);
+        if (!pos.blocked) break;
+      }
+      if (pos.blocked) {
+        row.reason = pos.blocked;
+        predecessor = id;
+        console.log('blocked', id, row.reason);
+        continue;
+      }
+      Object.assign(row, pos);
+      if (row.before === expected) {
+        row.reason = 'postcondition already true';
+        predecessor = id;
+        console.log('blocked', id, row.reason);
+        continue;
+      }
+      if (step.type) {
+        assert.equal(row.role, 'INPUT');
+        row.input = step.type;
+      }
+      const { x, y } = pos;
+      for (const type of ['mouseDown', 'mouseUp'])
+        wc.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
+      await sleep(78);
+      row.clicked = await call('clicked');
+      row.pressed = await call('pressed');
+      row.activation = step.activation || 'click';
+      row.activated = row.clicked || (step.activation === 'pointerdown' && row.pressed);
+      await call('disarm');
+      if (row.clicked && step.type) await wc.insertText(step.type);
+      for (let i = 0; i < 30; i++) {
+        row.observed = await call('observe', check);
+        if (row.observed === expected || !row.activated) break;
+        await sleep(48);
+      }
+      await sleep(115);
+      row.observed = await call('observe', check);
+      if (row.activated && row.observed === expected) {
+        row.status = 'passed';
+      } else {
+        row.status = 'failed';
+        row.reason = row.clicked ? 'postcondition differed' : 'requested target did not receive a click';
+        predecessor = id;
+        console.log('failed', id, row.reason, row.observed, 'expected', expected);
+      }
+      const effects = await wc.executeJavaScript('window.__probe.effects');
+      if (effects.length || isolation.rejectedEffects.length !== effectsBefore)
+        throw Error('blocked side effect in ' + id + ': ' + effects);
+      await sample();
+      if (
+        step === actions.at(-1) ||
+        row.status !== 'passed' ||
+        [
+          'compare.open',
+          'cloud.open',
+          'chat.review',
+          'logs.only',
+          'topology.open',
+          'inspector.more',
+          'inspector.History',
+          'pane-horizontal.open',
+          'pane-vertical.open',
+          'shortcuts.open',
+          'accounts.open',
+          'groups.form',
+        ].includes(id)
+      ) {
+        row.frame = path.basename(shots) + '/' + id + '.png';
+        fs.writeFileSync(path.join(out, row.frame), (await wc.capturePage()).toPNG());
+      }
+    }
+    inventory.push({ scope, scene, buttons: [...items.values()] });
+    console.log(
+      scope,
+      results.filter((v) => v.scope === scope && v.status === 'passed').length,
+      'of',
+      actions.length,
+    );
+  } finally {
+    w.destroy();
+  }
+}
+app
+  .whenReady()
+  .then(async () => {
+    for (const route of plan) if (!only.length || only.includes(route.scope)) await play(route);
+    const summary = {
+      planned: results.length,
+      attempted: results.filter((x) => x.activated || x.status === 'failed').length,
+      passed: results.filter((x) => x.status === 'passed').length,
+      failed: results.filter((x) => x.status === 'failed').length,
+      blocked: results.filter((x) => x.status === 'blocked').length,
+      confirmedClicks: results.filter((x) => x.clicked).length,
+      distinctTargets: new Set(results.filter((x) => x.activated).map((x) => x.selector)).size,
+      confirmedPointerDownOnly: results.filter((x) => x.activated && !x.clicked).length,
+      journeys: inventory.length,
+    };
+    console.log(summary, isolation);
+    const report = {
+      revision: ref.revision,
+      electron: process.versions.electron,
+      summary,
+      results,
+      inventory,
+      skipped,
+      isolation,
+    };
+    fs.writeFileSync(resultFile, JSON.stringify(report, null, 2) + '\n');
+    app.exit(summary.failed || summary.blocked || isolation.rejectedEffects.length ? 1 : 0);
+  })
+  .catch((e) => {
+    console.error(e, isolation);
+    app.exit(1);
+  });

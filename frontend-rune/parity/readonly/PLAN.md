@@ -1,0 +1,53 @@
+# Read-only desktop transition plan
+
+Compare Electron at 8c80f71 (0.9.1) with the native Rune workspace starting at d4068de. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
+
+## Scope and isolation
+
+- Use local source archives, offline simulated data and fresh process profiles. Never use a user's kubeconfig, cloud credentials, live app windows, production clusters, shell sessions, real agents or external services for UI tests.
+- Work from an explicit list of actions whose paths have been read. Clicking a control may only change ephemeral test UI state. Avoid actions that write to a cluster, disk outside the lab, the real clipboard or platform settings. Exclude commands, imports, authentication, browser launches, file transfers, terminal input, forwards and submissions. Opening a form is separate from submitting it.
+- Treat an unknown effect as unreviewed. Never infer safety solely from a label or HTTP verb. Do not run broad integration suites that exercise mutations. Record unavailable and skipped targets separately.
+- A live transport test, if needed, must use a pinned disposable lab context with an explicit read-only boundary. This pass starts with offline fixtures and no connection to any Kubernetes API.
+
+## Work order
+
+1. Reconcile the Electron source inventory, rendered buttons and existing replay traces. Preserve source, screen, action, scope and expected result. Distinguish an interaction candidate, a rendered control and a completed click.
+2. Run isolated pointer replays on the reference and native clients. Verify the actual hit target and a meaningful result such as a selected tab, a disclosure opening, a filter result or a panel closing. Record inaccessible, unchanged, blocked and untested controls. Capture screenshots for visual checks.
+3. Triage discrepancies by workflow. Prioritize a wrong target or lost state over cosmetics. Write an expected-result test or a recorded reproduction before changing the implementation. Keep the implementation in Rune.
+4. Re-run the failing paths after each change. Exercise both successful and empty states, cancellation and repeated use. Test navigation back to the original resource. Check compact and full window layouts where feasible.
+5. Refresh the source review, measure skipped coverage and publish an offline evidence bundle with a reproducible command. Keep the PR in draft. Do not mark a parent criterion complete from a button click alone.
+
+## Workstreams
+
+| Owner | Scope | Deliverable |
+| --- | --- | --- |
+| Lead | Native navigation and read-only inventory | Click outcomes, missing coverage, corrections and evidence review |
+| Reference | Electron desktop | Isolated interactions with a reviewed action list and observed postconditions |
+| Inspectors | Resource drilldowns | Read-only details and regression tests |
+| Terminal | Search within captured output | Search and navigation with a synthetic buffer only |
+
+## Exit criteria
+
+A workflow is complete only when actions, state transitions, relevant read requests, keyboard behavior, errors, close and recovery all agree. Compare visual output separately. Retain the list of remaining work and report anything that could not be exercised. Destructive or external paths need a separate test scope.
+
+## Reproduce the final pass
+
+The baseline above records where the work started. GitHub main advanced to `d1089ef` during the review. The final reference build, interaction checks and screenshots use that revision. See [the reconnect changes](reconnect.md) for the behaviors added upstream.
+
+On macOS, run from `frontend-rune` with the locked Rust dependencies cached, a compatible Python 3, Node, GitHub CLI and Electron installed. Set `ELECTRON_BIN` to an absolute executable path if Electron is outside the adjacent frontend. The first two commands verify the pin and prepare dependencies. The interaction runners use isolated fixtures. A fresh checkout needs a local copy of the pinned Git object.
+
+```sh
+node parity/check-main.cjs
+bash parity/build-reference.sh
+bash parity/readonly/electron.sh
+python3 parity/readonly/run.py
+cargo build --offline --release --locked --bin kanivet-workspace
+python3 parity/readonly/visual.py
+python3 parity/readonly/report.py
+```
+
+Open `target/readonly/report/index.html`. Set `KANIVET_NATIVE_BIN` for screenshots of a packaged binary. Keep the tests and screenshots from the same revision together. Check the component inventory separately with `node parity/components/audit.cjs`. When the revision changes, review the source and refresh the component evidence before publishing a report.
+
+Each entry in `native.json` specifies a starting scene, navigation steps and control expectations. An expectation of `?` records delivery only. A disabled-state check must leave the target untouched. The test allowlist in `tests.json` includes only synthetic cases. Review the reachable code before adding any action. Never use a broad suite as a substitute for this list.
+
+For each remaining component, compare both renderers with identical inputs. Record which controls have no counterpart, add postconditions on both sides and replay empty, loading, denied, retry, success and restoration states. Resolve menu contents and keyboard access before measuring final geometry. Track per-control results separately from source review and whole-window pixel differences.

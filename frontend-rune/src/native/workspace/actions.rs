@@ -280,11 +280,7 @@ impl Workspace {
                 return;
             };
             let k = d.current().kind;
-            let api = if k.2.is_empty() {
-                "v1".to_string()
-            } else {
-                format!("{}/v1", k.2)
-            };
+            let api = k.api_version();
             panel.target = json!({"apiVersion":api,"kind":k.3,"name":item.name,"namespace":item.ns,"uid":item.uid,"resourceVersion":item.rv});
             if let Some(Ok(detail)) = &d.detail {
                 let spec = &detail["spec"];

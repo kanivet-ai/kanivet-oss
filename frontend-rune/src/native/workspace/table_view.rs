@@ -237,7 +237,7 @@ pub(super) fn empty(s: &Workspace, id: Id, width: f32, p: P) -> El {
                 .child(label("Search Issues", 12.5, 500., p.fg))
                 .on_press(move |s: &mut Workspace| search_issues(s, id, watch)),
         ))
-    } else if !t.ns.is_empty()
+    } else if !t.kind.namespace(&t.ns).is_empty()
         && !d.ns_error
         && inv.rows.is_empty()
         && s.count(t.kind.2, t.kind.1).is_some_and(|total| total > 0)

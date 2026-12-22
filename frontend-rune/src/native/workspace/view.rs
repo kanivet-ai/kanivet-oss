@@ -455,7 +455,10 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
             .child(if connected { create.on_press(|s: &mut Workspace| s.open_panel(Page::Create)) } else { create })
             .child(el().w(2.))
             .child(tool("shortcuts", "Keyboard shortcuts", &i::SHORTCUTS, p)
-                .on_press(|s: &mut Workspace| s.shortcuts_open = true))
+                .on_press(|s: &mut Workspace| {
+                    s.shortcut_query = TextEdit::default();
+                    s.shortcuts_open = true;
+                }))
             .child(el().w(2.))
             .child(tool("toggle-theme", theme_title, theme_icon, p)
                 .on_press(|s: &mut Workspace| s.dark = match s.dark {
@@ -930,8 +933,9 @@ fn controls(s: &Workspace, p: P, w: f32, n: usize, id: Id) -> El {
         .px(10.)
         .center_y()
         .gap(10.)
-        .clip_rounded(0.)
-        .child(
+        .clip_rounded(0.);
+    if t.kind.namespaced() {
+        r = r.child(
             row()
                 .center_y()
                 .gap(8.)
@@ -962,16 +966,17 @@ fn controls(s: &Workspace, p: P, w: f32, n: usize, id: Id) -> El {
                             s.pick(Picker::Namespace)
                         }),
                 ),
-        )
-        .child(if squeeze > 0. {
-            col()
-                .w((w - 364.5 - ns_width).clamp(30., 47.5))
-                .gap(3.)
-                .child(label(n.to_string(), 11.5, 400., p.sub))
-                .child(label("items", 11.5, 400., p.sub))
-        } else {
-            label(format!("{n} items"), 11.5, 400., p.sub).min_w(47.53125)
-        });
+        );
+    }
+    r = r.child(if squeeze > 0. {
+        col()
+            .w((w - 364.5 - ns_width).clamp(30., 47.5))
+            .gap(3.)
+            .child(label(n.to_string(), 11.5, 400., p.sub))
+            .child(label("items", 11.5, 400., p.sub))
+    } else {
+        label(format!("{n} items"), 11.5, 400., p.sub).min_w(47.53125)
+    });
     if selected > 0 {
         r = r.child(selection_tools(selected, id, p, open));
     }
@@ -1012,13 +1017,12 @@ fn controls(s: &Workspace, p: P, w: f32, n: usize, id: Id) -> El {
 struct Column(&'static str, Option<Sort>, f32);
 fn columns(k: Kind, s: &Workspace, w: f32) -> Vec<Column> {
     use Sort::*;
-    let mut v = vec![
-        Column("", None, 26.),
-        Column("Name", Some(Name), 236.),
-        Column("Namespace", Some(Namespace), 101.),
-    ];
+    let mut v = vec![Column("", None, 26.), Column("Name", Some(Name), 236.)];
+    if k.namespaced() {
+        v.push(Column("Namespace", Some(Namespace), 101.));
+    }
     if k == POD {
-        v.push(Column("Containers", None, 85.));
+        v.push(Column("Containers", Some(Containers), 85.));
         v.push(Column("Status", Some(Status), 207.));
         v.push(Column("Ready", Some(Ready), 85.));
         v.push(Column("Restarts", Some(Restarts), 71.));
@@ -2545,7 +2549,11 @@ pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     let d = &s.desk;
     let item = s.inspected().item();
     let max_right = (w - left - 230.).max(280.);
-    let right = if !s.collapsed && (item.is_some() || s.grid.inspection.active.is_some()) {
+    let banner = chrome::login_banner(s, p, w - left);
+    let right = if banner.is_none()
+        && !s.collapsed
+        && (item.is_some() || s.grid.inspection.active.is_some())
+    {
         s.inspector.unwrap_or(394.).clamp(280., max_right)
     } else {
         0.
@@ -2575,6 +2583,8 @@ pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     if d.current().cluster.is_empty() {
         body=body.child(col().w(cw).h_full().center().gap(12.).child(label("No cluster selected",16.,500.,p.sub)).child(label("Choose a cluster to browse its resources, or press ⌘T to open the cluster picker.",13.,400.,p.sub))
       .child(area("open-cluster","Open Cluster Selector",p).px(12.).h(30.).fill(p.blue).child(label("Open Cluster Selector",13.,500.,WHITE)).on_press(|s:&mut Workspace|s.pick(Picker::Cluster))));
+    } else if let Some(banner) = banner {
+        body = body.child(banner);
     } else {
         let mut center =
             col()

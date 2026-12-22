@@ -197,7 +197,7 @@ impl Workspace {
         for d in std::iter::once(&self.desk).chain(self.grid.lists.values()) {
             let t = d.current();
             if d.inventory.live
-                && t.ns.is_empty()
+                && t.kind.namespace(&t.ns).is_empty()
                 && t.kind.1 == name
                 && t.kind.2 == group
                 && t.cluster == self.desk.current().cluster

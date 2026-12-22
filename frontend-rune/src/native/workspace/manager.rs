@@ -5,6 +5,9 @@ use inventory::{list, val};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+#[path = "reconnect.rs"]
+mod reconnect;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Task {
     Groups,
@@ -13,6 +16,9 @@ pub enum Task {
     Contexts,
     Metadata,
     Statuses,
+    CurrentStatus(String),
+    ManualLogin(String),
+    SetDisabled(String, bool),
     Change,
     Auth,
     ClusterDetails(String),
@@ -56,6 +62,8 @@ pub struct Manager {
     providers: BTreeMap<String, String>,
     pub kubeconfigs: BTreeMap<String, String>,
     statuses: Value,
+    disabled_contexts: BTreeSet<String>,
+    last_current_status: Option<(String, std::time::Instant)>,
     last_status: Option<std::time::Instant>,
     pub keyboard_nav: bool,
     pointer_anchor: Option<(f32, f32)>,
@@ -421,6 +429,7 @@ impl Manager {
         self.queue.clear();
         self.loaded = false;
         self.statuses = Value::Null;
+        self.last_current_status = None;
         self.last_status = None;
         self.providers.clear();
         self.kubeconfigs.clear();
@@ -555,6 +564,7 @@ impl Workspace {
             .desk
             .clusters
             .iter()
+            .filter(|name| !m.context_disabled(name))
             .filter(|name| {
                 q.is_empty()
                     || name.to_lowercase().contains(&q)
@@ -570,6 +580,9 @@ impl Workspace {
         choices.into_iter().cloned().collect()
     }
     pub fn connected(&self, name: &str) -> Option<bool> {
+        if self.manager.context_disabled(name) {
+            return Some(false);
+        }
         self.manager.status(name)["healthy"].as_bool().or_else(|| {
             if self.demo
                 || (self.desk.current().cluster == name
@@ -655,6 +668,9 @@ impl Workspace {
 
     pub fn open_member(&mut self, context: &str) {
         self.cancel_cluster_click();
+        if self.manager.context_disabled(context) {
+            return;
+        }
         self.picker_page = 0;
         self.choose(context);
     }
@@ -1184,6 +1200,7 @@ impl Workspace {
     }
     pub fn poll_manager(&mut self) {
         self.cached_statuses();
+        self.refresh_context_status();
         if !self.manager.batch.is_empty() {
             self.read_picker(
                 Progress,
@@ -1267,7 +1284,16 @@ impl Workspace {
         let v = match res {
             Ok(v) => v,
             Err(e) => {
-                if matches!(t, Statuses | Metadata | ClusterDetails(_)) {
+                if let ManualLogin(name) = t {
+                    return self.context_result(&name, None, Err(e));
+                }
+                if let SetDisabled(name, off) = t {
+                    return self.context_result(&name, Some(off), Err(e));
+                }
+                if matches!(
+                    t,
+                    Statuses | CurrentStatus(_) | Metadata | ClusterDetails(_)
+                ) {
                     return;
                 }
                 if matches!(t, Login(_)) {
@@ -1287,16 +1313,18 @@ impl Workspace {
             Groups => m.groups = list(&v, "groups").to_vec(),
             Assignments => m.assigned = v["assignments"].clone(),
             Aliases => m.aliases = v["aliases"].clone(),
-            Statuses => {
-                if let Some(latest) = v["statuses"].as_object() {
-                    if let Some(cache) = m.statuses.as_object_mut() {
-                        cache.extend(latest.clone());
-                    } else {
-                        m.statuses = v["statuses"].clone();
-                    }
-                }
-            }
+            Statuses => m.cached_response(&v, None),
+            CurrentStatus(name) => m.cached_response(&v, Some(&name)),
+            ManualLogin(name) => self.context_result(&name, None, Ok(v)),
+            SetDisabled(name, off) => self.context_result(&name, Some(off), Ok(v)),
             Contexts | Metadata => {
+                m.initial_disabled(
+                    list(&v, "clusters")
+                        .iter()
+                        .filter(|r| r["disabled"] == true)
+                        .filter_map(|r| r["name"].as_str().map(str::to_owned))
+                        .collect(),
+                );
                 m.kubeconfigs = list(&v, "clusters")
                     .iter()
                     .filter_map(|r| {

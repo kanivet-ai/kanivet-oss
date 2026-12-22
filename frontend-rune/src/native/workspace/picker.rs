@@ -731,6 +731,56 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
                 .child(scroll("available", free).max_h(height - 81.)),
         )
 }
+fn member_status(s: &Workspace, name: &str, opened: bool, active: bool, p: P) -> El {
+    let m = &s.manager;
+    let disabled = m.context_disabled(name);
+    let status = m.status(name);
+    let (title, action) = if disabled {
+        ("Enable context", "Enable")
+    } else {
+        ("Disable context and close its tab", "Disable")
+    };
+    let context = name.to_owned();
+    let toggle = area(format!("context-toggle-{name}"), title, p)
+        .help(title.to_owned())
+        .h(22.)
+        .px(4.)
+        .hover(CLEAR)
+        .group_opacity(0.75, 1.)
+        .disabled(m.context_busy(name))
+        .child(label(action, 11., 400., if active { WHITE } else { p.fg }))
+        .on_press(move |s: &mut Workspace| s.set_context_disabled(&context, !disabled));
+    let mut group = row().center_y().gap(8.).pr(2.).child(toggle);
+    if opened {
+        group = group
+            .child(dot(6., if active { WHITE } else { p.blue }).help("Cluster is open in a tab"));
+    }
+    group = group.child(connection(s, name, p));
+    let message = match (disabled, val(status, "errorCode")) {
+        (true, _) => Some("Disabled".to_string()),
+        (_, "login_required") => Some("Sign in".to_string()),
+        (_, "login_failed") => Some("Auth failed".to_string()),
+        _ => status["responseTimeMs"]
+            .as_u64()
+            .map(|ms| format!("{ms}ms")),
+    };
+    if let Some(message) = message {
+        let mut caption = label(
+            message,
+            11.,
+            400.,
+            if active { WHITE.alpha(0.8) } else { p.dim },
+        )
+        .key(format!("context-status-{name}"));
+        let error = val(status, "error");
+        if !error.is_empty() && !disabled {
+            caption = caption.help(error.to_owned());
+        }
+        group = group.child(row().min_w(42.).center_y().child(space()).child(caption));
+    }
+    group
+}
+
 fn member(s: &Workspace, name: &str, grouped: bool, p: P) -> El {
     let m = &s.manager;
     let n = name.to_owned();
@@ -861,6 +911,7 @@ fn member(s: &Workspace, name: &str, grouped: bool, p: P) -> El {
         })
         .child(
             area(format!("open-{name}"), name, p)
+                .disabled(m.context_disabled(name))
                 .h(48.)
                 .grow(1.)
                 .min_w(0.)
@@ -910,20 +961,7 @@ fn member(s: &Workspace, name: &str, grouped: bool, p: P) -> El {
             }),
         );
     }
-    let mut status = row().center_y().px(8.).gap(5.);
-    if opened && !active {
-        status = status.child(dot(6., p.blue).help("Cluster is open in a tab"));
-    }
-    status = status.child(connection(s, name, p));
-    if let Some(ms) = m.status(name)["responseTimeMs"].as_u64() {
-        status = status.child(label(
-            format!("{ms}ms"),
-            11.,
-            400.,
-            if active { WHITE.alpha(0.8) } else { p.dim },
-        ));
-    }
-    r = r.child(status);
+    r = r.child(member_status(s, name, opened, active, p));
     if grouped {
         let n = name.to_owned();
         r = r.child(

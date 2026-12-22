@@ -61,7 +61,7 @@ pub fn populate_list(d: &mut Desk) {
     let now = *NOW;
     let mut ages = Vec::new();
     for (i, p) in DATA["pods"].as_array().unwrap().iter().enumerate() {
-        if !t.ns.is_empty() && p[1] != t.ns {
+        if t.kind.namespaced() && !t.ns.is_empty() && p[1] != t.ns {
             continue;
         }
         let name = p[0].as_str().unwrap();
@@ -73,7 +73,8 @@ pub fn populate_list(d: &mut Desk) {
             }
             format!("{}-{i}", name.split('-').next().unwrap())
         };
-        let key = format!("{}/{name}", p[1].as_str().unwrap());
+        let ns = t.kind.namespace(p[1].as_str().unwrap());
+        let key = format!("{ns}/{name}");
         ages.push((key, now - p[3].as_i64().unwrap()));
         let mut row = json!({"kind":t.kind.3,"name":name,"namespace":p[1],"uid":name,"resourceVersion":"10","nodeName":format!("worker-0{}",1+i%4),"containers":["api","proxy"],"phase":"Running","restarts":p[2],"containerStatuses":[{"name":"api","ready":i!=2},{"name":"proxy","ready":true}],"replicas":2,"readyReplicas":2,"desiredNumberScheduled":1,"numberReady":1,"type":"ClusterIP","clusterIP":format!("10.0.1.{}",i+1)});
         if i == 2 {
@@ -103,6 +104,9 @@ pub fn populate_list(d: &mut Desk) {
             row.as_object_mut()
                 .unwrap()
                 .extend(extra.as_object().unwrap().clone());
+        }
+        if !t.kind.namespaced() {
+            row.as_object_mut().unwrap().remove("namespace");
         }
         rows.push(row);
     }
@@ -136,7 +140,7 @@ pub fn detail(d: &mut Desk) {
     let detail = if d.current().kind == POD {
         detail
     } else {
-        let mut v = json!({"apiVersion":if d.current().kind.2.is_empty(){"v1".into()}else{format!("{}/v1",d.current().kind.2)},"kind":d.current().kind.3,"metadata":detail["metadata"]});
+        let mut v = json!({"apiVersion":d.current().kind.api_version(),"kind":d.current().kind.3,"metadata":detail["metadata"]});
         if d.current().kind.1 == "configmaps" {
             v["data"] = json!({"app.conf":"mode=demo"});
         }

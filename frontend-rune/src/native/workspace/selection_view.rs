@@ -235,7 +235,8 @@ fn side_editor(s: &Workspace, n: usize, p: P) -> El {
                         .child(label(&title, 12., 400., p.fg))
                         .on_press(move |s: &mut Workspace| {
                             let fields = &mut s.panel.comparison.fields;
-                            for (i, text) in [k.2, "v1", k.3, &ns, &name].iter().enumerate() {
+                            for (i, text) in [k.2, k.version(), k.3, &ns, &name].iter().enumerate()
+                            {
                                 fields[i + 1] = TextEdit::new(*text)
                             }
                         }),

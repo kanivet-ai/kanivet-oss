@@ -15,6 +15,8 @@ pub struct Link {
     pub uid: String,
 }
 
+const RBAC_API: &str = "rbac.authorization.k8s.io/v1";
+
 impl Link {
     pub fn core(kind: &str, name: &str, ns: &str) -> Self {
         Self {
@@ -35,7 +37,14 @@ impl Link {
         };
         link.valid().then_some(link)
     }
-    fn valid(&self) -> bool {
+    pub fn rbac(kind: &str, name: &str, ns: &str) -> Option<Self> {
+        let link = Self {
+            api: RBAC_API.into(),
+            ..Self::core(kind, name, ns)
+        };
+        link.valid().then_some(link)
+    }
+    pub(super) fn valid(&self) -> bool {
         let dns = |x: &str| {
             !x.is_empty()
                 && x.len() <= 253
@@ -58,11 +67,27 @@ impl Link {
                 self.kind.as_str(),
                 "Deployment" | "StatefulSet" | "DaemonSet" | "ReplicaSet"
             ),
+            RBAC_API if self.namespace.is_empty() => {
+                matches!(self.kind.as_str(), "ClusterRole" | "ClusterRoleBinding")
+            }
+            RBAC_API => matches!(self.kind.as_str(), "Role" | "RoleBinding"),
             "batch/v1" => matches!(self.kind.as_str(), "Job" | "CronJob"),
             _ => false,
         };
+        // Built-in RBAC objects often use "system:..." names. Keep the
+        // relaxed character set out of the namespace, UID and core paths.
+        let name_ok = if self.api == RBAC_API {
+            !matches!(self.name.as_str(), "" | "." | "..")
+                && self.name.len() <= 253
+                && self
+                    .name
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_' | b':'))
+        } else {
+            dns(&self.name)
+        };
         kind_ok
-            && dns(&self.name)
+            && name_ok
             && (self.namespace.is_empty() || dns(&self.namespace))
             && (self.uid.is_empty() || dns(&self.uid))
     }
@@ -96,19 +121,21 @@ impl Link {
             enc(cluster)
         )
     }
-    fn accept(&mut self, data: Value) -> Response {
+    fn identifies(&self, data: &Value) -> bool {
         let m = &data["metadata"];
         let uid = val(m, "uid");
-        if val(m, "name") != self.name
-            || val(m, "namespace") != self.namespace
-            || val(&data, "kind") != self.kind
-            || val(&data, "apiVersion") != self.api
-            || uid.is_empty()
-            || (!self.uid.is_empty() && self.uid != uid)
-        {
+        val(m, "name") == self.name
+            && val(m, "namespace") == self.namespace
+            && val(data, "kind") == self.kind
+            && val(data, "apiVersion") == self.api
+            && !uid.is_empty()
+            && (self.uid.is_empty() || self.uid == uid)
+    }
+    fn accept(&mut self, data: Value) -> Response {
+        if !self.identifies(&data) {
             return Err("Resource changed or was replaced. Open the link again.".into());
         }
-        self.uid = uid.into();
+        self.uid = val(&data["metadata"], "uid").into();
         Ok(data)
     }
 }
@@ -124,6 +151,9 @@ pub struct State {
     pub folds: BTreeSet<String>,
     pub containers: BTreeSet<String>,
     pub permission_query: TextEdit,
+    pub role_query: TextEdit,
+    pub grant: Option<(String, String)>,
+    pub role_rules: bool,
     matrix_key: String,
     subject: String,
     pin_after_load: bool,
@@ -144,9 +174,13 @@ impl State {
     pub fn suspend(&mut self) {
         self.pending = None;
         self.data = None;
+        self.clear_matrix();
+    }
+    fn clear_matrix(&mut self) {
         self.matrix_key.clear();
         self.matrix_pending = None;
         self.matrix = None;
+        self.grant = None;
     }
     pub fn leave(&mut self) {
         if self.active.take().is_some() {
@@ -155,6 +189,8 @@ impl State {
             self.data = None;
             self.folds.clear();
             self.subject.clear();
+            self.grant = None;
+            self.role_rules = false;
         }
     }
     pub fn pin(&mut self) {
@@ -225,6 +261,9 @@ impl Workspace {
         self.operation_id += 1;
         let id = self.operation_id;
         self.grid.inspection.data = None;
+        if link.api == RBAC_API {
+            self.grid.inspection.clear_matrix();
+        }
         self.grid.inspection.pending = Some(id);
         if self.demo {
             let uid = if link.uid.is_empty() {
@@ -258,6 +297,13 @@ impl Workspace {
                 }
                 state.pin_after_load = false;
                 state.data = Some(data);
+                if state
+                    .active
+                    .as_ref()
+                    .is_some_and(|link| link.api == RBAC_API)
+                {
+                    self.sync_inspection();
+                }
             }
             return true;
         }
@@ -267,6 +313,23 @@ impl Workspace {
             return true;
         }
         false
+    }
+    // Route a direct list selection through the same validated identity as a
+    // grant link. Never fall through to a background selection under a link.
+    pub fn selected_rbac(&self) -> Option<Link> {
+        if self.grid.inspection.active.is_some() {
+            return None;
+        }
+        let d = self.inspected();
+        let k = d.current().kind;
+        if k.2 != "rbac.authorization.k8s.io" {
+            return None;
+        }
+        let item = d.item()?;
+        let mut link = Link::rbac(k.3, &item.name, &item.ns)?;
+        link.uid = item.uid.clone();
+        let v = d.detail.as_ref()?.as_ref().ok()?;
+        (!link.uid.is_empty() && link.identifies(v)).then_some(link)
     }
     pub fn service_account(&self) -> Option<Link> {
         if let Some(link) = &self.grid.inspection.active {
@@ -294,7 +357,10 @@ impl Workspace {
             "metrics" => !self.hidden_metrics.contains(&self.desk.current().cluster),
             _ => {
                 self.grid.inspection.folds.contains(key)
-                    == matches!(key, "labels" | "annotations" | "network")
+                    == matches!(
+                        key,
+                        "labels" | "annotations" | "network" | "role-aggregation"
+                    )
             }
         }
     }
@@ -336,16 +402,40 @@ impl Workspace {
             state.containers.clear();
             state.folds.clear();
             state.permission_query = TextEdit::default();
+            state.role_query = TextEdit::default();
+            state.grant = None;
+            state.role_rules = false;
         }
-        let target = self.service_account().filter(|_| self.permissions_open);
+        // Linked RBAC matrices load only after the object identity has been
+        // checked. A failed or superseded read must not leave the old matrix.
+        let target = self
+            .service_account()
+            .filter(|_| self.permissions_open)
+            .or_else(|| {
+                self.grid
+                    .inspection
+                    .active
+                    .as_ref()
+                    .filter(|link| {
+                        link.api == RBAC_API
+                            && self.section_open("rbac-matrix")
+                            && matches!(self.grid.inspection.data, Some(Ok(_)))
+                    })
+                    .cloned()
+            })
+            .or_else(|| {
+                self.selected_rbac()
+                    .filter(|_| self.section_open("rbac-matrix"))
+            });
         let Some(target) = target else {
-            self.grid.inspection.matrix_key.clear();
-            self.grid.inspection.matrix = None;
-            self.grid.inspection.matrix_pending = None;
+            self.grid.inspection.clear_matrix();
             return;
         };
         let cluster = &self.desk.current().cluster;
-        let key = format!("{cluster}/{}/{}", target.namespace, target.name);
+        let key = format!(
+            "{cluster}/{}/{}/{}/{}",
+            target.kind, target.namespace, target.name, target.uid
+        );
         let state = &mut self.grid.inspection;
         if state.matrix_key == key {
             return;
@@ -353,6 +443,8 @@ impl Workspace {
         if !self.demo && !self.desk.ready {
             return;
         }
+        state.grant = None;
+        state.permission_query = TextEdit::default();
         state.matrix_key = key;
         state.matrix = None;
         state.matrix_pending = None;
@@ -361,11 +453,21 @@ impl Workspace {
             return;
         }
         let ns = enc(&target.namespace);
-        let path = format!(
-            "rbac/subject?cluster={}&kind=ServiceAccount&name={}&subjectNamespace={ns}&namespace={ns}",
-            enc(cluster),
-            enc(&target.name)
-        );
+        let cluster = enc(cluster);
+        let name = enc(&target.name);
+        let kind = &target.kind;
+        let path = match kind.as_str() {
+            "ServiceAccount" => format!(
+                "rbac/subject?cluster={cluster}&kind={kind}&name={name}&subjectNamespace={ns}&namespace={ns}"
+            ),
+            "Role" | "ClusterRole" => {
+                format!("rbac/role?cluster={cluster}&kind={kind}&name={name}&namespace={ns}")
+            }
+            "RoleBinding" | "ClusterRoleBinding" => {
+                format!("rbac/binding?cluster={cluster}&kind={kind}&name={name}&namespace={ns}")
+            }
+            _ => return,
+        };
         self.operation_id += 1;
         state.matrix_pending = Some(self.operation_id);
         self.desk

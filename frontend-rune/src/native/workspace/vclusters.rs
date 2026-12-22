@@ -82,9 +82,11 @@ pub struct State {
 impl Workspace {
     pub fn can_restore_cluster(&self, id: &str) -> bool {
         if id.starts_with("vcluster:") {
-            return Entry::from_id(id).is_some_and(|e| self.desk.clusters.contains(&e.host));
+            return Entry::from_id(id).is_some_and(|e| {
+                self.desk.clusters.contains(&e.host) && !self.manager.context_disabled(&e.host)
+            });
         }
-        self.desk.clusters.iter().any(|name| name == id)
+        !self.manager.context_disabled(id) && self.desk.clusters.iter().any(|name| name == id)
     }
     pub fn restore_vcluster(&mut self, id: &str, overview: bool) {
         if Entry::from_id(id).is_some() && self.can_restore_cluster(id) {

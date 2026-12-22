@@ -10,17 +10,22 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
+	"strings"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
-	"time"
+	"k8s.io/client-go/tools/clientcmd"
+	clientapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/gin-gonic/gin"
 	"github.com/kanivet/backend/internal/api"
 	"github.com/kanivet/backend/internal/cache"
 	"github.com/kanivet/backend/internal/cloud"
+	"github.com/kanivet/backend/internal/cluster"
 	"github.com/kanivet/backend/internal/k8s"
 	"github.com/kanivet/backend/internal/k8s/watcher"
 	"github.com/kanivet/backend/internal/localsecurity"
@@ -47,6 +52,82 @@ func (b indexedWatches) Broadcast(topic string, message watcher.Message) error {
 func (b indexedWatches) BroadcastDirect(topic string, message watcher.Message) error {
 	_ = b.index.BroadcastDirect(topic, message)
 	return b.Broadcaster.BroadcastDirect(topic, message)
+}
+
+// The picker requests cachedOnly. Never start the background all-context
+// poller or construct a REST client to fill in missing statuses. Explicit
+// reconnects and preference changes refresh the shared manager on demand.
+type workspaceStatuses struct {
+	*cluster.StatusManager
+	client *k8s.Client
+}
+
+func (s workspaceStatuses) GetAllStatuses() map[string]*k8s.ClusterStatus {
+	statuses := s.StatusManager.GetAllStatuses()
+	contexts, err := s.client.ListClusters()
+	if err != nil {
+		return statuses
+	}
+	byFile := make(map[string][]string)
+	for _, entry := range contexts {
+		if entry.Disabled {
+			statuses[entry.Name] = &k8s.ClusterStatus{
+				Name: entry.Name, ErrorCode: "context_disabled",
+				Error: "Context disabled in Kanivet. Enable it in the cluster selector.",
+			}
+		} else if statuses[entry.Name] == nil && entry.Kubeconfig != "" {
+			byFile[entry.Kubeconfig] = append(byFile[entry.Kubeconfig], entry.Name)
+		}
+	}
+	// Use paths from the client's context index only. Parse each file once
+	// per batch and retain no auth material, paths or executable arguments.
+	for path, names := range byFile {
+		cfg, err := clientcmd.LoadFromFile(path)
+		if err != nil {
+			continue
+		}
+		for _, name := range names {
+			ctx := cfg.Contexts[name]
+			if ctx == nil {
+				continue
+			}
+			if auth := cfg.AuthInfos[ctx.AuthInfo]; auth != nil && needsReconnect(auth.Exec) {
+				statuses[name] = &k8s.ClusterStatus{
+					Name: name, ErrorCode: "login_required",
+					Error: "Sign-in required. Click Reconnect to run the credential plugin.",
+				}
+			}
+		}
+	}
+	return statuses
+}
+
+// Match the unexported manualLogin in internal/k8s/login.go for initial
+// display only. The shared client enforces the actual authentication gate.
+func needsReconnect(e *clientapi.ExecConfig) bool {
+	if e == nil {
+		return false
+	}
+	if e.InteractiveMode == clientapi.AlwaysExecInteractiveMode {
+		return true
+	}
+	switch strings.TrimSuffix(filepath.Base(e.Command), ".exe") {
+	case "aws":
+		for i, a := range e.Args {
+			if a == "eks" && i+1 < len(e.Args) && e.Args[i+1] == "get-token" {
+				return false
+			}
+		}
+	case "aws-iam-authenticator", "gke-gcloud-auth-plugin":
+		return false
+	case "kubelogin":
+		for i, a := range e.Args {
+			if (a == "--login" || a == "-l") && i+1 < len(e.Args) && e.Args[i+1] == "azurecli" {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func main() {
@@ -96,7 +177,30 @@ func main() {
 	r.GET("/api/v1/cluster/resource/:group/:version/:kind/:namespace/:name", h.GetResourceDetailsQuery)
 	r.GET("/api/v1/cluster/resource-events/:group/:version/:kind/:namespace/:name", resourceEvents(client))
 	if len(os.Args) == 2 && os.Args[1] == "--workspace" {
+		statuses := cluster.NewStatusManager(client)
+		statuses.SetOnReachable(watches.RetryNow)
+		h.SetStatusManager(workspaceStatuses{statuses, client})
+		release := func(name string) {
+			watches.StopAllForCluster(name)
+			if events := h.GetEventListener(); events != nil {
+				events.StopListening(name)
+			}
+		}
 		workspaceRoutes(r, h, client)
+		r.POST("/api/v1/clusters/release", func(c *gin.Context) {
+			var body struct {
+				Cluster string `json:"cluster"`
+			}
+			if err := c.ShouldBindJSON(&body); err != nil || body.Cluster == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "cluster is required"})
+				return
+			}
+			release(body.Cluster)
+			c.JSON(http.StatusOK, gin.H{"status": "released"})
+		})
+		r.POST("/api/v1/cluster/login", h.LoginCluster)
+		r.PUT("/api/v1/cluster/disabled", func(c *gin.Context) { h.SetContextDisabled(c, release) })
+		r.GET("/api/v1/cluster/status", h.GetClusterStatusQuery)
 		if sink != nil {
 			r.GET("/api/v1/search", h.Search)
 		}

@@ -167,7 +167,89 @@ mod tests {
     }
 }
 
+// Manual kubeconfig logins have one entry point. Drawing a banner, restoring
+// the workspace or receiving a watch error must never run a credential plugin.
+fn local_issue<'a>(s: &'a Workspace, cluster: &str) -> Option<(&'static str, &'a str)> {
+    let m = &s.manager;
+    let status = m.status(cluster);
+    if m.context_disabled(cluster) {
+        return Some((
+            "Context Disabled",
+            "Context disabled in Kanivet. Enable it in the cluster selector.",
+        ));
+    }
+    let title = match inventory::val(status, "errorCode") {
+        "login_required" => "Sign-in Required",
+        "login_failed" => "Authentication Failed",
+        _ => return None,
+    };
+    Some((
+        title,
+        status["error"]
+            .as_str()
+            .filter(|v| !v.is_empty())
+            .unwrap_or("Sign-in required. Click Reconnect to run the credential plugin."),
+    ))
+}
+
+pub(super) fn login_banner(s: &Workspace, p: P, w: f32) -> Option<El> {
+    let name = &s.desk.current().cluster;
+    let (title, reason) = local_issue(s, name)?;
+    let mut card = col()
+        .key("context-alert")
+        .w((w - 32.).clamp(170., 480.))
+        .padding(20.)
+        .gap(14.)
+        .radius(12.)
+        .fill(p.card)
+        .border(1., p.line)
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(12.)
+                .child(pic(&i::LOCK, 26., p.orange))
+                .child(
+                    col()
+                        .grow(1.)
+                        .min_w(0.)
+                        .gap(3.)
+                        .child(label(title, 16., 600., p.fg))
+                        .child(label(name, 12.5, 500., p.sub).help(name.clone())),
+                ),
+        )
+        .child(
+            text(reason.to_owned())
+                .wrap()
+                .w_full()
+                .font(TextStyle::new(13., 400.).lh(19.))
+                .color(p.sub),
+        );
+    if s.manager.needs_login(name) {
+        let cluster = name.clone();
+        let busy = s.manager.context_busy(name);
+        let caption = if busy { "Retrying…" } else { "Reconnect" };
+        let button = area("context-reconnect", caption, p)
+            .h(30.)
+            .px(14.)
+            .fill(p.blue)
+            .gap(7.)
+            .child(pic(&i::RELOAD, 14., WHITE))
+            .child(label(caption, 13., 500., WHITE));
+        let button = if busy || !s.desk.ready {
+            button.disabled(true).opacity(0.55)
+        } else {
+            button.on_press(move |s: &mut Workspace| s.manual_login(&cluster))
+        };
+        card = card.child(row().w_full().child(space()).child(button));
+    }
+    Some(col().w(w).h_full().center().child(card))
+}
+
 pub(super) fn cluster_error<'a>(s: &'a Workspace, cluster: &str) -> Option<&'a str> {
+    if let Some((_, message)) = local_issue(s, cluster) {
+        return Some(message);
+    }
     let grid = if s.desk.current().cluster == cluster {
         &s.grid
     } else {

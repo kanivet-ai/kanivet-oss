@@ -1,0 +1,321 @@
+// Deliberate action list. No automatic clicks from a DOM crawl or negative keyword list.
+// selector|visible name resolves exactly one target. The target must also win the hit test.
+const plan = [];
+function route(scene, scope, source, describe) {
+  const actions = [];
+  const step = (id, selector, check, nativeKey, extra = {}) =>
+    actions.push({ id: scope + '.' + id, selector, check, nativeKey, ...extra });
+  describe(step);
+  plan.push({ scene, scope, source, actions });
+}
+const n = (selector, count = 1) => [selector, 'count', count];
+const attr = (selector, key, expected) => [selector, key, expected];
+const checked = (selector, value) => attr(selector, 'checked', value);
+const press = (selector, value) => attr(selector, 'aria-pressed', String(value));
+const fold = (selector, value) => attr(selector, 'aria-expanded', String(value));
+const txt = (selector, value) => attr(selector, 'text', value);
+const exists = (selector) => n(selector);
+const gone = (selector) => n(selector, 0);
+const on = (selector, value) => attr(selector, 'lv-on', value);
+const modal = (name) => '.cluster-selector-modal-tab|' + name;
+const cloud = (name) => '.cloud-tab|' + name;
+const profile = '.cloud-profile-item input';
+const aws = '.cloud-profile-group .cloud-profile-item';
+const logs = '.lv-root ';
+
+route('picker', 'groups', 'ClusterSelector.tsx', (s) => {
+  s('open', modal('Manage Groups'), n('.cluster-item', 3), 'picker-tab-1');
+  s('form', 'button.add-group-btn', exists('.new-group-form input'), 'new-group');
+  s('cancel', '.new-group-form button.cancel-btn[title="Cancel"]', gone('.new-group-form'), 'cancel-group');
+  s('quick', modal('Quick Find'), n('.quick-search-name', 3), 'picker-tab-0');
+});
+route('picker', 'cloud', 'CloudDiscovery.tsx', (s) => {
+  s('open', modal('Cloud Discovery'), n(aws, 2), 'picker-tab-2');
+  const expander = '.cloud-profile-group .cloud-expand-btn';
+  s('collapse', expander, gone(aws), 'source-config');
+  s('expand', expander, n(aws, 2), 'source-config');
+  for (const [i, name] of ['east', 'west'].entries()) {
+    const sel = aws + ':nth-child(' + (i + 1) + ') input';
+    s(name, sel, checked(sel, true), 'source-aws-demo-' + name);
+  }
+  const all = '.cloud-profile-group-header input';
+  s('none', all, n(aws + ' input:checked', 0), 'select-config');
+  s('all', all, n(aws + ' input:checked', 2), 'select-config');
+  const add = 'button[title="Add an AWS access portal"]';
+  s('add-portal', add, exists('select[aria-label="Identity Center region"]'), 'add-portal');
+  s('hide-portal', add, gone('select[aria-label="Identity Center region"]'), 'add-portal');
+  for (const [tab, key, id] of [
+    ['GCP', 'gcp', 'demo-project'],
+    ['Azure', 'azure', 'demo-subscription'],
+  ]) {
+    s(key, cloud(tab), exists('.cloud-tab.active|' + tab), key);
+    s(key + '-remove', profile, checked(profile, false), 'source-' + key + '-' + id);
+    s(key + '-restore', profile, checked(profile, true), 'source-' + key + '-' + id);
+  }
+  s('aws', cloud('AWS'), n(aws + ' input:checked', 2), 'aws');
+  s('close', '.cluster-selector-modal-close', gone('.cluster-selector-modal'), 'cancel');
+});
+route('pods', 'accounts', 'CloudAccountsMenu.tsx', (s) => {
+  // Radix DropdownMenu.Trigger opens on pointerdown, consuming the click.
+  s('open', '.cloud-accounts-trigger', n('.cloud-account-row', 2), 'accounts', { activation: 'pointerdown' });
+  s('form', '.cloud-accounts-header button', exists('.cloud-accounts-add input'), 'add-portal');
+  s('cancel', '.cloud-accounts-add-actions button|Cancel', gone('.cloud-accounts-add'));
+});
+route('pods', 'shell', 'TabBar.tsx', (s) => {
+  s(
+    'show',
+    '.tab-bar [aria-label="Show controls"]',
+    exists('.tab-bar [aria-label="Hide controls"]'),
+    'toggle-controls',
+  );
+  s(
+    'hide',
+    '.tab-bar [aria-label="Hide controls"]',
+    exists('.tab-bar [aria-label="Show controls"]'),
+    'toggle-controls',
+  );
+  s('search', '.tab-bar [aria-label="Search"]', exists('.command-palette-input'), 'find');
+});
+route('pods', 'new-tab', 'TabBar.tsx', (s) => {
+  s('open', '.tab-add-btn', exists('.cluster-selector-modal'), 'new-tab');
+  s('dismiss', '.cluster-selector-modal-close', gone('.cluster-selector-modal'), 'cancel');
+});
+route('pods', 'shortcuts', 'KeyboardShortcutsEditor.tsx', (s) => {
+  s(
+    'show',
+    '.tab-bar [aria-label="Show controls"]',
+    exists('.tab-bar [aria-label="Hide controls"]'),
+    'toggle-controls',
+  );
+  s('open', '.tab-bar [aria-label="Keyboard shortcuts"]', exists('.kse-modal'), 'shortcuts');
+  s('search', '.kse-search-input', exists('.kse-search-clear'), null, { type: 'logs' });
+  s('clear', '.kse-search-clear', gone('.kse-search-clear'));
+  s('close', '.kse-close', gone('.kse-modal'));
+});
+route('pods', 'sections', 'TreeSidebar.tsx', (s) => {
+  for (const group of ['Resources', 'Investigate', 'Assurance', 'Cost', 'Integrations']) {
+    const sel = '.tree-section-header|' + group;
+    const key = 'section-' + (group === 'Investigate' ? 'insights' : group.toLowerCase());
+    s(group + '-close', sel, fold(sel, false), key);
+    s(group + '-open', sel, fold(sel, true), key);
+  }
+});
+route('pods', 'tree', 'TreeNode.tsx', (s) => {
+  for (const [name, key, child] of [
+    ['Workloads', 'workloads', 'pods'],
+    ['Networking', 'networking', 'services'],
+    ['Config', 'config', 'configmaps'],
+    ['Storage', 'storage', 'persistentvolumeclaims'],
+    ['Access Control', 'rbac', 'clusterroles'],
+    ['Cluster', 'cluster', 'nodes'],
+  ]) {
+    const sel = '.tree-node-level-0 .tree-node-label|' + name;
+    const label = '.tree-node-label|' + child;
+    const open = key !== 'workloads';
+    s(key + (open ? '-open' : '-close'), sel, n(label, +open), key);
+    s(key + (open ? '-close' : '-open'), sel, n(label, +!open), key);
+  }
+});
+route('pods', 'sorting', 'ResourceTable.tsx', (s) => {
+  for (const [index, name] of [
+    'Name',
+    'Namespace',
+    'Containers',
+    'Status',
+    'Ready',
+    'Restarts',
+    'Age',
+  ].entries()) {
+    const sel = '.resource-table th:nth-child(' + (index + 2) + ') .column-header';
+    for (const direction of index === 0 ? ['↓', '↑'] : ['↑', '↓']) {
+      s(
+        name + '-' + (direction === '↓' ? 'desc' : 'asc'),
+        sel,
+        txt(sel, name.toUpperCase() + ' ' + direction),
+        'sort-' + (index + 1),
+      );
+    }
+  }
+});
+const rowcheck = (i) => '.resource-table tbody tr:nth-child(' + i + ') .checkbox-column input';
+route('pods', 'selection', 'ResourceTable.tsx', (s) => {
+  const all = '.resource-table thead .checkbox-column input';
+  s('all', all, n('.resource-table tbody .checkbox-column input:checked', 13), 'select-all');
+  s('clear', all, n('.resource-table tbody .checkbox-column input:checked', 0), 'select-all');
+  s('first', rowcheck(1), checked(rowcheck(1), true), 'check-0');
+  s('remove', rowcheck(1), checked(rowcheck(1), false), 'check-0');
+});
+route('pods', 'filter', 'ResourceList.tsx', (s) => {
+  const sel = '.resource-controls input.search-input';
+  s('checkout', sel, n('.resource-table tbody .checkbox-column input', 2), 'resource-search', {
+    type: 'checkout',
+  });
+  s('clear', '.resource-controls .search-clear', n('.resource-table tbody .checkbox-column input', 13));
+});
+route('pods', 'compare', 'compare/ComparePage.tsx', (s) => {
+  s('first', rowcheck(1), checked(rowcheck(1), true), 'check-0');
+  s('second', rowcheck(2), checked(rowcheck(2), true), 'check-1');
+  s('menu', '.bulk-actions-button', exists('.bulk-actions-menu .bulk-action-item|Compare'), 'bulk-actions');
+  // Never rely on the menu's position: other items mutate resources.
+  s('open', '.bulk-actions-menu .bulk-action-item|Compare', n('.compare-picker-name', 2), 'option-3');
+  s(
+    'swap',
+    'button[aria-label="Swap A and B"]',
+    attr('.compare-picker-name', 'first', 'shop/cart-747d9755-rfrvk'),
+    'swap',
+  );
+  for (const [name, key] of [
+    ['Status', 'includeStatus'],
+    ['Metadata', 'includeMetadata'],
+    ['Defaults', 'keepDefaults'],
+    ['Changes only', 'changes-only'],
+    ['Inline', 'inline'],
+  ]) {
+    const sel = '.compare-toolbar button|' + name;
+    const start = name === 'Changes only';
+    s(key, sel, press(sel, !start), key);
+    s(key + '-reset', sel, press(sel, start), key);
+  }
+  for (const side of ['A', 'B']) {
+    for (const src of ['Last applied', 'Live']) {
+      const sel = '[aria-label="Source for ' + side + '"] button|' + src;
+      s(
+        'source-' + side + '-' + src.split(' ')[0],
+        sel,
+        press(sel, true),
+        'compare-' + (side === 'A' ? 0 : 1) + '-' + (src === 'Live' ? 'live' : 'last-applied'),
+      );
+    }
+  }
+});
+
+route('detail', 'inspector', 'detailView/shared/PropertyGroup.tsx', (s) => {
+  for (const [title, key, opened] of [
+    ['Labels', 'labels', false],
+    ['Metadata', 'metadata', true],
+    ['Metrics', 'inspect-group-metrics', true],
+    ['Permissions', 'inspect-group-permissions', false],
+    ['Containers', 'inspect-group-containers', true],
+    ['Network', 'inspect-group-network', false],
+    ['Specification', 'inspect-group-specification', true],
+  ]) {
+    const sel = '.property-group-trigger|' + title;
+    s(title + '-toggle', sel, fold(sel, !opened), key);
+    s(title + '-reset', sel, fold(sel, opened), key);
+  }
+  for (const name of ['History', 'Overview']) {
+    const sel = '.chg-inspector-switch button|' + name;
+    s(name, sel, attr(sel, 'aria-selected', 'true'), name === 'History' ? 'history' : 'overview-mode');
+  }
+  s('more', 'button[title="More actions"]', exists('.header-overflow-menu:not([hidden])'), 'more');
+  s('hide', 'button[title="More actions"]', gone('.header-overflow-menu:not([hidden])'), 'more');
+});
+route('detail', 'chat', 'ai/ChatPanel.tsx', (s) => {
+  s('open', '.ai-investigate-action', exists('.ai-chat-panel .ai-composer'), 'ask');
+  s('review', '.ai-composer summary', exists('.ai-composer details[open]'), 'review-context');
+  s('hide', '.ai-composer summary', gone('.ai-composer details[open]'), 'review-context');
+  s('detach', '.ai-composer [aria-label^="Remove Pod"]', n('.ai-composer .ai-ctx-x', 1), 'detach');
+  s(
+    'history',
+    '.ai-chat-panel button[aria-label="Past chats"]',
+    attr('.ai-chat-panel', 'contains', 'No chats yet.'),
+    'history-chats',
+  );
+  s('close', '.ai-chat-panel button[aria-label="Close AI chat"]', gone('.ai-chat-panel'));
+});
+route('detail', 'topology', 'topology/TopologyView.tsx', (s) => {
+  s('open', 'button[aria-label="Show topology"]', n('.topo-node-name', 3), 'topology');
+  const map = 'button[aria-label="Minimap"]';
+  s('map', map, press(map, true), 'minimap');
+  s('hide-map', map, press(map, false), 'minimap');
+  const filter = 'button[aria-label="Filter"]';
+  s('filters', filter, exists('.topo-filter-pop'), 'graph-filter');
+  s('close', filter, gone('.topo-filter-pop'), 'graph-filter');
+});
+route('detail', 'dock', 'BottomDock.tsx', (s) => {
+  s('logs', 'button[aria-label="View logs"]', n('.lv-text', 8), 'logs');
+  s('close', '.bottom-dock button.dock-close-all', gone('.bottom-dock'), 'close-dock');
+});
+for (const [key, label] of [
+  ['vertical', 'Open beside in a vertical split'],
+  ['horizontal', 'Split pane horizontally'],
+]) {
+  route('pods', 'pane-' + key, 'ResourceList.tsx', (s) => {
+    s('open', 'button[aria-label="' + label + '"]', n('.center-pane-split-leaf', 2), 'split-' + key[0]);
+    s('close', '.close-pane-button', n('.center-pane-split-leaf', 1), 'close-pane');
+  });
+}
+route('logs', 'logs', 'logs/LogViewer.tsx', (s) => {
+  for (const [key, lines] of [
+    ['Error', 1],
+    ['Warn', 2],
+    ['Info', 5],
+    ['Debug', 0],
+  ]) {
+    const sel = '.lv-chip-' + key.toLowerCase();
+    s(key, sel, n('.lv-text', lines), key);
+    s(key + '-reset', sel, n('.lv-text', 8), key);
+  }
+  for (const [key, title] of [
+    ['previous', 'Logs from the previous'],
+    ['timestamps', 'Timestamps'],
+    ['wrap', 'Wrap lines'],
+  ]) {
+    const sel = logs + 'button[title^="' + title + '"]';
+    s(key, sel, on(sel, true), key);
+    s(key + '-reset', sel, on(sel, false), key);
+  }
+  const pause = logs + 'button[title^="Pause"]',
+    resume = logs + 'button[title="Resume"]';
+  s('pause', pause, exists(resume), 'pause');
+  s('resume', resume, exists(pause), 'pause');
+  s('search', '.lv-search input', txt('.lv-search-count', '2'), 'log-search', { type: 'connection' });
+  s('next', logs + 'button[title^="Next match"]', txt('.lv-search-count', '2/2'), 'next-match');
+  s('next-again', logs + 'button[title^="Next match"]', txt('.lv-search-count', '1/2'), 'next-match');
+  s('back', logs + 'button[title^="Previous match"]', txt('.lv-search-count', '2/2'), 'previous-match');
+  for (const [key, label] of [
+    ['case', 'Match case'],
+    ['regex', 'Regular expression'],
+    ['only', 'Show only matching lines'],
+  ]) {
+    const sel = logs + 'button[title="' + label + '"]';
+    s(key, sel, key === 'only' ? n('.lv-text', 2) : on(sel, true), key);
+    s(key + '-reset', sel, key === 'only' ? n('.lv-text', 8) : on(sel, false), key);
+  }
+  const follow = logs + 'button[title="Follow latest"]';
+  s('follow', follow, on(follow, true), 'follow');
+  s('clear', logs + 'button[title="Clear (Esc)"]', gone('.lv-search-count'), 'clear-log-search');
+});
+route('logs', 'review', 'logs/LogViewer.tsx', (s) => {
+  for (const [key, label] of [
+    ['review', 'Review selection with AI'],
+    ['review-spaces', 'Review in Spaces'],
+  ]) {
+    const warning = '.lv-root [role="alert"]';
+    s(
+      key,
+      logs + 'button|' + label,
+      attr(warning, 'contains', 'Select lines in this log before preparing a draft.'),
+      key,
+      { emptySelection: true },
+    );
+    s(key + '-dismiss', warning + ' button|Dismiss', gone(warning), 'dismiss-log-review');
+  }
+});
+// Components responsible for targets outside a route's default source.
+const sources = {
+  'ClusterSelector.tsx': ['cloud.open', 'cloud.close', 'new-tab.dismiss'],
+  'TabBar.tsx': ['shortcuts.show', 'shortcuts.open'],
+  'common/ResourceControlsBar.tsx': ['filter.checkout', 'filter.clear'],
+  'ResourceTable.tsx': ['compare.first', 'compare.second'],
+  'common/BulkActionsDropdown.tsx': ['compare.menu', 'compare.open'],
+  'changes/InspectorViewSwitch.tsx': ['inspector.History', 'inspector.Overview'],
+  'detailView/HeaderOverflow.tsx': ['inspector.more', 'inspector.hide'],
+  'common/TabContent.tsx': ['dock.logs', 'topology.open'],
+  'ai/ChatThread.tsx': ['chat.review', 'chat.hide', 'chat.detach'],
+};
+for (const route of plan)
+  for (const action of route.actions) {
+    action.source = Object.keys(sources).find((file) => sources[file].includes(action.id)) || route.source;
+  }
+module.exports = plan;

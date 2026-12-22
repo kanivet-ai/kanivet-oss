@@ -107,7 +107,7 @@ impl Item {
 
     pub fn from(v: &Value, kind: Kind) -> Self {
         let name = val(v, "name").to_owned();
-        let ns = val(v, "namespace").to_owned();
+        let ns = kind.namespace(val(v, "namespace")).to_owned();
         let key = format!("{ns}/{name}");
         let mut node = val(v, "nodeName").to_owned();
         if node.is_empty() {
@@ -159,9 +159,9 @@ impl Item {
             } else if status == "Running" {
                 status = "Not ready".into();
             }
-        } else if matches!(
+        } else if !matches!(
             kind.1,
-            "cronjobs" | "jobs" | "configmaps" | "persistentvolumeclaims" | "ingresses"
+            "services" | "deployments" | "statefulsets" | "daemonsets" | "replicasets"
         ) {
             (status, health) = resources::status(v, kind);
             ready = String::new();
@@ -267,6 +267,10 @@ impl Item {
             }
         }
         for field in ["labels", "annotations"] {
+            // Last-applied annotations may contain the entire Secret.
+            if kind.1 == "secrets" && field == "annotations" {
+                continue;
+            }
             if let Some(map) = v[field].as_object() {
                 for (key, value) in map {
                     fields.push(format!(
@@ -318,6 +322,7 @@ impl Item {
 pub enum Sort {
     Name,
     Namespace,
+    Containers,
     Status,
     Ready,
     Restarts,
@@ -354,6 +359,7 @@ impl Inventory {
             let result = match sort {
                 Sort::Name => a.name.cmp(&b.name),
                 Sort::Namespace => a.ns.cmp(&b.ns),
+                Sort::Containers => a.containers.cmp(&b.containers),
                 Sort::Status => a.status.cmp(&b.status),
                 Sort::Ready => a
                     .ready

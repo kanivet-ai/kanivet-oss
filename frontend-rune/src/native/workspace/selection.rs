@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 fn reference(cluster: &str, k: Kind, item: &Item) -> Value {
-    json!({"cluster":cluster,"group":k.2,"version":"v1","kind":k.3,"namespace":item.ns,"name":item.name,"source":"live"})
+    json!({"cluster":cluster,"group":k.2,"version":k.version(),"kind":k.3,"namespace":item.ns,"name":item.name,"source":"live"})
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -536,11 +536,7 @@ impl Workspace {
             "Restart All" => "restart",
             _ => return,
         };
-        let api = if kind.2.is_empty() {
-            "v1".to_string()
-        } else {
-            format!("{}/v1", kind.2)
-        };
+        let api = kind.api_version();
         let targets:Vec<_>=rows.iter().map(|item|json!({"apiVersion":api,"kind":kind.3,"namespace":item.ns,"name":item.name,"uid":item.uid,"resourceVersion":item.rv})).collect();
         let snapshot =
             json!({"list":id,"action":action,"op":op,"cluster":cluster,"targets":targets});

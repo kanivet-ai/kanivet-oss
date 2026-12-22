@@ -1073,23 +1073,26 @@ fn canvas(f: &Panel, p: P, w: f32, h: f32) -> El {
             )
         }
     }
-    graph = graph.child(el().absolute(0., 0.).size(w, height).on_drag(
-        move |s: &mut Workspace, g, tx| {
-            tx.instant();
-            let graph = &mut s.panel.graph;
-            if g.phase == Phase::Down {
-                graph.moving_from = graph.pan;
-            }
-            graph.pan = (
-                (graph.moving_from.0 + g.dx).clamp(-gw * z, (w - 30.).max(0.)),
-                (graph.moving_from.1 + g.dy).clamp(-gh * z, height),
-            );
-            if g.phase == Phase::Up && g.dx.abs() + g.dy.abs() < 4. {
-                graph.selected.clear();
-                graph.menu = false;
-            }
-        },
-    ));
+    // The full-size gesture layer would swallow Reset filters in the empty state.
+    if !nodes.is_empty() {
+        graph = graph.child(el().absolute(0., 0.).size(w, height).on_drag(
+            move |s: &mut Workspace, g, tx| {
+                tx.instant();
+                let graph = &mut s.panel.graph;
+                if g.phase == Phase::Down {
+                    graph.moving_from = graph.pan;
+                }
+                graph.pan = (
+                    (graph.moving_from.0 + g.dx).clamp(-gw * z, (w - 30.).max(0.)),
+                    (graph.moving_from.1 + g.dy).clamp(-gh * z, height),
+                );
+                if g.phase == Phase::Up && g.dx.abs() + g.dy.abs() < 4. {
+                    graph.selected.clear();
+                    graph.menu = false;
+                }
+            },
+        ));
+    }
     for (n, node) in nodes.iter().enumerate() {
         let (x, y) = places[val(node, "id")];
         if x + 236. * z >= 0. && y + 60. * z >= 0. && x <= w && y <= height {

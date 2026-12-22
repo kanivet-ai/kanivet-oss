@@ -49,6 +49,9 @@ mod inventory;
 #[path = "workspace/layout.rs"]
 mod layout;
 #[cfg(test)]
+#[path = "workspace/readonly.rs"]
+mod readonly;
+#[cfg(test)]
 #[path = "workspace/resilience.rs"]
 mod resilience;
 #[path = "workspace/session.rs"]
@@ -101,6 +104,7 @@ struct Workspace {
     controls_manual: bool,
     previous_session: Option<serde_json::Value>,
     shortcuts_open: bool,
+    shortcut_query: TextEdit,
     commands: Option<TextEdit>,
     command_index: usize,
     wrap: bool,
@@ -108,7 +112,7 @@ struct Workspace {
     collapsed: bool,
     permissions_open: bool,
     hidden_metrics: std::collections::BTreeSet<String>,
-    resize: [f32; 12],
+    resize: [f32; 16],
 
     notice: Option<String>,
 
@@ -177,7 +181,7 @@ impl Workspace {
             }
             return;
         }
-        if self.desk.picker != Some(Picker::Cluster) {
+        if self.desk.picker != Some(Picker::Cluster) || self.manager.context_disabled(v) {
             return;
         }
         self.previous_session = None;
@@ -267,8 +271,43 @@ impl Workspace {
         }
         self.close_vcluster(&name);
     }
+    fn context_off(&mut self, cluster: &str) {
+        if let Some(i) = self.desk.tabs.iter().position(|t| t.cluster == cluster) {
+            self.close(i);
+        }
+    }
+    fn login_ready(&mut self, cluster: &str) {
+        // Never retarget the active pane after switching tabs during a login.
+        // Inactive grids subscribe again when restored.
+        if self.desk.current().cluster != cluster
+            || !self.desk.ready
+            || self.manager.context_disabled(cluster)
+        {
+            return;
+        }
+        self.grid.watch_errors.clear();
+        if self.grid.pane_of(0).is_some() {
+            self.desk.retry_list();
+        }
+        for d in self.grid.lists.values_mut() {
+            d.retry_list();
+        }
+        self.grid.sidebar.suspend();
+        self.grid.sidebar.refresh();
+        self.sync_counts();
+        self.refresh_link();
+    }
     fn category(&mut self, k: Kind) {
-        self.record();
+        // A release can finish both a click and a zero-distance drag.
+        // Re-selecting the active list must not consume a history entry.
+        if self
+            .grid
+            .active()
+            .is_none_or(|id| self.list(id).current().kind != k)
+            || self.grid.inspection.active.is_some()
+        {
+            self.record();
+        }
         self.open_list(k);
     }
     fn refresh_list(&mut self, id: Id) {
@@ -503,6 +542,10 @@ fn main() {
                 }
             } else if s.panel.page != Page::Closed && s.panel.page != Page::Topology {
                 return s.panel_key(e);
+            }
+            if s.shortcuts_open && (e.is_command('f') || e.is_command('F')) {
+                tx.focus("shortcut-search", false);
+                return true;
             }
             if s.commands.is_some() || s.shortcuts_open {
                 let used = s.key(e);

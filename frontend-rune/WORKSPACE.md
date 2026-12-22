@@ -1,8 +1,16 @@
 # Kanivet Workspace
 
-Local Apple silicon preview 0.10.0 for the native port of Kanivet OSS at `8c80f71f5ece9d6699a6cc2fcfc96f49779bdaa7`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
+Local Apple silicon preview 0.11.0 for the native port of Kanivet OSS at `d1089ef32fbb678efb5fe23d6f141866c208a059`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
 
 **Use a disposable context.** The standalone live app can create, update and delete resources. It runs terminals with your local or pod permissions. Cloud Discovery can use installed credentials, start sign-in helpers, change saved portal settings and write kubeconfig entries on import. Use the offline launch below for a walkthrough without kubeconfig, terminal sessions, agent CLIs, or cluster requests.
+
+## Review changes in 0.11
+
+- Use the [read-only audit](parity/readonly/PLAN.md) to test against synthetic contexts. It has a separate runner for isolated pointer checks and an offline visual comparison. The broader acceptance suites below include writes and are outside that audit.
+- The six built-in sidebar categories now open their resource lists in the active pane. The new tables observe scope and version, including autoscaling/v2. Node utilization still needs the separate load report.
+- Open a Role or binding in a list or follow a permission grant from a service account. Review the grouped rules, subjects and permission matrix. Test deleting or replacing objects only in a separate, authorized lab.
+- Use Ctrl/Cmd+F in terminal output to search retained rows. Match case, whole word and regular expression options act locally. The shortcuts dialog also filters its current list.
+- Compact Helm and Argo tables scroll horizontally. Back and Forward skip duplicate entries on a sidebar click. Reset filters is clickable on an empty resource graph.
 
 ## Review changes in 0.10
 
@@ -14,7 +22,7 @@ Local Apple silicon preview 0.10.0 for the native port of Kanivet OSS at `8c80f7
 
 ## Acceptance process
 
-Use the [66 acceptance criteria](parity/coverage.json) to track the port. The reference is [Kanivet v0.9.1](https://github.com/kanivet-ai/kanivet-oss/tree/8c80f71f5ece9d6699a6cc2fcfc96f49779bdaa7). Each criterion links to upstream code, describes a user workflow and records outstanding work. The inventory includes every entry in Electron’s full-page registry. That registry covers 19 pages. It excludes many dialogs and context menus, so we also inspect rendered controls and exercise actual actions.
+Use the [66 acceptance criteria](parity/coverage.json) to track the port. The reference is [Kanivet v0.9.1](https://github.com/kanivet-ai/kanivet-oss/tree/d1089ef32fbb678efb5fe23d6f141866c208a059). Each criterion links to upstream code, describes a user workflow and records outstanding work. The inventory includes every entry in Electron’s full-page registry. That registry covers 19 pages. It excludes many dialogs and context menus, so we also inspect rendered controls and exercise actual actions.
 
 For individual components, use the [source review and replay report](parity/components/README.md). It covers 280 UI files and 511 named renderers at the pinned revision. Look up a component to see its Electron source, the corresponding Rune code where available, the remaining differences and the next check. The replay report adds the two screenshots and pixel counts for observed controls.
 
@@ -52,7 +60,7 @@ The demo uses three synthetic contexts, 13 pods and eight log lines. The metrics
 - Choose Logs on a pod. Select another pod and choose Logs again. Both streams stay open and keep independent filters. Drag the active log tab into the center to move the log panel there or drag it to the bottom to return. A secondary click opens the tab menu. Closing the dock closes all its streams.
 - Use ⌘F to search logs. Toggle case, regex, matching lines, level, timestamps, wrapping or pause. Pick a container or tail length from the menus. Previous restarts the stream in previous-container mode. Return and Shift-Return jump between matches. Escape clears a focused log query. Select several levels to combine them. Copy and Download use the visible filtered records, including rows outside the viewport.
 - Enter `reason:crashloopbackoff`, `restarts:1`, `status:running`, `node:03`, `previous:oomkilled` or `namespace:shop` in the resource search. The status field uses the pod phase. A waiting container may have a separate reason.
-- ⌘K opens search across currently loaded lists and the eleven supported resource kinds. Use the arrow keys and Return, or click a result. The chevron reveals the extra toolbar controls. Use Appearance to select dark, light or automatic and reset the pane sizes.
+- ⌘K opens search across currently loaded lists and 34 built-in resource kinds. Use the arrow keys and Return, or click a result. The chevron reveals the extra toolbar controls. Use Appearance to select dark, light or automatic and reset the pane sizes.
 
 Within a session, switching clusters parks the old workspace and stops its watches and logs. Returning restores the splits, filters and pinned tabs. Each list has a scoped subscription. Each log tab uses a separate pod watch in its namespace to validate the UID before following or reconnecting. This adds a watch per open stream. A replacement pod with the same name does not inherit the original stream. The app checks for changes every second, saves changed state and writes again on a normal quit. It uses a private file at `~/.kanivet-workspace-actions/layout-v1.json` with preferences, context names, environment labels, pane layouts, namespaces, sort order, filters, pins, resource references and log tab references. The file can include private names and list queries. It omits kubeconfig credentials, resource bodies, logs and log search text. The demo skips disk persistence. Newly saved workspaces reopen automatically after the backend confirms the active context. Older settings require **Restore previous workspace** once. Closing all cluster tabs clears the session. Other contexts stay inactive until selected. Opening a new context starts a fresh session. The Go database and search cache use `~/.kanivet-workspace-actions`. This preview starts with its own profile, separate from Electron and the earlier read-only native build. No earlier session is imported.
 

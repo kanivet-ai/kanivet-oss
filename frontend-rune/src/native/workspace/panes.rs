@@ -441,6 +441,7 @@ impl Workspace {
             fixture::populate(&mut *self)
         }
         self.collapsed = self.grid.inspector_collapsed;
+        self.refresh_context_status();
         self.sync_counts();
         self.thaw_topology();
         self.thaw_comparison();
@@ -489,11 +490,20 @@ impl Workspace {
                     .event(epoch, &self.desk.current().cluster, res);
                 continue;
             }
+            let (msg, disabled) = match msg {
+                engine::Update::ContextIndex(names, disabled) => {
+                    (engine::Update::Ready(names), Some(disabled))
+                }
+                msg => (msg, None),
+            };
             if matches!(msg, engine::Update::Reset(_) | engine::Update::Ready(_)) {
                 self.grid.sidebar.suspend();
                 self.grid.inspection.suspend();
                 self.reset_vcluster_requests();
                 self.manager.reset();
+                if let Some(disabled) = disabled {
+                    self.manager.initial_disabled(disabled);
+                }
                 self.log_review = Default::default();
             }
             if matches!(msg, engine::Update::Reset(_)) && self.panel.pending.take().is_some() {

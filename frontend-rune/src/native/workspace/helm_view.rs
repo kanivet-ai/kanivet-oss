@@ -42,8 +42,7 @@ fn release_list(f: &Panel, p: P, width: f32) -> El {
         ("appVersion", "App Version"),
         ("updated", "Updated"),
     ];
-    let count = if width > 880. { 7 } else { 5 };
-    for &(k, name) in &fields[..count] {
+    for &(k, name) in &fields {
         let marker = if k != sort {
             ""
         } else if f.helm.descending {
@@ -86,7 +85,7 @@ fn release_list(f: &Panel, p: P, width: f32) -> El {
             .w_full()
             .h(36.)
             .gap(7.);
-        for &(k, _) in &fields[..count] {
+        for &(k, _) in &fields {
             let text = match k {
                 "revision" => v[k].to_string(),
                 "chart" => format!("{}-{}", val(v, k), val(v, "chartVersion")),
@@ -111,12 +110,17 @@ fn release_list(f: &Panel, p: P, width: f32) -> El {
             .child(item.on_press(move |s: &mut Workspace| s.helm_open(&release)))
             .child(hline(p));
     }
-    fill()
-        .gap(6.)
-        .child(searchbar(f, p))
-        .child(header)
-        .child(hline(p))
-        .child(body)
+    fill().gap(6.).child(searchbar(f, p)).child(
+        row().w_full().grow(1.).min_h(0.).scroll_x().child(
+            col()
+                .w(width.max(880.))
+                .h_full()
+                .gap(6.)
+                .child(header)
+                .child(hline(p))
+                .child(body),
+        ),
+    )
 }
 
 fn code(contents: String, p: P) -> El {
