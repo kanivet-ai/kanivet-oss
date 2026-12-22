@@ -63,8 +63,8 @@ passes = defaultdict(set)
 for r in rr:
     if r['status']=='passed':
         passes[actual(r)].add(r['scope'])
-table('reference.csv',['Electron action','Source','Selector','Result','Expected','Observed','Candidate Rune key','Rune routes with same key'],
-      ((r['id'],r['source'],r['selector'],r['status'],r.get('expected'),r.get('observed'),r.get('nativeKey'),
+table('reference.csv',['Electron action','Source','Selector','Shift','Result','Expected','Observed','Candidate Rune key','Rune routes with same key'],
+      ((r['id'],r['source'],r['selector'],bool(r.get('shift')),r['status'],r.get('expected'),r.get('observed'),r.get('nativeKey'),
         ', '.join(sorted(passes.get(r.get('nativeKey'),[])))) for r in electron['results']))
 # Pair ordered journeys by reviewed action ID, never by a matching label alone.
 journeys = native['journeys']
@@ -73,6 +73,8 @@ expected_ids = [(width,r['scene'],r['id']) for width in (1440,900) for r in elec
 if expected_ids != [(r['width'],r['scene'],r['id']) for r in journeys]:
     raise SystemExit('Reference journeys changed. Recheck the ordered mapping.')
 for left,right in zip(electron['results']*2, journeys, strict=True):
+    if bool(left.get('shift')) != right['key'].startswith('shift+'):
+        raise SystemExit('Shift modifier mismatch for ' + left['id'])
     paired.append((right['width'],left['id'],left['scene'],left['selector'],left['prop'],
                    left['expected'],left['observed'],left['status'],' → '.join(right['actions']),
                    right['before'],right['expected'],right['observed'],right['status']))

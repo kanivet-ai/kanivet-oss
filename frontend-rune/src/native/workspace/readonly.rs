@@ -182,6 +182,17 @@ fn enter(rt: &mut Rt, step: &str) -> Result<(), String> {
         frame(rt);
         return Ok(());
     }
+    if let Some(key) = step.strip_prefix("shift+") {
+        assert!(matches!(key, "check-0" | "check-2" | "check-4" | "check-6"));
+        let pos = target(rt, key)?;
+        rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods {
+            shift: true,
+            ..Default::default()
+        }));
+        press(rt, pos);
+        rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods::default()));
+        return Ok(());
+    }
     let (key, query) = step.split_once('=').unwrap_or((step, ""));
     let pos = target(rt, key)?;
     press(rt, pos);
@@ -789,6 +800,61 @@ fn cached_login_status_and_disabled_restore_are_passive() {
     assert!(!resumed.can_restore_cluster("demo-west"));
     assert!(resumed.can_restore_cluster("demo-east"));
     assert!(resumed.desk.tx.is_none());
+}
+
+#[test]
+fn shift_checks_only_extend_between_visible_current_identities() {
+    for compact in [false, true] {
+        let mut rt = open("pods", compact);
+        let keys = rt
+            .state
+            .visible()
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let count = |rt: &Rt| rt.state.filter(0).unwrap().checked.len();
+        for key in [
+            "check-0",
+            "check-0",
+            "shift+check-4",
+            "check-6",
+            "shift+check-2",
+        ] {
+            enter(&mut rt, key).unwrap();
+        }
+        let checked = &rt.state.filter(0).unwrap().checked;
+        assert_eq!(checked.len(), 7);
+        for k in &keys[..7] {
+            assert_eq!(checked.get(k), Some(&rt.state.desk.inventory.rows[k].uid));
+        }
+        // A hidden anchor adds only the clicked row. A new range must not
+        // include unrelated rows between the two matching names.
+        enter(&mut rt, "clear-selection").unwrap();
+        enter(&mut rt, "check-0").unwrap();
+        enter(&mut rt, "resource-search=checkout").unwrap();
+        assert_eq!(rt.state.visible().len(), 2);
+        enter(&mut rt, "shift+check-0").unwrap();
+        assert_eq!(count(&rt), 2);
+        assert!(rt.state.filter(0).unwrap().checked.contains_key(&keys[2]));
+        enter(&mut rt, "clear-selection").unwrap();
+        assert!(rt.state.grid.range_anchor.is_none());
+        let mut rt = open("pods", compact);
+        enter(&mut rt, "check-0").unwrap();
+        enter(&mut rt, "check-0").unwrap();
+        let k = keys[0].clone();
+        rt.update(move |s, _| {
+            s.desk.inventory.rows.get_mut(&k).unwrap().uid = "replacement".into();
+        });
+        frame(&mut rt);
+        enter(&mut rt, "shift+check-4").unwrap();
+        assert_eq!(count(&rt), 1);
+        assert!(rt.state.filter(0).unwrap().checked.contains_key(&keys[4]));
+        enter(&mut rt, "sort-1").unwrap();
+        assert!(rt.state.grid.range_anchor.is_none());
+        enter(&mut rt, "check-0").unwrap();
+        enter(&mut rt, "deployments").unwrap();
+        assert!(rt.state.grid.range_anchor.is_none());
+    }
 }
 
 #[test]

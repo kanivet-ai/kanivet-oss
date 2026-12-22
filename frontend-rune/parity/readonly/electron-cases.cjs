@@ -166,6 +166,10 @@ route('pods', 'selection', 'ResourceTable.tsx', (s) => {
   s('clear', all, n('.resource-table tbody .checkbox-column input:checked', 0), 'select-all');
   s('first', rowcheck(1), checked(rowcheck(1), true), 'check-0');
   s('remove', rowcheck(1), checked(rowcheck(1), false), 'check-0');
+  const count = (value) => n('.resource-table tbody .checkbox-column input:checked', value);
+  s('forward', rowcheck(5), count(5), 'check-4', { shift: true });
+  s('outside', rowcheck(7), count(6), 'check-6');
+  s('backward', rowcheck(3), count(7), 'check-2', { shift: true });
 });
 route('pods', 'filter', 'ResourceList.tsx', (s) => {
   const sel = '.resource-controls input.search-input';

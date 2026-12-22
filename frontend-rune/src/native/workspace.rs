@@ -187,7 +187,7 @@ impl Workspace {
             self.grid.inspection.leave();
             self.list_mut(id).open(Picker::Namespace);
             self.list_mut(id).choose(v);
-            self.filter_mut(id).checked.clear();
+            self.clear_checks(id);
             if self.demo {
                 fixture::populate_list(self.list_mut(id))
             }

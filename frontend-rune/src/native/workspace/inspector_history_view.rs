@@ -14,12 +14,19 @@ fn note(value: impl Into<String>, ink: Color) -> El {
         .font(TextStyle::new(12., 400.).lh(17.))
 }
 fn choice(id: &str, title: &str, selected: bool, p: P) -> El {
+    choice_with_size(id, title, selected, p, 11.5)
+}
+fn choice_with_size(id: &str, title: &str, selected: bool, p: P, size: f32) -> El {
     let mut button = area(id, title, p).px(7.).center().h(24.).radius(5.);
     if selected {
         button = button.fill(p.card).box_shadow(tab_shadow(true, p))
     }
-    button
-        .child(label(title, 11.5, 500., if selected { p.fg } else { p.sub }).help(title.to_owned()))
+    button.child(label(
+        title,
+        size,
+        500.,
+        if selected { p.fg } else { p.sub },
+    ))
 }
 fn revision_name(e: &Value) -> String {
     let title = if val(e, "revision").is_empty() {
@@ -363,14 +370,20 @@ pub(super) fn timeline(s: &Workspace, p: P) -> El {
         (Filter::Events, "events", "Events"),
     ] {
         filters = filters.child(
-            choice(&format!("history-filter-{key}"), title, h.filter == mode, p)
-                .px(8.)
-                .h(18.)
-                .on_press(move |s: &mut Workspace| {
-                    let h = &mut s.grid.inspection.reads.history;
-                    h.filter = mode;
-                    h.extra = 0;
-                }),
+            choice_with_size(
+                &format!("history-filter-{key}"),
+                title,
+                h.filter == mode,
+                p,
+                10.5,
+            )
+            .px(8.)
+            .h(18.)
+            .on_press(move |s: &mut Workspace| {
+                let h = &mut s.grid.inspection.reads.history;
+                h.filter = mode;
+                h.extra = 0;
+            }),
         );
     }
     let names = list(&h.data, "sources")

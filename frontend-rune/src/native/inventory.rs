@@ -88,6 +88,61 @@ pub struct PrinterCell {
     pub date: bool,
 }
 
+// ReadyBadge is independent of phase, deletion and the overall row status.
+// Keep the raw ready count for sorting and the inspector. A completed
+// container counts toward the badge even when its ready flag is false.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadyBadge {
+    Containers(bool),
+    Condition(bool),
+    Replicas(u64, u64),
+    Unknown,
+}
+impl ReadyBadge {
+    fn from_row(v: &Value, kind: Kind) -> Self {
+        match kind.1 {
+            "pods" => {
+                if let Some(statuses) = v["containerStatuses"].as_array() {
+                    return Self::Containers(
+                        !statuses.is_empty()
+                            && statuses.iter().all(|c| {
+                                c["ready"] == true
+                                    || c["state"]["terminated"]["reason"] == "Completed"
+                            }),
+                    );
+                }
+            }
+            "deployments" | "statefulsets"
+                if ["readyReplicas", "statusReplicas", "replicas"]
+                    .iter()
+                    .any(|k| v[*k].is_number()) =>
+            {
+                return Self::Replicas(
+                    num(v, "readyReplicas"),
+                    v["statusReplicas"]
+                        .as_u64()
+                        .unwrap_or_else(|| num(v, "replicas")),
+                );
+            }
+            "daemonsets"
+                if v["numberReady"].is_number() && v["desiredNumberScheduled"].is_number() =>
+            {
+                return Self::Replicas(num(v, "numberReady"), num(v, "desiredNumberScheduled"));
+            }
+            _ => {}
+        }
+        if let Some(conditions) = v["conditions"].as_array() {
+            return Self::Condition(
+                conditions
+                    .iter()
+                    .find(|c| c["type"] == "Ready")
+                    .is_some_and(|c| c["status"] == "True"),
+            );
+        }
+        Self::Unknown
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Item {
     pub key: String,
@@ -98,6 +153,7 @@ pub struct Item {
     pub status: String,
     pub health: Health,
     pub ready: String,
+    pub ready_badge: ReadyBadge,
     pub cells: Vec<String>,
     pub printer: Box<[PrinterCell]>,
     pub node_meters: Option<Box<resources::NodeMeters>>,
@@ -400,6 +456,7 @@ impl Item {
             status,
             health,
             ready,
+            ready_badge: ReadyBadge::from_row(v, kind),
             restarts: num(v, "restarts"),
             node,
             created: timestamp(val(v, "creationTimestamp")),

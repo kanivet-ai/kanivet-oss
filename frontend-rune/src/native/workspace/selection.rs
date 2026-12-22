@@ -449,17 +449,52 @@ impl Workspace {
         self.compare_load()
     }
 
-    pub fn toggle_check(&mut self, id: Id, key: &str) {
-        let Some(row) = self.list(id).inventory.rows.get(key) else {
+    pub fn clear_checks(&mut self, id: Id) {
+        self.filter_mut(id).checked.clear();
+        self.grid.range_anchor = None;
+    }
+
+    pub fn toggle_check(&mut self, id: Id, key: &str, uid: &str, shift: bool) {
+        let d = self.list(id);
+        if !d.inventory.rows.get(key).is_some_and(|row| row.uid == uid) {
             return;
-        };
-        let uid = row.uid.clone();
-        let checked = &mut self.filter_mut(id).checked;
-        if checked.get(key) == Some(&uid) {
-            checked.remove(key);
-        } else {
-            checked.insert(key.into(), uid);
         }
+        let watch = d.watch_id;
+        // The last click is the anchor even if it unchecked the row. Preserve
+        // earlier selections and only extend across the current visible order.
+        if let Some(anchor) = self
+            .grid
+            .range_anchor
+            .as_ref()
+            .filter(|a| shift && a.id == id && a.watch == watch)
+        {
+            let keys = self.visible_in(id);
+            let Some(end) = keys.iter().position(|k| *k == key) else {
+                return;
+            };
+            let start = keys
+                .iter()
+                .position(|k| *k == anchor.key && d.inventory.rows[*k].uid == anchor.uid)
+                .unwrap_or(end);
+            let range = keys[start.min(end)..=start.max(end)]
+                .iter()
+                .map(|&k| (k.to_string(), d.inventory.rows[k].uid.clone()))
+                .collect::<Vec<_>>();
+            self.filter_mut(id).checked.extend(range);
+        } else {
+            let checked = &mut self.filter_mut(id).checked;
+            if checked.get(key).is_some_and(|u| u == uid) {
+                checked.remove(key);
+            } else {
+                checked.insert(key.into(), uid.into());
+            }
+        }
+        self.grid.range_anchor = Some(panes::RangeAnchor {
+            id,
+            watch,
+            key: key.into(),
+            uid: uid.into(),
+        });
     }
     pub fn toggle_all(&mut self, id: Id) {
         let rows: Vec<_> = self

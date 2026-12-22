@@ -278,14 +278,15 @@ pub(super) fn modal(s: &Workspace, p: P, w: f32, h: f32) -> El {
                         .fill(p.card)
                         .border(0.5, p.line)
                         .gap(5.)
-                        .h(26.)
-                        .px(8.)
+                        .h(24.)
+                        .px(9.)
                         .child(pic(&i::BULK_REFRESH, 14., p.sub))
                         .child(label("Reset All", 12., 500., p.fg))
                         .on_press(|s: &mut Workspace| {
                             s.bindings.confirm = Some(bindings::Confirmation::Reset)
                         }),
                 )
+                .child(el().w(8.))
                 .child(tool("close-shortcuts", "Close", &i::X, p).on_press(dismiss)),
         );
         let query = s.shortcut_query.text.to_lowercase();
@@ -491,11 +492,11 @@ pub(super) fn modal(s: &Workspace, p: P, w: f32, h: f32) -> El {
                                 .child(label(cap, 10.5, 400., p.sub)),
                         );
                     }
-                    item = item.child(
+                    item = item.child(el().w(2.)).child(
                         area(format!("edit-shortcut-{}", b.id), "Edit shortcut", p)
                             .size(22., 22.)
                             .center()
-                            .child(pic(&i::EDIT, 13., p.sub))
+                            .child(pic(&picker::PENCIL, 12., p.sub))
                             .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                                 s.bindings.begin(b);
                                 tx.focus_when_shown("shortcut-capture", false);

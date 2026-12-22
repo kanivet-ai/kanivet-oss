@@ -350,8 +350,13 @@ async function play(route) {
         row.input = step.type;
       }
       const { x, y } = pos;
+      if (step.shift) {
+        assert.match(step.id, /^selection\.(forward|backward)$/);
+        row.shift = true;
+      }
       for (const type of ['mouseDown', 'mouseUp'])
-        wc.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
+        wc.sendInputEvent({ type, x, y, button: 'left', clickCount: 1,
+          ...(step.shift ? { modifiers: ['shift'] } : {}) });
       await sleep(78);
       row.clicked = await call('clicked');
       row.pressed = await call('pressed');
@@ -383,6 +388,7 @@ async function play(route) {
         row.status !== 'passed' ||
         [
           'compare.open',
+          'selection.remove',
           'cloud.open',
           'chat.review',
           'logs.only',

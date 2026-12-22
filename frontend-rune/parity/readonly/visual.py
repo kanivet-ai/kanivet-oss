@@ -27,6 +27,7 @@ PAIRS = {
     'pane-horizontal.open': ('pods', 'split-h', 'list-1-close-pane'),
     'pane-vertical.open': ('pods', 'split-v', 'list-1-close-pane'),
     'selection.remove': ('pods', 'select-all select-all check-0 check-0', 'res-platform/auth-685b47d9-dlfch'),
+    'selection.backward': ('pods', 'select-all select-all check-0 check-0 shift+check-4 check-6 shift+check-2', 'clear-selection'),
     'compare.open': ('pods', 'check-0 check-1 bulk-actions option-3', 'includeMetadata'),
     'inspector.History': ('detail', 'history', 'history-filter-all'),
     'inspector.timeline-Revisions': ('detail', 'history history-filter-revisions', 'history-filter-revisions'),
@@ -65,9 +66,25 @@ def main():
             if (record.get('frame') != expected or not (OUT / expected).is_file()
                     or hashlib.sha256((OUT / expected).read_bytes()).hexdigest() != record.get('sha256')):
                 raise SystemExit(f'Missing or stale reference frame {name}. Run electron.sh again.')
-            assert set(clicks.split()) <= seen, (name, set(clicks.split()) - seen)
-            actions = [dict(t=round(.25 + .35*i, 2), type='click', key=k)
-                       for i, k in enumerate(clicks.split())]
+            steps = clicks.split()
+            if name == 'selection.backward':
+                reviewed = [x['key'] for x in native['journeys'] if x['width'] == 1440
+                            and x['id'].startswith('selection.') and x['status'] == 'passed']
+                if steps != reviewed:
+                    raise SystemExit('Shift-click replay must match the verified selection journey.')
+            elif not set(steps) <= seen:
+                raise SystemExit(f'Unverified controls in {name}: {set(steps) - seen}')
+            actions = []
+            for i, key in enumerate(steps):
+                t = round(.25 + .35*i, 2)
+                if key.startswith('shift+'):
+                    if name != 'selection.backward' or key not in ('shift+check-4', 'shift+check-2'):
+                        raise SystemExit(f'Unexpected modifier in {name}')
+                    actions.extend([dict(t=round(t-.08, 2), hold='shift'),
+                                    dict(t=t, type='click', key=key.removeprefix('shift+')),
+                                    dict(t=round(t+.12, 2), hold='')])
+                else:
+                    actions.append(dict(t=t, type='click', key=key))
             (lab/'steps.json').write_text(json.dumps(actions))
             cmd = ['/usr/bin/sandbox-exec', '-p', profile, binary, '--scene', scene+'-dark',
                    '--script', 'steps.json', '--size', '1440x900', '--scale', '2',
@@ -76,6 +93,8 @@ def main():
             sp.run(cmd, env=env, cwd=lab, check=True, timeout=60)
             elements = json.loads((lab/f'{name}.json').read_text())['elements']
             keys = {el.get('key') for el in elements}
+            if name == 'selection.backward' and not any(el.get('text') == '7 selected' for el in elements):
+                raise RuntimeError('The packaged build did not show all seven checked rows.')
             if landmark not in keys:
                 raise RuntimeError(f'{name} missing {landmark} in {list(keys)[:30]}')
             (lab/f'{name}.png').replace(dest/f'{name}.png')

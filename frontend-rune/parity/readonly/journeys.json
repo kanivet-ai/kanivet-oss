@@ -111,7 +111,10 @@
     ["selection.all", "select-all", "checked=13"],
     ["selection.clear", "select-all", "checked=0"],
     ["selection.first", "check-0", "checked=1"],
-    ["selection.remove", "check-0", "checked=0"]
+    ["selection.remove", "check-0", "checked=0"],
+    ["selection.forward", "shift+check-4", "checked=5"],
+    ["selection.outside", "check-6", "checked=6"],
+    ["selection.backward", "shift+check-2", "checked=7"]
   ]},
   {"name": "filter", "scene": "pods", "steps": [
     ["filter.checkout", "resource-search=checkout", "visible=2"],

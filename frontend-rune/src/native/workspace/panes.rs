@@ -168,7 +168,14 @@ pub struct LogTab {
     pub uid: String,
     pub options: LogOptions,
 }
+pub struct RangeAnchor {
+    pub id: Id,
+    pub watch: u64,
+    pub key: String,
+    pub uid: String,
+}
 pub struct Grid {
+    pub range_anchor: Option<RangeAnchor>,
     node_load: node_load::State,
     pub images: BTreeMap<u64, images::ImageTab>,
     pub inspection: inspection::State,
@@ -200,6 +207,7 @@ pub struct Grid {
 impl Default for Grid {
     fn default() -> Self {
         Self {
+            range_anchor: None,
             node_load: Default::default(),
             inspection: Default::default(),
             images: Default::default(),
@@ -247,6 +255,9 @@ impl Grid {
     }
     pub fn focus_list(&mut self, id: Id) {
         if let Some(pane) = self.pane_of(id) {
+            if self.active() != Some(id) {
+                self.range_anchor = None;
+            }
             self.park_images(pane);
             if self.detail_tab.as_ref().and_then(|b| self.pane_of(b.id)) == Some(pane) {
                 self.detail_front = false;
@@ -411,6 +422,7 @@ impl Workspace {
         self.grid.filters.entry((id, k)).or_default()
     }
     pub fn freeze_grid(&mut self) {
+        self.grid.range_anchor = None;
         self.grid.node_load = Default::default();
         self.freeze_vcluster();
         for tab in self.grid.images.values_mut() {
@@ -704,6 +716,7 @@ impl Workspace {
             id
         };
         self.grid.focus_list(id);
+        self.grid.range_anchor = None;
         self.list_mut(id).category(k);
         if self.demo {
             fixture::populate_list(self.list_mut(id))
