@@ -126,6 +126,10 @@ if (source/'summary.json').is_file():
             shutil.copyfile(source/name, DEST/'source'/name)
         source_link = (' <a href="source/index.html">Search the source inventory</a> · '
                        + str(sum(summary['owners'].values())) + ' named components · '
+                       + str(summary['owners'].get('Missing', 0)) + ' missing · '
+                       + str(summary['owners'].get('Partial', 0)) + ' partial · '
+                       + str(summary['owners'].get('Unverified', 0)) + ' unverified · '
+                       + str(summary['owners'].get('Support', 0)) + ' support · '
                        + format(summary['candidates'], ',') + ' potential interaction sites. '
                        + 'These are source counts. Several sites can render the same button.')
 html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -162,9 +166,9 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <p><strong>Source review</strong> · {len(components)} Electron files · {' · '.join(f'{v} {escape(k.lower())}' for k,v in sorted(review_counts.items()))}. <a href="components.csv">Open the component backlog</a>.{source_link}</p>
 <details><summary>Show the {review_counts['Missing']} files with missing workflows</summary><table><thead><tr><th>Electron source</th><th>Outstanding work</th></tr></thead><tbody>{missing}</tbody></table></details>
 <p>Partial files can also contain missing controls. The component report tracks each named renderer separately. No entire application workflow has been certified from these counts.</p>
-<h2>Open cases</h2>
+<h2>Pointer replay results</h2>
 <p>{states['failed']} failed · {states['preexisting']} already true · {states['blocked']} blocked · {states['preserved']} focus checks with preserved content · {states['observed']} clicks without a verified transition · {states['disabled']} disabled-state checks without clicks.</p>
-<section><table><thead><tr><th>Route</th><th>Control</th><th>Width</th><th>Result</th><th>Expected or reason</th></tr></thead><tbody>{samples}</tbody></table></section>
+<section {'hidden' if not unresolved else ''}><table><thead><tr><th>Route</th><th>Control</th><th>Width</th><th>Result</th><th>Expected or reason</th></tr></thead><tbody>{samples}</tbody></table></section>
 <p>{len(excluded)} distinct keys were excluded for writes or external effects. {unkeyed} inventory entries lacked a stable key. {len(ids)} other stable keys still need review in these mounted views. The <a href="inventory.csv">inventory by label and key</a> includes controls behind dialogs, disabled controls and unkeyed elements. It does not cover every screen. No save, submission, credential operation, clipboard action, export, terminal input or live mutation was authorized by this audit.</p>
 <p class="muted">{escape(' · '.join(ids))}</p>
 <h2>Visual comparison</h2>
