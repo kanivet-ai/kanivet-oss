@@ -1,0 +1,241 @@
+[
+  {"name": "groups", "scene": "picker", "steps": [
+    ["groups.open", "picker-tab-1", "tab=1"],
+    ["groups.form", "new-group", "+group-name"],
+    ["groups.cancel", "cancel-group", "-group-name"],
+    ["groups.quick", "picker-tab-0", "tab=0"]
+  ]},
+  {"name": "cloud", "scene": "picker", "steps": [
+    ["cloud.open", "picker-tab-2", "tab=2"],
+    ["cloud.collapse", "source-config", "-source-aws-demo-east"],
+    ["cloud.expand", "source-config", "+source-aws-demo-east"],
+    ["cloud.east", "source-aws-demo-east", "selectedSources=1"],
+    ["cloud.west", "source-aws-demo-west", "selectedSources=2"],
+    ["cloud.none", "select-config", "selectedSources=0"],
+    ["cloud.all", "select-config", "selectedSources=2"],
+    ["cloud.add-portal", "add-portal", "portal=true"],
+    ["cloud.hide-portal", "add-portal", "portal=false"],
+    ["cloud.gcp", "gcp", "provider=1"],
+    ["cloud.gcp-remove", "source-gcp-demo-project", "selectedSources=0"],
+    ["cloud.gcp-restore", "source-gcp-demo-project", "selectedSources=1"],
+    ["cloud.azure", "azure", "provider=2"],
+    ["cloud.azure-remove", "source-azure-demo-subscription", "selectedSources=0"],
+    ["cloud.azure-restore", "source-azure-demo-subscription", "selectedSources=1"],
+    ["cloud.aws", "aws", "provider=0"],
+    ["cloud.close", "cancel", "picker=None"]
+  ]},
+  {"name": "accounts", "scene": "pods", "steps": [
+    ["accounts.open", "accounts", "+add-portal"],
+    ["accounts.form", "add-portal", "portal=true"],
+    ["accounts.cancel", "cancel-portal", "portal=false"]
+  ]},
+  {"name": "shell", "scene": "pods", "steps": [
+    ["shell.show", "toggle-controls", "controls=true"],
+    ["shell.hide", "toggle-controls", "controls=false"],
+    ["shell.search", "find", "palette=true"]
+  ]},
+  {"name": "new-tab", "scene": "pods", "steps": [
+    ["new-tab.open", "new-tab", "picker=Some(Cluster)"],
+    ["new-tab.dismiss", "cancel", "picker=None"]
+  ]},
+  {"name": "shortcuts", "scene": "pods", "steps": [
+    ["shortcuts.show", "toggle-controls", "controls=true"],
+    ["shortcuts.open", "shortcuts", "shortcuts=true"],
+    ["shortcuts.search", "shortcut-search=logs", "+clear-shortcut-search"],
+    ["shortcuts.clear", "clear-shortcut-search", "-clear-shortcut-search"],
+    ["shortcuts.edit", "edit-shortcut-tree.search", "+shortcut-capture"],
+    ["shortcuts.cancel", "cancel-shortcut", "-shortcut-capture"],
+    ["shortcuts.close", "close-shortcuts", "shortcuts=false"]
+  ]},
+  {"name": "sections", "scene": "pods", "steps": [
+    ["sections.Resources-close", "section-resources", "-workloads"],
+    ["sections.Resources-open", "section-resources", "+workloads"],
+    ["sections.Investigate-close", "section-insights", "-Changes"],
+    ["sections.Investigate-open", "section-insights", "+Changes"],
+    ["sections.Assurance-close", "section-assurance", "-Audit"],
+    ["sections.Assurance-open", "section-assurance", "+Audit"],
+    ["sections.Cost-close", "section-cost", "-FinOps"],
+    ["sections.Cost-open", "section-cost", "+FinOps"],
+    ["sections.Integrations-close", "section-integrations", "-Helm Releases"],
+    ["sections.Integrations-open", "section-integrations", "+Helm Releases"]
+  ]},
+  {"name": "tree", "scene": "pods", "steps": [
+    ["tree.workloads-close", "workloads", "-pods"],
+    ["tree.workloads-open", "workloads", "+pods"],
+    ["tree.networking-open", "networking", "+services"],
+    ["tree.networking-close", "networking", "-services"],
+    ["tree.config-open", "config", "+configmaps"],
+    ["tree.config-close", "config", "-configmaps"],
+    ["tree.storage-open", "storage", "+persistentvolumes"],
+    ["tree.storage-close", "storage", "-persistentvolumes"],
+    ["tree.rbac-open", "rbac", "+roles"],
+    ["tree.rbac-close", "rbac", "-roles"],
+    ["tree.cluster-open", "cluster", "+nodes"],
+    ["tree.cluster-close", "cluster", "-nodes"]
+  ]},
+  {"name": "network", "scene": "pods", "steps": [
+    ["network.open", "Network", "page=Network"],
+    ["network.coverage", "net-coverage", "+net-workloads"],
+    ["network.traffic", "net-traffic", "+net-5m"],
+    ["network.forwards", "net-forwards", "netTab=Forwards"],
+    ["network.path", "net-path", "netTab=Path"]
+  ]},
+  {"name": "path", "scene": "pods", "steps": [
+    ["path.open", "Network", "page=Network"],
+    ["path.from", "net-source", "netChoices=1", "net-query=checkout"],
+    ["path.checkout", "net-target-0", "netSrc=checkout"],
+    ["path.to", "net-destination", "netChoices=1", "net-query=cart"],
+    ["path.cart", "net-target-0", "netDst=cart"],
+    ["path.check", "net-check", "netResult=allowed"],
+    ["path.review", "net-probe", "+probe-dialog"],
+    ["path.labels", "probe-labels", "probePlain=true"],
+    ["path.cancel", "probe-cancel", "-probe-dialog"]
+  ]},
+  {"name": "sorting", "scene": "pods", "steps": [
+    ["sorting.Name-desc", "sort-1", "sorted=Name-desc"],
+    ["sorting.Name-asc", "sort-1", "sorted=Name-asc"],
+    ["sorting.Namespace-asc", "sort-2", "sorted=Namespace-asc"],
+    ["sorting.Namespace-desc", "sort-2", "sorted=Namespace-desc"],
+    ["sorting.Containers-asc", "sort-3", "sorted=Containers-asc"],
+    ["sorting.Containers-desc", "sort-3", "sorted=Containers-desc"],
+    ["sorting.Status-asc", "sort-4", "sorted=Status-asc"],
+    ["sorting.Status-desc", "sort-4", "sorted=Status-desc"],
+    ["sorting.Ready-asc", "sort-5", "sorted=Ready-asc"],
+    ["sorting.Ready-desc", "sort-5", "sorted=Ready-desc"],
+    ["sorting.Restarts-asc", "sort-6", "sorted=Restarts-asc"],
+    ["sorting.Restarts-desc", "sort-6", "sorted=Restarts-desc"],
+    ["sorting.Age-asc", "sort-7", "sorted=Age-asc"],
+    ["sorting.Age-desc", "sort-7", "sorted=Age-desc"]
+  ]},
+  {"name": "selection", "scene": "pods", "steps": [
+    ["selection.all", "select-all", "checked=13"],
+    ["selection.clear", "select-all", "checked=0"],
+    ["selection.first", "check-0", "checked=1"],
+    ["selection.remove", "check-0", "checked=0"]
+  ]},
+  {"name": "filter", "scene": "pods", "steps": [
+    ["filter.checkout", "resource-search=checkout", "visible=2"],
+    ["filter.clear", "clear-resource-search", "visible=13"]
+  ]},
+  {"name": "compare", "scene": "pods", "steps": [
+    ["compare.first", "check-0", "checked=1"],
+    ["compare.second", "check-1", "checked=2"],
+    ["compare.menu", "bulk-actions", "+option-3"],
+    ["compare.open", "option-3", "page=Compare"],
+    ["compare.swap", "swap", "firstSide=cart-747d9755-rfrvk"],
+    ["compare.includeStatus", "includeStatus", "option-includeStatus=true"],
+    ["compare.includeStatus-reset", "includeStatus", "option-includeStatus=false"],
+    ["compare.includeMetadata", "includeMetadata", "option-includeMetadata=true"],
+    ["compare.includeMetadata-reset", "includeMetadata", "option-includeMetadata=false"],
+    ["compare.keepDefaults", "keepDefaults", "option-keepDefaults=true"],
+    ["compare.keepDefaults-reset", "keepDefaults", "option-keepDefaults=false"],
+    ["compare.changes-only", "changes-only", "unchanged=true"],
+    ["compare.changes-only-reset", "changes-only", "unchanged=false"],
+    ["compare.inline", "inline", "inline=true"],
+    ["compare.inline-reset", "inline", "inline=false"],
+    ["compare.source-A-Last", "compare-0-last-applied", "sourceA=last-applied"],
+    ["compare.source-A-Live", "compare-0-live", "sourceA=live"],
+    ["compare.source-B-Last", "compare-1-last-applied", "sourceB=last-applied"],
+    ["compare.source-B-Live", "compare-1-live", "sourceB=live"]
+  ]},
+  {"name": "inspector", "scene": "detail", "steps": [
+    ["inspector.Labels-toggle", "labels", "fold-labels=true"],
+    ["inspector.Labels-reset", "labels", "fold-labels=false"],
+    ["inspector.Metadata-toggle", "metadata", "fold-metadata=false"],
+    ["inspector.Metadata-reset", "metadata", "fold-metadata=true"],
+    ["inspector.Metrics-toggle", "inspect-group-metrics", "fold-metrics=false"],
+    ["inspector.Metrics-reset", "inspect-group-metrics", "fold-metrics=true"],
+    ["inspector.Permissions-toggle", "inspect-group-permissions", "fold-permissions=true"],
+    ["inspector.Permissions-reset", "inspect-group-permissions", "fold-permissions=false"],
+    ["inspector.Containers-toggle", "inspect-group-containers", "fold-containers=false"],
+    ["inspector.Containers-reset", "inspect-group-containers", "fold-containers=true"],
+    ["inspector.Network-toggle", "inspect-group-network", "fold-network=true"],
+    ["inspector.Network-reset", "inspect-group-network", "fold-network=false"],
+    ["inspector.Specification-toggle", "inspect-group-spec", "fold-spec=false"],
+    ["inspector.Specification-reset", "inspect-group-spec", "fold-spec=true"],
+    ["inspector.History", "history", "page=Changes"],
+    ["inspector.Overview", "panel-close", "page=Closed"],
+    ["inspector.more", "more", "page=Actions"],
+    ["inspector.hide", "panel-close", "page=Closed"]
+  ]},
+  {"name": "draft-explain", "scene": "detail", "steps": [
+    ["draft-explain.open", "more", "page=Actions"],
+    ["draft-explain.prompt", "draft-explain", "draft=Explain the YAML of Pod shop/checkout-api-756bc8fc45-qw6vz section by section, in plain language, and point out anything unusual or risky."]
+  ]},
+  {"name": "draft-optimize", "scene": "detail", "steps": [
+    ["draft-optimize.open", "more", "page=Actions"],
+    ["draft-optimize.prompt", "draft-optimize", "draft=Review the CPU and memory requests/limits of Pod shop/checkout-api-756bc8fc45-qw6vz against its actual usage and recommend better values."]
+  ]},
+  {"name": "draft-fix", "scene": "detail", "steps": [
+    ["draft-fix.open", "more", "page=Actions"],
+    ["draft-fix.prompt", "draft-fix", "draft=Fix what is wrong with Pod shop/checkout-api-756bc8fc45-qw6vz."],
+    ["draft-fix.review", "fix-review", "review=true"],
+    ["draft-fix.hide", "fix-review", "review=false"],
+    ["draft-fix.ask", "fix-proposal", "fixMode=Some(Proposal)"],
+    ["draft-fix.code", "fix-code", "fixMode=Some(Code)"],
+    ["draft-fix.cancel", "fix-cancel", "+question"]
+  ]},
+  {"name": "chat", "scene": "detail", "steps": [
+    ["chat.open", "ask", "page=Chat"],
+    ["chat.review", "review-context", "review=true"],
+    ["chat.hide", "review-context", "review=false"],
+    ["chat.detach", "detach", "context=false"],
+    ["chat.history", "history-chats", "history=true"],
+    ["chat.close", "panel-close", "page=Closed"]
+  ]},
+  {"name": "topology", "scene": "detail", "steps": [
+    ["topology.open", "topology", "page=Topology"],
+    ["topology.map", "minimap", "minimap=true"],
+    ["topology.hide-map", "minimap", "minimap=false"],
+    ["topology.filters", "graph-filter", "graphMenu=true"],
+    ["topology.close", "graph-dismiss-filter", "graphMenu=false"]
+  ]},
+  {"name": "dock", "scene": "detail", "steps": [
+    ["dock.logs", "logs", "logs=true"],
+    ["dock.close", "close-dock", "logs=false"]
+  ]},
+  {"name": "pane-vertical", "scene": "pods", "steps": [
+    ["pane-vertical.open", "split-v", "panes=2"],
+    ["pane-vertical.close", "list-1-close-pane", "panes=1"]
+  ]},
+  {"name": "pane-horizontal", "scene": "pods", "steps": [
+    ["pane-horizontal.open", "split-h", "panes=2"],
+    ["pane-horizontal.close", "list-1-close-pane", "panes=1"]
+  ]},
+  {"name": "logs", "scene": "logs", "steps": [
+    ["logs.Error", "Error", "lines=1"],
+    ["logs.Error-reset", "Error", "lines=8"],
+    ["logs.Warn", "Warn", "lines=2"],
+    ["logs.Warn-reset", "Warn", "lines=8"],
+    ["logs.Info", "Info", "lines=5"],
+    ["logs.Info-reset", "Info", "lines=8"],
+    ["logs.Debug", "Debug", "lines=0"],
+    ["logs.Debug-reset", "Debug", "lines=8"],
+    ["logs.previous", "previous", "previous=true"],
+    ["logs.previous-reset", "previous", "previous=false"],
+    ["logs.timestamps", "timestamps", "timestamps=true"],
+    ["logs.timestamps-reset", "timestamps", "timestamps=false"],
+    ["logs.wrap", "wrap", "wrap=true"],
+    ["logs.wrap-reset", "wrap", "wrap=false"],
+    ["logs.pause", "pause", "pause=true"],
+    ["logs.resume", "pause", "pause=false"],
+    ["logs.search", "log-search=connection", "counter=2"],
+    ["logs.next", "next-match", "counter=2/2"],
+    ["logs.next-again", "next-match", "counter=1/2"],
+    ["logs.back", "previous-match", "counter=2/2"],
+    ["logs.case", "case", "case=true"],
+    ["logs.case-reset", "case", "case=false"],
+    ["logs.regex", "regex", "regex=true"],
+    ["logs.regex-reset", "regex", "regex=false"],
+    ["logs.only", "only", "lines=2"],
+    ["logs.only-reset", "only", "lines=8"],
+    ["logs.follow", "follow", "following=true"],
+    ["logs.clear", "clear-log-search", "-match-position"]
+  ]},
+  {"name": "review", "scene": "logs", "steps": [
+    ["review.review", "review", "+log-review-alert"],
+    ["review.review-dismiss", "dismiss-log-review", "-log-review-alert"],
+    ["review.review-spaces", "review-spaces", "+log-review-alert"],
+    ["review.review-spaces-dismiss", "dismiss-log-review", "-log-review-alert"]
+  ]}
+]

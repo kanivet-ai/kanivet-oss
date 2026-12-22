@@ -1778,6 +1778,13 @@ pub(super) struct LogRows {
     matches: Vec<(usize, u64)>,
 }
 
+#[cfg(test)]
+impl LogRows {
+    pub(crate) fn rendered_count(&self) -> usize {
+        self.records.len()
+    }
+}
+
 // The renderer can run on every log batch. Cache only the active expression.
 fn pattern(query: &str, case: bool) -> Option<fancy_regex::Regex> {
     type Cached = (String, bool, Option<fancy_regex::Regex>);

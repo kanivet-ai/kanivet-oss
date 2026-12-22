@@ -65,17 +65,34 @@ def main():
         if f'{len(enabled)} passed' not in log:
             raise SystemExit(log)
         print(log)
+        sequence = execute(['--ignored', '--exact', 'readonly::journeys::continuous', '--test-threads=1'])
+        if '1 passed' not in sequence:
+            raise SystemExit(sequence)
+        journeys = json.loads((lab / 'target/readonly/journeys.json').read_text())
+        steps = json.loads((ROOT / 'parity/readonly/journeys.json').read_text())
+        expected = [(width, row[0], row[1], row[2]) for width in (1440, 900)
+                    for group in steps for row in group['steps']]
+        if [(r['width'], r['id'], r['key'], r['expected']) for r in journeys] != expected:
+            raise SystemExit('The continuous replay no longer matches the reviewed list.')
         log = execute(['--ignored', '--exact', 'readonly::buttons', '--test-threads=1'])
         if '1 passed' not in log:
             raise SystemExit(log)
         print(log)
         results = json.loads((lab / 'target/readonly/native.json').read_text())
         results['tests'] = enabled
+        results['journeys'] = journeys
+    journey_counts = Counter(r['status'] for r in journeys)
+    print('Continuous journeys', len(steps), dict(journey_counts))
     counts = Counter(r['status'] for r in results['results'])
     assert counts and sum(counts.values()) == 2 * sum(
         len(case['checks']) for case in json.loads((ROOT / 'parity/readonly/native.json').read_text()))
     print('Native UI checks', dict(counts))
     (OUT / 'native.json').write_text(json.dumps(results, ensure_ascii=False))
+    if not journeys or journey_counts['passed'] != len(journeys):
+        for row in journeys:
+            if row['status'] != 'passed':
+                print(row)
+        raise SystemExit(1)
     if counts['failed'] or counts['preexisting'] or counts['blocked']:
         raise SystemExit(1)
 

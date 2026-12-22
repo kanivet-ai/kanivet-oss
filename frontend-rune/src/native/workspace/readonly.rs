@@ -5,6 +5,9 @@ use rune::{Env, KeyEvent, Pick, Runtime};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "journeys.rs"]
+mod journeys;
+
 type Rt = Runtime<Workspace>;
 type Map = BTreeMap<String, String>;
 

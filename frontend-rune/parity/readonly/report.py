@@ -57,6 +57,23 @@ for r in rr:
 table('reference.csv',['Electron action','Source','Selector','Result','Expected','Observed','Candidate Rune key','Rune routes with same key'],
       ((r['id'],r['source'],r['selector'],r['status'],r.get('expected'),r.get('observed'),r.get('nativeKey'),
         ', '.join(sorted(passes.get(r.get('nativeKey'),[])))) for r in electron['results']))
+# Pair ordered journeys by reviewed action ID, never by a matching label alone.
+journeys = native['journeys']
+paired = []
+expected_ids = [(width,r['scene'],r['id']) for width in (1440,900) for r in electron['results']]
+if expected_ids != [(r['width'],r['scene'],r['id']) for r in journeys]:
+    raise SystemExit('Reference journeys changed. Recheck the ordered mapping.')
+for left,right in zip(electron['results']*2, journeys, strict=True):
+    paired.append((right['width'],left['id'],left['scene'],left['selector'],left['prop'],
+                   left['expected'],left['observed'],left['status'],' → '.join(right['actions']),
+                   right['before'],right['expected'],right['observed'],right['status']))
+table('journeys.csv',['Rune width','Step','Scene','Electron selector','Reference measure','Reference expected',
+                      'Reference observed','Reference result','Rune actions','Rune before','Rune assertion',
+                      'Rune observed','Rune result'],paired)
+table_rows = ''.join(
+    '<tr>' + ''.join('<td>'+escape(str(v))+'</td>' for v in (r[0],r[1],str(r[4])+' · '+str(r[6]),r[8],r[10],r[12])) + '</tr>'
+    for r in paired)
+sequence_ok = sum(r[-1]=='passed' and r[7]=='passed' for r in paired)
 # Classify inventory only. These labels never authorize test execution.
 def classify(key):
     if not key:
@@ -156,7 +173,13 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <h2>How to read the counts</h2>
 <p>Rune replayed {len(rr)//2} cases at 1440 × 900 in dark mode and 900 × 560 in light mode. {len(passes)} distinct keys passed in at least one route. Fixtures, widths and repeated rows contribute separate checks. Keys can repeat on different screens. Each transition starts from a fresh workspace, uses actual pointer events and verifies the state change.</p>
 <p>Electron replayed {ref['confirmedClicks']} clicks and {ref['confirmedPointerDownOnly']} pointer-down activations at 1440 × 900. Its isolated renderer blocked {safety['blockedReads']} reads, {safety['blockedContextSync']} MCP context updates and {safety['blockedStatusQueries']} batch health requests before transport. Rune ran without networking or subprocesses. No production or lab cluster was contacted.</p>
-<p>These suites have different scopes. Matching key names are hints for review. Only the screenshot pairs below compare both applications directly. The state checks do not certify every transition, platform or data source.</p>
+<p>The independent button suites have different scopes. The continuous replay pairs the same tasks across both clients. Screenshots compare the resulting pixels in selected states. Neither covers every workflow, platform or data source.</p>
+<h2>Continuous journeys</h2>
+<p>Rune replayed {ref['journeys']} reference journeys twice, once in each layout. Each starts from fresh synthetic data. Later steps inherit state from every earlier step in that journey. Both clients passed their own assertions on {sequence_ok} of {len(paired)} paired rows. The compact run reuses the 1440-pixel Electron reference. These checks are separate from the independent button count.</p>
+<p>The comparison uses the same tasks and input strings. Controls and measurements can differ. Rune uses Close to return from History and dismiss More, an outside click to close topology filters and an extra menu step for the narrow minimap. <a href="journeys.csv">Compare both assertions and observed values</a></p>
+<details><summary>Inspect all paired steps</summary><div style="overflow:auto;max-height:560px">
+<table style="min-width:880px;overflow-wrap:anywhere"><thead><tr><th>Width</th><th>Step</th><th>Electron observation</th><th>Rune actions</th><th>Rune check</th><th>Result</th></tr></thead><tbody>{table_rows}</tbody></table>
+</div></details>
 <h2>Corrections and follow-up</h2>
 <ol>
 <li><strong>Sidebar and history.</strong> The initial replay found 25 wrong destinations. All six default categories now resolve their resource rows to lists. An in-memory receiver checks watch and detail requests, including autoscaling/v2, scoped namespaces and cluster-wide reads. Check real discovery, retries, load metrics and counts in a disposable lab.</li>

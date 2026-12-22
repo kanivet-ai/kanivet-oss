@@ -49,7 +49,7 @@ A workflow is complete only when actions, state transitions, relevant read reque
 
 ## Reproduce the final pass
 
-The baseline above records where the work started. GitHub main advanced to `d1089ef` during the review. The final reference build, interaction checks and screenshots use that revision. See [the reconnect changes](reconnect.md) for the behaviors added upstream.
+The baseline above records where the work started. GitHub main advanced through `d1089ef` to `dd6e982` during the review. The reference build, interaction checks and screenshots use `dd6e982`. See [the reconnect changes](reconnect.md) for the behaviors added upstream.
 
 On macOS, run from `frontend-rune` with the locked Rust dependencies cached, Python 3.11 or newer, Node, GitHub CLI and Electron installed. Set `ELECTRON_BIN` to an absolute executable path if Electron is outside the adjacent frontend. The first two commands verify the pin and prepare dependencies. The interaction runners use isolated fixtures. A fresh checkout needs a local copy of the pinned Git object.
 
@@ -65,6 +65,8 @@ python3 parity/readonly/report.py
 ```
 
 Open `target/readonly/report/index.html`. Set `KANIVET_NATIVE_BIN` for screenshots of a packaged binary. Keep the tests and screenshots from the same revision together. The component inventory step validates the source and adds a searchable index. When the revision changes, review the source and refresh the component evidence before publishing a report.
+
+The continuous replay uses a second, fixed manifest in `journeys.json`. It opens one fresh Rune scene per reference journey and window size. Each step must hit the reviewed control and change the observed state. Preserve the order of the Electron actions. Stop that route on an unavailable target. The manifest is static and never generated from runtime observations during testing. The report verifies the ID and scene of every step against the independent Electron replay. Compare each side's assertion in `journeys.csv`. The clients sometimes reach a similar state through different controls.
 
 Each entry in `native.json` specifies a starting scene, navigation steps and control expectations. An expectation of `?` records delivery only. A disabled-state check must leave the target untouched. The test allowlist in `tests.json` includes only synthetic cases. Review the reachable code before adding any action. Never use a broad suite as a substitute for this list.
 
