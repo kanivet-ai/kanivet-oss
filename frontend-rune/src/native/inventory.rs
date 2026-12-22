@@ -1,5 +1,6 @@
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -330,6 +331,10 @@ pub struct Inventory {
     pub visible: std::sync::Arc<Vec<String>>,
     pub live: bool,
     pub note: String,
+    // Keep clocks scoped to the subscription, including split panes. A
+    // partial batch cannot make an earlier complete snapshot fresh again.
+    pub sync_started: Option<Instant>,
+    pub last_sync: Option<Instant>,
     epoch: u64,
     seen: HashSet<String>,
     changed: HashSet<String>,
@@ -386,6 +391,7 @@ impl Inventory {
     }
     pub fn stale(&mut self, reason: &str) {
         self.live = false;
+        self.sync_started = None;
         self.note = reason.into();
         self.epoch = 0;
         self.seen.clear();
@@ -436,6 +442,7 @@ impl Inventory {
                 }
             }
             "bulk_list" => {
+                self.sync_started.get_or_insert_with(Instant::now);
                 if epoch != self.epoch {
                     self.seen.clear();
                     self.changed.clear();
@@ -463,6 +470,7 @@ impl Inventory {
                         .retain(|key, _| self.seen.contains(key) || self.changed.contains(key));
                     self.stale("");
                     self.live = true;
+                    self.last_sync = Some(Instant::now());
                 }
             }
             "topic_status" if v["state"] == "failing" => {

@@ -13,28 +13,31 @@ import (
 	"github.com/kanivet/backend/internal/mcp/investigate"
 )
 
-// Reuse Kanivet's Ask runner and on-disk conversation format. This client
-// attaches identifiers only. It never requests live YAML or code mode.
+// Share the native Ask runner with the activity indicator. The runner has
+// no live resource or code access. Log attachments are previewed locally.
+var nativeChats = sync.OnceValues(func() (*investigate.ChatManager, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	return investigate.NewChatManager(filepath.Join(home, ".kanivet-workspace-actions", "ai"), func() (string, string, bool) { return "", "", false }, nil)
+})
+
 func chatRoutes(v *gin.RouterGroup) {
-	manager := sync.OnceValues(func() (*investigate.ChatManager, error) {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, err
-		}
-		return investigate.NewChatManager(filepath.Join(home, ".kanivet-workspace-actions", "ai"), func() (string, string, bool) { return "", "", false }, nil)
-	})
+	v.POST("/workspace/log-review", previewLogSelection)
 	v.POST("/workspace/chat", func(c *gin.Context) {
 		var req struct {
 			Cluster, Op, ID, Agent, Text, Title string
 			IncludeCluster                      bool
 			Target                              reference
+			LogAttachment                       *investigate.ContextChip
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
 		if c.ShouldBindJSON(&req) != nil || req.Cluster == "" {
 			c.JSON(400, gin.H{"error": "Select a cluster."})
 			return
 		}
-		m, err := manager()
+		m, err := nativeChats()
 		if err != nil {
 			c.JSON(500, gin.H{"error": err.Error()})
 			return
@@ -89,6 +92,14 @@ func chatRoutes(v *gin.RouterGroup) {
 			if req.IncludeCluster && chat == nil {
 				chips = append(chips, investigate.ContextChip{Type: "cluster", Cluster: req.Cluster, Label: req.Cluster})
 			}
+			if req.LogAttachment != nil {
+				chip, err := checkedLogChip(req.Cluster, *req.LogAttachment)
+				if err != nil || chat != nil {
+					c.JSON(400, gin.H{"error": "Select log lines again to prepare this attachment."})
+					return
+				}
+				chips = append(chips, chip)
+			}
 			if chat == nil {
 				if req.Agent != "codex" && req.Agent != "claude" {
 					c.JSON(400, gin.H{"error": "Choose a CLI."})
@@ -141,6 +152,7 @@ func chatRoutes(v *gin.RouterGroup) {
 				chats = append(chats, s)
 			}
 		}
+		watchMCPChat(chat)
 		c.JSON(200, gin.H{"agents": agents, "chats": chats, "chat": chat})
 	})
 }

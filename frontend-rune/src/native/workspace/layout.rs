@@ -50,6 +50,7 @@ fn apply(s: &mut Workspace, v: &Value) {
             .collect()
     };
     s.closed_sections = names("closedSections");
+    s.show_undetected = v["showUndetected"].as_bool().unwrap_or(false);
     s.sidebar_pins = names("sidebarPins");
     s.sidebar = dimension(&v["sidebar"]);
     s.inspector = dimension(&v["inspector"]);
@@ -67,7 +68,7 @@ fn apply(s: &mut Workspace, v: &Value) {
     }
 }
 fn snapshot(s: &Workspace) -> Value {
-    json!({"permissionsOpen":s.permissions_open,"hiddenMetrics":s.hidden_metrics,"closedSections":s.closed_sections,"sidebarPins":s.sidebar_pins,"discovery":s.manager.cache,"labels":s.labels,"controls":s.controls_open,"session":super::session::snapshot(s),"sidebar":s.sidebar,"inspector":s.inspector,"dock":s.dock,"wrap":s.wrap,"timestamps":s.timestamps,"dark":s.dark,"columns":s.resize})
+    json!({"permissionsOpen":s.permissions_open,"hiddenMetrics":s.hidden_metrics,"closedSections":s.closed_sections,"showUndetected":s.show_undetected,"sidebarPins":s.sidebar_pins,"discovery":s.manager.cache,"labels":s.labels,"controls":s.controls_open,"session":super::session::snapshot(s),"sidebar":s.sidebar,"inspector":s.inspector,"dock":s.dock,"wrap":s.wrap,"timestamps":s.timestamps,"dark":s.dark,"columns":s.resize})
 }
 pub fn restore(s: &mut Workspace) {
     // Seed the new picker profile from the older preview exactly once.

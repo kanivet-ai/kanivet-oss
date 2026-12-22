@@ -5,6 +5,8 @@ mod accounts;
 mod center;
 #[path = "chrome.rs"]
 mod chrome;
+#[path = "external_mcp.rs"]
+pub(crate) mod external_mcp;
 #[path = "panels.rs"]
 mod panels;
 #[path = "picker.rs"]
@@ -245,15 +247,38 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
         let active = idx == d.active;
         let parsed = s.manager.parse(&t.cluster);
         let name = s.manager.caption(&t.cluster);
+        let virtual_id = vclusters::Entry::from_id(&t.cluster);
+        let host = virtual_id.as_ref().map(|id| s.manager.parse(&id.host).name);
+        let tip = if let (Some(id), Some(host)) = (&virtual_id, host) {
+            format!("Virtual cluster {} in {host}/{}", id.name, id.namespace)
+        } else {
+            t.cluster.clone()
+        };
+        let purple = rgb(if p.dark { 0xbf5af2 } else { 0xaf52de });
         let tag = s.labels.get(&t.cluster);
         let mut area_tab = area(format!("tab-{idx}"), &t.cluster, p)
-            .help(t.cluster.clone())
+            .help(tip)
             .h_full()
             .min_w(0.)
             .shrink()
             .pl(10.)
             .pr(4.)
-            .hover(if active { CLEAR } else { chrome::hover(p) });
+            .hover(if active {
+                CLEAR
+            } else if virtual_id.is_some() {
+                purple.alpha(0.14)
+            } else {
+                chrome::hover(p)
+            });
+        if let Some(reason) = chrome::cluster_error(s, &t.cluster) {
+            area_tab = area_tab.gap(7.).child(
+                el().key(format!("tab-error-{idx}"))
+                    .size(7., 7.)
+                    .radius(4.)
+                    .fill(p.red)
+                    .help(reason.to_owned()),
+            );
+        }
         if let Some(tag) = tag {
             let ink = if tag == "Production" { p.orange } else { p.fg };
             area_tab = area_tab.gap(5.).child(
@@ -270,13 +295,25 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
             "aws" => Some((&i::AWS, rgb(0xff9900))),
             "azure" => Some((&i::AZURE, rgb(0x0078d4))),
             "gcp" => Some((&i::GCP, p.fg)),
-            "vcluster" => Some((&chrome::LAYERS, p.sub)),
+            "vcluster" => Some((&chrome::LAYERS, purple)),
             _ => None,
         };
         if let Some((svg, tint)) = brand {
             area_tab = area_tab.gap(7.).child(pic(svg, 14., tint));
         }
-        let tab = row()
+        let ink = if active { p.fg } else { p.sub };
+        let caption = if let (Some(id), Some(host)) = (&virtual_id, host) {
+            row()
+                .center_y()
+                .min_w(0.)
+                .shrink()
+                .child(label(host, 12.5, 500., ink.alpha(0.55)).shrink().min_w(0.))
+                .child(label(" › ", 12.5, 500., ink.alpha(0.4)).px(1.))
+                .child(label(&id.name, 12.5, 600., ink))
+        } else {
+            label(name, 12.5, 500., ink).font(TextStyle::new(12.5, 500.).tracking(-0.1).lh(18.75))
+        };
+        let mut tab = row()
             .key(format!("cluster-slot-{idx}"))
             .hover_group()
             .h(28.)
@@ -284,17 +321,24 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
             .max_w(260.)
             .center_y()
             .radius(7.)
-            .fill(if active { p.card } else { CLEAR })
-            .box_shadow(tab_shadow(active, p))
+            .fill(if active {
+                p.card
+            } else if virtual_id.is_some() {
+                purple.alpha(0.08)
+            } else {
+                CLEAR
+            })
+            .box_shadow(tab_shadow(active, p));
+        if active && virtual_id.is_some() {
+            tab = tab.border(1., purple.alpha(0.35));
+        }
+        let tab = tab
             .child(
                 area_tab
                     .on_secondary_press(move |s: &mut Workspace, pos, _| {
                         s.menu = Some((Menu::Cluster(idx), pos.x, pos.y))
                     })
-                    .child(
-                        label(name, 12.5, 500., if active { p.fg } else { p.sub })
-                            .font(TextStyle::new(12.5, 500.).tracking(-0.1).lh(18.75)),
-                    )
+                    .child(caption)
                     .on_middle_press(move |s: &mut Workspace| s.close(idx))
                     .on_drag(move |s: &mut Workspace, g, tx| {
                         if g.phase != Phase::Up || g.cancelled() {
@@ -362,23 +406,11 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
             .scroll_x(),
         )
         .child(space());
+    bar = bar.child(external_mcp::indicator(s, p));
+    if let Some(status) = chrome::connection(s, p) {
+        bar = bar.child(status);
+    }
     bar = bar
-        .child(
-            area("mcp", "Ask AI", p)
-                .w(117.96094)
-                .h(20.)
-                .pl(7.)
-                .gap(5.)
-                .child(pic(&i::AI, 13., p.sub))
-                .child(label(
-                    if s.demo { "External MCP" } else { "Ask AI" },
-                    11.5,
-                    500.,
-                    p.sub,
-                ))
-                .child(dot(6., p.dim))
-                .on_press(|s: &mut Workspace| s.open_panel(Page::Chat)),
-        )
         .child(el().w(2.))
         .child(accounts::trigger(s, p))
         .child(el().w(2.))
@@ -446,428 +478,9 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
 #[path = "commands.rs"]
 mod palette;
 pub(super) use palette::commands;
-fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
-    let d = &s.desk;
-    let group = |id: &'static str, name: &str, closed: bool| {
-        area(format!("section-{id}"), name, p)
-            .w_full()
-            .h(32.)
-            .pt(10.)
-            .pl(10.)
-            .pr(6.)
-            .hover(CLEAR)
-            .press(CLEAR)
-            .hover_group()
-            .child(
-                label(name, 11., 600., p.dim)
-                    .font(TextStyle::new(11., 600.).lh(13.))
-                    .grow(1.),
-            )
-            .child(
-                pic(
-                    if closed { &i::RIGHT } else { &i::DOWN },
-                    15.,
-                    if closed { p.dim } else { CLEAR },
-                )
-                .group_color(p.dim),
-            )
-            .on_press(move |s: &mut Workspace| {
-                if !s.closed_sections.remove(id) {
-                    s.closed_sections.insert(id.into());
-                }
-            })
-    };
-    let pinnable = |item: El, key: &'static str| chrome::pinnable(s, item, key, p);
-    let mut sections: [Vec<El>; 7] = Default::default();
-    let dest = |key: &str, base: usize| {
-        if base != 6 && s.sidebar_pins.contains(key) {
-            0
-        } else {
-            base
-        }
-    };
-    let leaf = |key: &str, title: &str, svg: &'static Icon, depth: usize, active: bool| {
-        let fg = if active { WHITE } else { p.fg };
-        let mut b = area(key, title, p)
-            .w_full()
-            .h(28.)
-            .pr(8.)
-            .hover(if active { CLEAR } else { chrome::hover(p) })
-            .fill(if active { p.blue } else { CLEAR });
-        if depth == 1 || depth == 3 {
-            b = b
-                .child(el().w(8.))
-                .child(pic(
-                    if depth == 3 { &i::DOWN } else { &i::RIGHT },
-                    10.,
-                    p.dim,
-                ))
-                .child(el().w(7.))
-        } else {
-            b = b.child(el().w(if depth == 2 { 37. } else { 25. }))
-        }
-        b.child(pic(svg, 15., if active { WHITE } else { p.blue }))
-            .child(el().w(10.))
-            .child(
-                label(
-                    title,
-                    13.,
-                    if depth == 1 || depth == 3 { 500. } else { 400. },
-                    fg,
-                )
-                .font(
-                    TextStyle::new(13., if depth == 1 || depth == 3 { 500. } else { 400. })
-                        .tracking(-0.1)
-                        .lh(16.9),
-                )
-                .grow(1.),
-            )
-    };
-    let mut tree = col().w_full().pl(8.).pr(9.);
-    let rail = col().key("sidebar").w(width).h_full().fill(p.side).child(
-        row().w_full().h(44.).pl(10.).pr(11.).center_y().child(
-            search(
-                field(&s.query, "tree-search", "Filter kinds (/ or ⌘F)", p, 28.)
-                    .on_edit(|s: &mut Workspace| &mut s.query),
-                p,
-                28.,
-            )
-            .fill(if p.dark { rgb(0x3d3d42) } else { rgb(0xdfdfe2) })
-            .grow(1.)
-            .min_w(0.),
-        ),
-    );
-    if d.current().cluster.is_empty() {
-        return rail;
-    }
-    let q = s.query.text.to_ascii_lowercase();
-    let matches = |title: &str| title.to_ascii_lowercase().contains(&q);
-    for (id, name, svg) in [
-        ("overview", "Overview", &i::OVERVIEW),
-        ("issues", "Issues", &i::ISSUES),
-    ] {
-        if !matches(name) {
-            continue;
-        }
-        let mut b = leaf(id, name, svg, 0, false);
-        if id == "issues" && s.demo {
-            b = b.child(label("Stale", 16., 400., p.fg))
-        }
-        tree = tree.child(if id == "overview" {
-            b.on_press(|s: &mut Workspace| s.open_panel(Page::Overview))
-        } else {
-            b.on_press(|s: &mut Workspace| s.open_panel(Page::Issues))
-        });
-    }
-    for ((cat, title), svg) in counts::CATEGORIES.into_iter().zip([
-        &i::WORKLOADS,
-        &i::NET,
-        &i::CONFIG,
-        &i::STORAGE,
-        &i::ACCESS,
-        &i::CLUSTER,
-    ]) {
-        let side = &s.grid.sidebar;
-        let filtering = !q.is_empty();
-        let show = |r: &serde_json::Value| matches(&format!("{title} {}", val(r, "name")));
-        if filtering && !matches(title) && !side.entries(cat).any(show) {
-            continue;
-        }
-        let open = side.expanded.contains(cat) || filtering;
-        let members = &mut sections[dest(cat, 1)];
-        members.push(
-            pinnable(leaf(cat, title, svg, if open { 3 } else { 1 }, false), cat)
-                .on_press(move |s: &mut Workspace| s.toggle_category(cat)),
-        );
-        if !open {
-            continue;
-        }
-        for r in side.entries(cat).filter(|r| show(r)) {
-            let name = val(r, "name");
-            let group = val(r, "group");
-            let kind = KINDS.into_iter().find(|k| k.1 == name && k.2 == group);
-            let active = !matches!(s.panel.page, Page::Topology | Page::Compare)
-                && s.grid.pane_of(s.grid.highlighted).is_some()
-                && Some(s.list(s.grid.highlighted).current().kind) == kind;
-            let number = s
-                .count(group, name)
-                .map_or_else(|| "-".into(), |n| n.to_string());
-            let key = if cat == "cluster" && matches!(name, "persistentvolumes" | "storageclasses")
-            {
-                format!("cluster-{name}")
-            } else {
-                name.to_owned()
-            };
-            let b = leaf(
-                &key,
-                name,
-                picker::resource_icon(name)
-                    .unwrap_or_else(|| kind.map(center::kind_icon).unwrap_or(svg)),
-                2,
-                active,
-            )
-            .child(
-                text(number)
-                    .key(format!("sidebar-count-{key}"))
-                    .font(TextStyle::new(11.5, 400.).features("'tnum' 1").lh(17.25))
-                    .color(if active {
-                        WHITE.alpha(0.75)
-                    } else if p.dark {
-                        rgb(0xebebf5).alpha(0.34)
-                    } else {
-                        rgb(0x3c3c43).alpha(0.36)
-                    })
-                    .pl(8.),
-            );
-            let Some(k) = kind else {
-                let target = r.clone();
-                members.push(b.on_press(move |s: &mut Workspace| {
-                    s.open_target(Page::Catalog, target.clone())
-                }));
-                continue;
-            };
-            members.push(
-                b.on_press(move |s: &mut Workspace| s.category(k))
-                    .on_double_press(move |s: &mut Workspace| {
-                        let id = s.open_list(k);
-                        s.grid.pinned.insert(id);
-                    })
-                    .on_drag(move |s: &mut Workspace, g, tx| {
-                        tx.instant();
-                        let moved = g.dx.abs() + g.dy.abs() >= 5.;
-                        let target = s.target(center, g.window_point(), None);
-                        s.drop_target = if moved && g.phase != Phase::Up && !g.cancelled() {
-                            target
-                        } else {
-                            None
-                        };
-                        if g.phase != Phase::Up || g.cancelled() {
-                            return;
-                        }
-                        if !moved {
-                            s.category(k);
-                            if g.clicks > 1 {
-                                if let Some(id) = s.grid.active() {
-                                    s.grid.pinned.insert(id);
-                                }
-                            }
-                        } else if let Some(to) = target {
-                            s.record();
-                            let pane = s.drop_pane(to);
-                            s.grid.focus = pane;
-                            if let Some(id) = s.grid.active() {
-                                s.grid.pinned.insert(id);
-                            }
-                            let id = s.open_list(k);
-                            s.grid.pinned.insert(id);
-                        }
-                    }),
-            )
-        }
-    }
-    let has_argo = s
-        .grid
-        .sidebar
-        .entries("argocd")
-        .any(|r| r["name"] == "applications");
-    if (has_argo || !q.is_empty()) && matches("Argo CD Apps Overview applications") {
-        let open = !q.is_empty() || s.grid.sidebar.expanded.contains("argocd");
-        let argo = &actions::argo::ICON;
-        let members = &mut sections[dest("argocd", 1)];
-        members.push(
-            pinnable(
-                leaf("argocd", "Argo CD", argo, if open { 3 } else { 1 }, false),
-                "argocd",
-            )
-            .on_press(|s: &mut Workspace| s.toggle_category("argocd")),
-        );
-        if open {
-            members.push(
-                leaf(
-                    "Apps Overview",
-                    "Apps Overview",
-                    argo,
-                    2,
-                    s.panel.page == Page::Argo && !s.panel.gitops.embedded,
-                )
-                .on_press(|s: &mut Workspace| s.open_panel(Page::Argo)),
-            );
-            members.push(
-                leaf(
-                    "argo-gitops",
-                    "GitOps",
-                    argo,
-                    2,
-                    s.panel.page == Page::GitOps || s.panel.gitops.embedded,
-                )
-                .on_press(|s: &mut Workspace| s.open_panel(Page::GitOps)),
-            );
-        }
-    }
-    let has_flux = s.grid.sidebar.entries("flux").next().is_some();
-    if (has_flux || !q.is_empty()) && matches("Flux CD GitOps Kustomizations Helm releases Sources")
-    {
-        let open = !q.is_empty() || s.grid.sidebar.expanded.contains("flux");
-        let icon = &actions::gitops::ICON;
-        let members = &mut sections[dest("flux", 1)];
-        members.push(
-            pinnable(
-                leaf("flux", "Flux CD", icon, if open { 3 } else { 1 }, false),
-                "flux",
-            )
-            .on_press(|s: &mut Workspace| s.toggle_category("flux")),
-        );
-        if open {
-            members.push(
-                leaf(
-                    "GitOps",
-                    "GitOps",
-                    icon,
-                    2,
-                    s.panel.page == Page::GitOps || s.panel.gitops.embedded,
-                )
-                .on_press(|s: &mut Workspace| s.open_panel(Page::GitOps)),
-            );
-        }
-    }
-    let has_cnpg = s
-        .grid
-        .sidebar
-        .entries("cnpg")
-        .any(|r| r["name"] == "clusters");
-    if (has_cnpg || !q.is_empty()) && matches("CloudNativePG PostgreSQL clusters cnpg") {
-        let open = !q.is_empty() || s.grid.sidebar.expanded.contains("cnpg");
-        let icon = &actions::cnpg::ICON;
-        let members = &mut sections[dest("cnpg", 1)];
-        members.push(
-            pinnable(
-                leaf(
-                    "cnpg",
-                    "CloudNativePG",
-                    icon,
-                    if open { 3 } else { 1 },
-                    false,
-                ),
-                "cnpg",
-            )
-            .on_press(|s: &mut Workspace| s.toggle_category("cnpg")),
-        );
-        if open {
-            members.push(
-                leaf(
-                    "PostgreSQL clusters",
-                    "PostgreSQL clusters",
-                    icon,
-                    2,
-                    s.panel.page == Page::Postgres,
-                )
-                .on_press(|s: &mut Workspace| s.open_panel(Page::Postgres)),
-            );
-        }
-    }
-    for (name, svg) in [("Custom Resources", &i::CUSTOM), ("Events", &i::EVENTS)] {
-        if matches(name) {
-            let item = leaf(name, name, svg, if name == "Events" { 0 } else { 1 }, false);
-            let item = pinnable(item, name);
-            sections[dest(name, 1)].push(if name == "Events" {
-                item.on_press(|s: &mut Workspace| s.open_panel(Page::Events))
-            } else {
-                item.on_press(move |s: &mut Workspace| {
-                    s.open_panel(Page::Catalog);
-                })
-            })
-        }
-    }
-    for (base, name, icon) in [
-        (2, "Changes", &i::CHANGES),
-        (2, "Incident Timeline", &i::INCIDENT),
-        (2, "Topology", &i::TOPO),
-        (2, "Network", &i::NETWORK),
-        (3, "Audit", &i::AUDIT),
-        (3, "Access", &i::PEOPLE),
-        (3, "Certificates", &i::CERT),
-        (3, "Upgrade readiness", &i::UPGRADE),
-        (4, "FinOps", &i::FINOPS),
-        (4, "Rightsizing", &i::SIZE),
-        (5, "Helm Releases", &i::HELM),
-        (6, "Cluster settings", &i::SETTINGS),
-    ] {
-        if matches(name) {
-            let item = leaf(
-                name,
-                name,
-                icon,
-                0,
-                name == "Topology" && s.panel.page == Page::Topology,
-            );
-            let item = if base == 6 {
-                item
-            } else {
-                pinnable(item, name)
-            };
-            sections[dest(name, base)].push(match name {
-                "Topology" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Topology)),
-                "Network" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Network)),
-                "Changes" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Changes)),
-                "Incident Timeline" => {
-                    item.on_press(|s: &mut Workspace| s.open_panel(Page::Incidents))
-                }
-                "Audit" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Audit)),
-                "Upgrade readiness" => {
-                    item.on_press(|s: &mut Workspace| s.open_panel(Page::Upgrade))
-                }
-                "Certificates" => {
-                    item.on_press(|s: &mut Workspace| s.open_panel(Page::Certificates))
-                }
-                "Helm Releases" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Helm)),
-                "Access" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Access)),
-                "FinOps" => item.on_press(|s: &mut Workspace| s.open_panel(Page::FinOps)),
-                "Rightsizing" => item.on_press(|s: &mut Workspace| s.open_panel(Page::Rightsizing)),
-                "Cluster settings" => {
-                    item.on_press(|s: &mut Workspace| s.open_panel(Page::Settings))
-                }
-                _ => unreachable!("unknown sidebar item"),
-            })
-        }
-    }
-    for ((id, name), entries) in [
-        ("pinned", "Pinned"),
-        ("resources", "Resources"),
-        ("insights", "Investigate"),
-        ("assurance", "Assurance"),
-        ("cost", "Cost"),
-        ("integrations", "Integrations"),
-        ("bottom", ""),
-    ]
-    .into_iter()
-    .zip(sections)
-    {
-        if entries.is_empty() {
-            continue;
-        }
-        if id == "bottom" {
-            tree = tree.child(el().h(10.));
-        }
-        if !name.is_empty() {
-            let closed = q.is_empty() && s.closed_sections.contains(id);
-            tree = tree.child(group(id, name, closed));
-            if closed {
-                continue;
-            }
-        }
-        for item in entries {
-            tree = tree.child(item);
-        }
-    }
-    rail.child(
-        fill()
-            .key("tree")
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(tree),
-    )
-}
+#[path = "tree.rs"]
+mod tree;
+use tree::sidebar;
 fn ns_menu(s: &Workspace, p: P, w: f32, h: f32, x: f32, cw: f32, y: f32) -> El {
     let id = s.grid.active().unwrap_or(0);
     let d = s.list(id);
@@ -1134,6 +747,8 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
                 .pl(if compact { 14. } else { 18. })
                 .pr(if compact { 10. } else { 14. })
                 .child(tabs)
+                .child(space())
+                .child(picker::spaces_button(p))
                 .child(space())
                 .child(
                     area("cancel", "Close", p)
@@ -1568,7 +1183,7 @@ fn resource_row(s: &Workspace, p: P, item: &Item, cols: &[Column], w: f32, n: us
                         s.toggle_check(id, &check);
                     }),
                 "Name" => label(&item.name, 12.5, 400., fg).help(item.name.clone()),
-                "Namespace" => label(&item.ns, 12.5, 400., ns),
+                "Namespace" => table_view::namespace_cell(id, d.watch_id, item, ns),
                 "Containers" => {
                     let mut b = row().center_y().gap(4.);
                     for ready in &item.container_ready {
@@ -1655,6 +1270,8 @@ fn resource_row(s: &Workspace, p: P, item: &Item, cols: &[Column], w: f32, n: us
         s.pin_detail()
     })
 }
+#[path = "table_view.rs"]
+mod table_view;
 fn table(s: &Workspace, p: P, w: f32, h: f32, id: Id, head: El) -> El {
     let d = s.list(id);
     // The watch publishes an immutable ordered snapshot. All unfiltered
@@ -1675,11 +1292,12 @@ fn table(s: &Workspace, p: P, w: f32, h: f32, id: Id, head: El) -> El {
         .child(hline(p))
         .child(controls(s, p, w, n, id))
         .child(thin_line(hair(p)));
-    if !d.inventory.live {
-        table =
-            table.child(row().w_full().h(25.).px(10.).center_y().child(
-                label(&d.inventory.note, 12., 500., p.orange).help(d.inventory.note.clone()),
-            ))
+    let mut banner_height = 0.;
+    if n > 0
+        && let Some(banner) = table_view::banner(d, id, p)
+    {
+        banner_height = table_view::BANNER_HEIGHT;
+        table = table.child(banner);
     }
     let viewport = (w - 8.).max(1.);
     let overflow = cw > viewport + 0.1;
@@ -1691,7 +1309,7 @@ fn table(s: &Workspace, p: P, w: f32, h: f32, id: Id, head: El) -> El {
         .child(header(s, p, &cols, cw, id, &keys))
         .child(thin_line(hair(p)));
     let offset = rune::Live::new([0., 0.]);
-    let track_h = (h - 76. - bottom - if d.inventory.live { 0. } else { 25. }).max(0.);
+    let track_h = (h - 76. - bottom - banner_height).max(0.);
     let content_h = n as f32 * 30.;
     let thumb_h = (track_h * track_h / (content_h + 27.).max(1.))
         .max(24.)
@@ -1701,16 +1319,7 @@ fn table(s: &Workspace, p: P, w: f32, h: f32, id: Id, head: El) -> El {
     let key = format!("rows-{}", d.watch_id);
     let sync = offset.clone();
     if n == 0 {
-        body = body.child(fill().center().child(label(
-            if d.inventory.live {
-                "No matching resources"
-            } else {
-                "Waiting for resources…"
-            },
-            13.,
-            400.,
-            p.sub,
-        )));
+        body = body.child(table_view::empty(s, id, viewport.min(cw), p));
     } else {
         let ids = keys.clone();
         let rows = col()
@@ -2551,13 +2160,16 @@ fn dock(s: &Workspace, item: &Item, p: P, w: f32, h: f32, center: Bounds, center
     };
     let ai = |key: &str, title: &str| {
         let spaces = key == "review-spaces";
-        area(key,title,p).h(25.).px(9.).fill(p.card).border(1.,p.line).child(label(title,11.5,500.,p.fg))
-          .on_press(move |s:&mut Workspace|{
-              let excerpt:String=log_text(s).chars().take(16384).collect();
-              let draft=format!("Review these filtered log lines. Identify errors and suggest next checks.\n\n{excerpt}");
-              s.open_panel(if spaces{Page::Spaces}else{Page::Chat});
-              if matches!(s.panel.page,Page::Chat|Page::Spaces){s.panel.first=TextEdit::new(draft);}
-          })
+        area(key, title, p)
+            .h(25.)
+            .px(9.)
+            .fill(p.card)
+            .border(1., p.line)
+            .keeps_text_selection()
+            .child(label(title, 11.5, 500., p.fg))
+            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                s.start_log_review(spaces, tx.text_selection())
+            })
     };
     filters = filters
         .child(el().w(1.))
@@ -2668,6 +2280,7 @@ fn dock(s: &Workspace, item: &Item, p: P, w: f32, h: f32, center: Bounds, center
             col()
                 .w_full()
                 .growth(rune::GrowthSpec::default())
+                .selection_group(true)
                 .virtual_rows(
                     length,
                     20.,
@@ -2750,6 +2363,14 @@ fn dock(s: &Workspace, item: &Item, p: P, w: f32, h: f32, center: Bounds, center
                                 400.,
                                 p.fg,
                             )
+                            .key(format!(
+                                "log-text-{}-{}-{}-{}-{}",
+                                s.grid.logs,
+                                s.log_desk().tail.id,
+                                s.log_desk().tail.revision,
+                                line.seq(),
+                                range.start,
+                            ))
                             .spans(spans)
                             .selectable(true)
                             .help(msg.to_string()),
@@ -2845,6 +2466,22 @@ fn dock(s: &Workspace, item: &Item, p: P, w: f32, h: f32, center: Bounds, center
                 if invalid { p.red } else { p.sub },
             )
             .key("log-hit-count"),
+        );
+    }
+    if let Some(message) = s.log_review_status() {
+        footer = footer.child(
+            label(
+                message,
+                11.,
+                500.,
+                if message == "Preparing…" {
+                    p.sub
+                } else {
+                    p.red
+                },
+            )
+            .key("log-review-status")
+            .help(message),
         );
     }
     let base = col()
@@ -3050,6 +2687,9 @@ pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
                 .child(pic(&i::X, 14., p.sub))
                 .on_press(|s: &mut Workspace| s.notice = None),
         )
+    }
+    if s.mcp.open {
+        root = root.child(external_mcp::settings(s, p, w, h));
     }
     root
 }

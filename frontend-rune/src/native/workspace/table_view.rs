@@ -1,0 +1,488 @@
+//! Scope the empty state, retry and namespace shortcuts to the displayed
+//! resource table. The focused list may be in a different split.
+use super::*;
+use std::time::Instant;
+
+const QUIET: Duration = Duration::from_millis(500);
+pub(super) const BANNER_HEIGHT: f32 = 28.;
+
+// ResourceTable.tsx error state glyph.
+static ALERT: Icon = Icon {
+    name: "kanivet-list-error",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18.1a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4m0 4h.01"/></g>"#,
+};
+
+fn current(s: &Workspace, id: Id, watch: u64) -> bool {
+    s.grid.pane_of(id).is_some()
+        && s.list(id).watch_id == watch
+        && s.list(id).current().cluster == s.desk.current().cluster
+}
+fn namespace(s: &mut Workspace, id: Id, watch: u64, ns: &str) {
+    if !current(s, id, watch) || s.list(id).current().ns == ns {
+        return;
+    }
+    s.grid.focus_list(id);
+    // Reuse the picker transition, including checked UIDs and detached details.
+    s.pick(Picker::Namespace);
+    s.choose(ns);
+}
+pub(super) fn namespace_cell(id: Id, watch: u64, item: &Item, ink: Color) -> El {
+    if item.ns.is_empty() {
+        return label("-", 12.5, 400., ink);
+    }
+    let name = item.ns.clone();
+    let title = format!("Filter by namespace: {name}");
+    row()
+        .key(key_in(id, &format!("namespace-{}", item.key)))
+        .role("button")
+        .focusable(true)
+        .label(title.clone())
+        .help(title)
+        .min_w(0.)
+        .shrink()
+        .h(26.)
+        .center_y()
+        .child(label(&name, 12.5, 400., ink))
+        .on_press(move |s: &mut Workspace| namespace(s, id, watch, &name))
+}
+
+fn issue_query(q: &str) -> &str {
+    // healthActions.searchIssues strips only the leading reason qualifier.
+    if q.get(..7)
+        .is_some_and(|s| s.eq_ignore_ascii_case("reason:"))
+    {
+        &q[7..]
+    } else {
+        q
+    }
+}
+fn search_issues(s: &mut Workspace, id: Id, watch: u64) {
+    if !current(s, id, watch) || !s.list(id).inventory.live {
+        return;
+    }
+    let Some(filter) = s.filter(id) else { return };
+    let raw = filter.query.text.trim();
+    if raw.is_empty() || s.desk.current().cluster.is_empty() {
+        return;
+    }
+    let query = TextEdit::new(issue_query(raw));
+    s.grid.focus_list(id);
+    s.open_panel(Page::Issues);
+    if s.panel.page == Page::Issues {
+        s.panel.filter = query;
+    }
+}
+
+fn retry_button(id: Id, watch: u64, compact: bool, p: P) -> El {
+    let (key, title) = if compact {
+        ("retry-list-now", "Retry now")
+    } else {
+        ("retry-list", "Retry")
+    };
+    let b = area(key_in(id, key), title, p)
+        .center()
+        .px(if compact { 8. } else { 12. })
+        .h(if compact { 23. } else { 28. })
+        .radius(7.)
+        .child(label(
+            title,
+            if compact { 12. } else { 12.5 },
+            500.,
+            if compact { p.blue } else { WHITE },
+        ))
+        .on_press(move |s: &mut Workspace| {
+            if current(s, id, watch) {
+                s.refresh_list(id)
+            }
+        });
+    if compact {
+        b
+    } else {
+        b.fill(p.blue)
+            .hover(p.blue.alpha(0.85))
+            .box_shadow(tab_shadow(true, p))
+    }
+}
+fn age(last: Instant) -> String {
+    let secs = last.elapsed().as_secs();
+    match secs {
+        0..60 => "less than a minute ago".into(),
+        60..3600 => format!("{}m ago", secs / 60),
+        3600..86400 => format!("{}h ago", secs / 3600),
+        _ => format!("{}d ago", secs / 86400),
+    }
+}
+fn banner_message(inv: &inventory::Inventory) -> Option<String> {
+    if inv.live {
+        return None;
+    }
+    let ago = inv.last_sync.map(age);
+    if let Some(start) = inv.sync_started {
+        // A short quiet period avoids a flash on initial load. Previously
+        // completed rows need an immediate indication that they are cached.
+        if ago.is_none() && start.elapsed() < QUIET {
+            return None;
+        }
+        return Some(match ago {
+            Some(time) => {
+                format!("Syncing — showing data from {time} until the live list arrives.")
+            }
+            None => inv.note.clone(),
+        });
+    }
+    let reason = inv.note.trim().trim_end_matches(['.', ' ']);
+    let reason = if reason.is_empty() {
+        String::new()
+    } else {
+        format!(" — {reason}")
+    };
+    let data = match ago {
+        Some(time) => format!("Showing data from {time}."),
+        None => "List may be incomplete.".into(),
+    };
+    Some(format!("Not updating{reason}. {data} Retrying…"))
+}
+
+pub(super) fn banner(d: &Desk, id: Id, p: P) -> Option<El> {
+    let message = banner_message(&d.inventory)?;
+    let stale = d.inventory.sync_started.is_none();
+    let color = if stale { p.orange } else { p.blue };
+    let mut bar = row()
+        .key(key_in(id, "list-freshness"))
+        .role("status")
+        .label(message.clone())
+        .w_full()
+        .h(BANNER_HEIGHT)
+        .pl(12.)
+        .pr(8.)
+        .center_y()
+        .gap(8.)
+        .fill(color.alpha(0.1))
+        .child(dot(7., color))
+        .child(
+            label(&message, 12., 400., if stale { p.fg } else { p.sub })
+                .w(0.)
+                .grow(1.)
+                .help(message),
+        );
+    if stale && d.ready {
+        bar = bar.child(retry_button(id, d.watch_id, true, p))
+    }
+    Some(bar)
+}
+
+pub(super) fn empty(s: &Workspace, id: Id, width: f32, p: P) -> El {
+    let d = s.list(id);
+    let watch = d.watch_id;
+    let t = d.current();
+    let inv = &d.inventory;
+    let q = s
+        .filter(id)
+        .map(|f| f.query.text.trim())
+        .unwrap_or_default();
+    let box_width = width.max(0.);
+    let centered = |child| row().w_full().center().child(child);
+    let message = |key: &str, v: &str, c: Color| {
+        centered(
+            text(v.to_owned())
+                .key(key_in(id, key))
+                .font(TextStyle::new(13., if c == p.red { 500. } else { 400. }))
+                .color(c)
+                .wrap()
+                .max_w((box_width - 40.).max(40.)),
+        )
+    };
+    let body = col().w(box_width).px(20.).pt(48.).gap(10.);
+    let content = if t.cluster.is_empty() {
+        body.child(message(
+            "select-resource",
+            "Select a resource from the tree to view items",
+            p.sub,
+        ))
+    } else if let Some(start) = inv.sync_started {
+        if start.elapsed() < QUIET {
+            return el();
+        }
+        body.child(message("loading-resources", "Loading resources...", p.sub))
+    } else if !inv.live {
+        let error = if inv.note.is_empty() {
+            &d.backend
+        } else {
+            &inv.note
+        };
+        let body = body
+            .child(centered(pic(&ALERT, 22., p.dim)).pb(4.))
+            .child(message("list-error", error, p.red));
+        if d.ready {
+            body.child(centered(retry_button(id, watch, false, p)).pt(4.))
+        } else {
+            body
+        }
+    } else if !q.is_empty() {
+        body.child(message(
+            "no-matching-rows",
+            &format!("No rows match “{q}” in this scope."),
+            p.sub,
+        ))
+        .child(centered(
+            area(key_in(id, "search-issues"), "Search Issues", p)
+                .center()
+                .h(28.)
+                .px(12.)
+                .radius(7.)
+                .fill(p.card)
+                .border(0.5, p.line)
+                .box_shadow(tab_shadow(true, p))
+                .child(label("Search Issues", 12.5, 500., p.fg))
+                .on_press(move |s: &mut Workspace| search_issues(s, id, watch)),
+        ))
+    } else if !t.ns.is_empty()
+        && !d.ns_error
+        && inv.rows.is_empty()
+        && s.count(t.kind.2, t.kind.1).is_some_and(|total| total > 0)
+    {
+        body.child(message(
+            "namespace-empty",
+            "No resources in selected namespace",
+            p.sub,
+        ))
+        .child(centered(
+            area(key_in(id, "show-all-namespaces"), "Show all namespaces", p)
+                .center()
+                .h(26.)
+                .px(11.)
+                .radius(7.)
+                .fill(p.card)
+                .border(0.5, p.line)
+                .box_shadow(tab_shadow(true, p))
+                .child(label("Show all namespaces", 12., 500., p.blue))
+                .on_press(move |s: &mut Workspace| namespace(s, id, watch, "")),
+        ))
+    } else {
+        body.child(message("resources-empty", "No resources found", p.sub))
+    };
+    fill()
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::{Request, Update};
+    use crate::tests::{click, input, settle, setup};
+    use serde_json::json;
+    use std::sync::mpsc;
+
+    #[test]
+    fn search_issues_uses_the_source_pane_and_preserves_a_returning_query() {
+        let mut rt = setup("pods");
+        click(&mut rt, "split-v");
+        click(&mut rt, "deployments");
+        let id = rt.state.grid.active().unwrap();
+        input(&mut rt, &key_in(id, "resource-search"), "ReAsOn:restarted");
+        rt.update(|s, _| s.grid.focus_list(0));
+        settle(&mut rt);
+        assert!(rt.find(&key_in(id, "no-matching-rows")).is_some());
+        click(&mut rt, &key_in(id, "search-issues"));
+        assert_eq!(rt.state.grid.active(), Some(id));
+        assert_eq!(rt.state.panel.page, Page::Issues);
+        assert_eq!(rt.state.panel.filter.text, "restarted");
+        assert!(rt.find("report-row-0").is_some());
+        click(&mut rt, "issues-clear");
+        assert!(rt.state.panel.filter.text.is_empty());
+        click(&mut rt, "panel-close");
+        assert_eq!(rt.state.filter(id).unwrap().query.text, "ReAsOn:restarted");
+        assert_eq!(rt.state.visible_in(0).len(), 13);
+        assert_eq!(issue_query("pod reason:oom"), "pod reason:oom");
+        assert_eq!(issue_query("测试测试"), "测试测试");
+    }
+
+    #[test]
+    fn issues_retry_preserves_filter_and_matches_group_members() {
+        let mut rt = setup("pods");
+        let (tx, rx) = mpsc::channel();
+        rt.update(|s, _| {
+            s.demo = false;
+            s.desk.tx = Some(tx);
+        });
+        let request = || {
+            rx.try_iter()
+                .find_map(|r| match r {
+                    Request::Operation(n, path, None)
+                        if path == "cluster-health/issues?cluster=demo%2Dwest&refresh=1" =>
+                    {
+                        Some(n)
+                    }
+                    _ => None,
+                })
+                .expect("scoped issues request")
+        };
+        input(&mut rt, "resource-search", "reason:needle");
+        click(&mut rt, "search-issues");
+        let first = request();
+        rt.update(|s, _| s.panel_response(first, Err("Permission denied".into())));
+        settle(&mut rt);
+        assert!(rt.find("issues-load-error").is_some());
+        assert!(rt.find("issues-empty").is_none());
+        click(&mut rt, "issues-retry");
+        let next = request();
+        assert_ne!(next, first);
+        rt.update(|s, _| {
+            s.panel_response(
+                next,
+                Ok(json!({"issues":[
+                    {"title":"Event", "reason":"Needle"},
+                    {"title":"Group", "virtualOwner":"needle-02"},
+                    {"title":"Pods", "affected":[{"name":"NEEDLE-03"}]},
+                    {"title":"Obj", "resource":{"namespace":"dev-needle"}},
+                    {"title":"Different", "severity":"needle"}
+                ]})),
+            )
+        });
+        settle(&mut rt);
+        assert_eq!(rt.state.panel.filter.text, "needle");
+        for i in 0..4 {
+            assert!(rt.find(&format!("report-row-{i}")).is_some());
+        }
+        assert!(rt.find("report-row-4").is_none());
+        click(&mut rt, "issues-clear");
+        assert!(rt.find("report-row-4").is_some());
+        input(&mut rt, "panel-filter", "impossible");
+        assert!(rt.find("issues-no-matches").is_some());
+        assert!(rt.find("issues-empty").is_none());
+    }
+
+    #[test]
+    fn namespace_empty_recovery_and_cell_filter_go_through_picker_transition() {
+        let mut rt = setup("pods");
+        click(&mut rt, "namespace");
+        click(&mut rt, "choice-default");
+        assert!(rt.find("namespace-empty").is_some());
+        assert!(rt.state.visible().is_empty());
+        click(&mut rt, "show-all-namespaces");
+        assert_eq!(rt.state.desk.current().ns, "");
+        assert_eq!(rt.state.visible().len(), 13);
+        click(&mut rt, "check-0");
+        assert_eq!(rt.state.filter(0).unwrap().checked.len(), 1);
+        click(&mut rt, "namespace-shop/cart-747d9755-rfrvk");
+        assert_eq!(rt.state.desk.current().ns, "shop");
+        assert!(rt.state.filter(0).unwrap().checked.is_empty());
+        assert!(rt.state.desk.item().is_none());
+        assert_eq!(rt.state.visible().len(), 9);
+        let old = rt.state.desk.watch_id;
+        rt.update(|s, _| {
+            s.desk.refresh();
+            namespace(s, 0, old, "default");
+        });
+        assert_eq!(rt.state.desk.current().ns, "shop");
+    }
+
+    #[test]
+    fn unknown_and_inaccessible_namespace_totals_do_not_offer_recovery() {
+        let mut rt = setup("pods");
+        click(&mut rt, "namespace");
+        click(&mut rt, "choice-default");
+        rt.update(|s, _| s.desk.ns_error = true);
+        settle(&mut rt);
+        assert!(rt.find("show-all-namespaces").is_none());
+        assert!(rt.find("resources-empty").is_some());
+        rt.update(|s, _| {
+            s.demo = false;
+            s.desk.ns_error = false;
+        });
+        settle(&mut rt);
+        assert_eq!(rt.state.count("", "pods"), None);
+        assert!(rt.find("show-all-namespaces").is_none());
+        rt.update(|s, _| s.demo = true);
+        input(&mut rt, "resource-search", "absent");
+        assert!(rt.find("search-issues").is_some());
+        assert!(rt.find("show-all-namespaces").is_none());
+    }
+
+    #[test]
+    fn retry_keeps_stale_rows_only_until_the_next_matching_snapshot() {
+        let mut rt = setup("pods");
+        click(&mut rt, "split-v");
+        click(&mut rt, "deployments");
+        let id = rt.state.grid.active().unwrap();
+        let other_watch = rt.state.desk.watch_id;
+        let old = rt.state.list(id).watch_id;
+        let (tx, rx) = mpsc::channel();
+        rt.update(|s, _| {
+            s.grid.focus_list(0);
+            s.demo = false;
+            let d = s.list_mut(id);
+            d.tx = Some(tx);
+            d.receive(Update::Stream(old, Err("Watch failed.".into())));
+            d.inventory.last_sync = Some(Instant::now() - Duration::from_secs(305));
+            assert_eq!(
+                banner_message(&d.inventory).unwrap(),
+                "Not updating — Watch failed. Showing data from 5m ago. Retrying…"
+            );
+        });
+        settle(&mut rt);
+        click(&mut rt, &key_in(id, "retry-list-now"));
+        let next = rt.state.list(id).watch_id;
+        assert_ne!(next, old);
+        assert_eq!(other_watch, rt.state.desk.watch_id);
+        assert_eq!(rt.state.visible_in(id).len(), 7);
+        assert!(!rt.state.list(id).inventory.live);
+        assert!(rt.find(&key_in(id, "list-freshness")).is_some());
+        assert!(rt.find(&key_in(id, "retry-list-now")).is_none());
+        assert!(
+            rx.try_iter()
+                .any(|r| matches!(r, Request::Watch(n,c,g,_,k,ns)
+            if n==next && c=="demo-west" && g=="apps" && k=="deployments" && ns.is_empty()))
+        );
+        rt.update(|s, _| {
+            let d = s.list_mut(id);
+            d.receive(Update::Stream(old, Err("Late error".into())));
+            assert!(d.inventory.sync_started.is_some());
+            d.inventory.sync_started = Some(Instant::now() - Duration::from_secs(2));
+        });
+        settle(&mut rt);
+        assert!(rt.find(&key_in(id, "list-freshness")).is_some());
+        assert!(rt.find(&key_in(id, "retry-list-now")).is_none());
+        rt.update(|s, _| {
+            s.list_mut(id).receive(Update::Stream(
+                next,
+                Ok(json!({"type":"sync_complete","epoch":93,"itemCount":0})),
+            ))
+        });
+        settle(&mut rt);
+        assert!(rt.state.list(id).inventory.live);
+        assert!(rt.state.visible_in(id).is_empty());
+        assert!(rt.find(&key_in(id, "resources-empty")).is_some());
+        assert!(rt.find(&key_in(id, "list-freshness")).is_none());
+    }
+
+    #[test]
+    fn empty_error_takes_priority_over_search_and_quiet_period_resets_on_retry() {
+        let mut rt = setup("pods");
+        rt.update(|s, _| {
+            s.demo = false;
+            s.desk.tab().ns = "other".into();
+            s.desk.retry_list();
+            assert!(s.desk.inventory.rows.is_empty());
+            assert!(s.desk.inventory.last_sync.is_none());
+            s.filter_mut(0).query = TextEdit::new("unknown");
+            s.desk.inventory.stale("forbidden");
+        });
+        settle(&mut rt);
+        assert!(rt.find("list-error").is_some());
+        assert!(rt.find("search-issues").is_none());
+        click(&mut rt, "retry-list");
+        assert!(rt.find("list-error").is_none());
+        assert!(rt.find("loading-resources").is_none());
+        assert!(rt.find("search-issues").is_none());
+        rt.update(|s, _| {
+            s.desk.inventory.sync_started = Some(Instant::now() - Duration::from_secs(2))
+        });
+        settle(&mut rt);
+        assert!(rt.find("loading-resources").is_some());
+    }
+}

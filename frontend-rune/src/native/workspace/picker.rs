@@ -35,6 +35,65 @@ pub(super) fn resource_icon(name: &str) -> Option<&'static Icon> {
         _ => return None,
     })
 }
+// Picker vectors from components/icons/index.tsx in the reference frontend.
+static GROUP_SAVE: Icon = Icon {
+    name: "kanivet-picker-GROUP_SAVE",
+    view: 24.,
+    body: r#"<g fill="none"><path d="M20 6L9 17l-5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></g>"#,
+};
+static GROUP_CLOSE: Icon = Icon {
+    name: "kanivet-picker-GROUP_CLOSE",
+    view: 24.,
+    body: r#"<g fill="none"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></g>"#,
+};
+static GROUP_DELETE: Icon = Icon {
+    name: "kanivet-picker-GROUP_DELETE",
+    view: 24.,
+    body: r#"<g fill="none"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></g>"#,
+};
+static GROUP_ARROW: Icon = Icon {
+    name: "kanivet-picker-GROUP_ARROW",
+    view: 24.,
+    body: r#"<g fill="none"><path d="M9 18l6-6-6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></g>"#,
+};
+static MOVE_UP: Icon = Icon {
+    name: "kanivet-picker-MOVE_UP",
+    view: 24.,
+    body: r#"<g fill="none"><path d="M12 19V5M12 5l-7 7M12 5l7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></g>"#,
+};
+static MOVE_DOWN: Icon = Icon {
+    name: "kanivet-picker-MOVE_DOWN",
+    view: 24.,
+    body: r#"<g fill="none"><path d="M12 5v14M12 19l7-7M12 19l-7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></g>"#,
+};
+static GROUP_FOLDER: Icon = Icon {
+    name: "kanivet-picker-GROUP_FOLDER",
+    view: 24.,
+    body: r#"<g fill="none"><path d="M3 3h7a2 2 0 012 2v14a2 2 0 01-2 2H3a2 2 0 01-2-2V5a2 2 0 012-2zM14 3h7a2 2 0 012 2v14a2 2 0 01-2 2h-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></g>"#,
+};
+static PICKER_SEARCH: Icon = Icon {
+    name: "kanivet-picker-PICKER_SEARCH",
+    view: 24.,
+    body: r#"<g fill="none"><circle cx="11" cy="11" r="8" stroke="currentColor" stroke-width="2" /> <path d="M21 21l-4.35-4.35" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></g>"#,
+};
+pub(super) fn spaces_button(p: P) -> El {
+    cloud_card(
+        area("picker-spaces", "Spaces", p)
+            .h(24.)
+            .px(9.)
+            .center()
+            .child(label("Spaces", 11.5, 500., p.fg)),
+        false,
+        p,
+    )
+    .radius(6.)
+    .on_press(|s: &mut Workspace| {
+        if !s.panel.dirty() && s.panel.pending.is_none() {
+            s.close_picker();
+            s.open_panel(Page::Spaces);
+        }
+    })
+}
 fn btn(key: impl Into<String>, name: &str, p: P) -> El {
     area(key, name, p)
         .h(26.)
@@ -105,7 +164,7 @@ pub(super) fn search_header(input: El, p: P, width: f32) -> El {
             .radius(8.)
             .focus_ring_for("picker-search", 3., 0., p.blue.alpha(0.35))
             .focus_ring_always()
-            .child(pic(&i::SEARCH, 15., p.dim))
+            .child(pic(&PICKER_SEARCH, 16., p.dim))
             .child(input.no_focus_ring()),
     );
     if width > 600. {
@@ -303,7 +362,7 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
     let rw = 420f32.min((width - 20.) * 0.49);
     let opened = |name: &str| s.desk.tabs.iter().any(|t| t.cluster == name);
     let mut left = col().w_full().gap(6.);
-    if m.edit.is_some() {
+    if m.edit == Some(0) {
         left = left.child(
             col()
                 .w_full()
@@ -329,19 +388,16 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
                         .h(24.)
                         .gap(8.)
                         .child(
-                            area("save-group", "Save", p)
+                            area("save-group", "Save group", p)
+                                .help("Save group")
                                 .size(31., 24.)
                                 .center()
-                                .fill(p.blue.alpha(if m.name.text.trim().is_empty() {
-                                    0.5
-                                } else {
-                                    1.
-                                }))
-                                .child(label("✓", 14., 600., WHITE))
+                                .fill(p.blue)
+                                .child(pic(&GROUP_SAVE, 13., WHITE))
                                 .on_press(Workspace::save_group),
                         )
                         .child(
-                            glyph("cancel-group", "Cancel", &i::X, p)
+                            glyph("cancel-group", "Cancel", &GROUP_CLOSE, p)
                                 .size(31., 24.)
                                 .border(1., p.line)
                                 .on_press(|s: &mut Workspace| s.manager.edit = None),
@@ -381,28 +437,131 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
             .collect::<Vec<_>>();
         members.sort_by_key(|name| !opened(name));
         let open = !m.collapsed.contains(&id);
+        let order = |up: bool| {
+            let (action, title, svg, target) = if up {
+                ("up", "Move up", &MOVE_UP, index.checked_sub(1))
+            } else {
+                (
+                    "down",
+                    "Move down",
+                    &MOVE_DOWN,
+                    (index + 1 < m.groups.len()).then_some(index + 1),
+                )
+            };
+            let button = area(format!("{action}-{id}"), title, p)
+                .help(title)
+                .size(20., 20.)
+                .center()
+                .child(pic(svg, 10., p.dim));
+            if let Some(to) = target {
+                button.on_press(move |s: &mut Workspace| s.move_group(index, to))
+            } else {
+                button
+                    .opacity(0.3)
+                    .focusable(false)
+                    .hover(CLEAR)
+                    .press(CLEAR)
+            }
+        };
         let mut header = row()
             .w_full()
-            .h(34.)
+            .h(36.)
+            .px(8.)
+            .gap(6.)
             .center_y()
-            .gap(4.)
-            .px(6.)
-            .fill(p.card)
-            .radius(6.)
-            .child(
+            .hover_group()
+            .hover(p.hover)
+            .child(row().pr(2.).child(order(true)).child(order(false)));
+        if m.edit == Some(id) {
+            // Save when focus leaves the editor, except on its own action buttons.
+            header = header.child(
+                row()
+                    .grow(1.)
+                    .min_w(0.)
+                    .gap(6.)
+                    .center_y()
+                    .key(format!("editing-group-{id}"))
+                    .child(pic(&GROUP_FOLDER, 15., p.blue))
+                    .child(
+                        field(&m.name, "group-name", "Group name", p, 24.)
+                            .min_w(0.)
+                            .max_w(200.)
+                            .px(8.)
+                            .fill(p.ctrl)
+                            .radius(6.)
+                            .on_focus_change(
+                                move |s: &mut Workspace, focused, tx: &mut rune::Tx| {
+                                    if !focused
+                                        && !matches!(
+                                            tx.focused(),
+                                            Some("save-group" | "cancel-group")
+                                        )
+                                        && s.manager.edit == Some(id)
+                                    {
+                                        s.save_group()
+                                    }
+                                },
+                            )
+                            .on_mount_any(|tx| tx.focus("group-name", false))
+                            .on_key_preview(|s: &mut Workspace, e, _| {
+                                if e.key == Key::Escape {
+                                    s.manager.edit = None;
+                                    true
+                                } else {
+                                    false
+                                }
+                            })
+                            .on_edit(|s: &mut Workspace| &mut s.manager.name)
+                            .on_submit(|s: &mut Workspace, _| s.save_group()),
+                    )
+                    .child(
+                        glyph("save-group", "Save group", &GROUP_SAVE, p)
+                            .on_press(Workspace::save_group),
+                    )
+                    .child(
+                        glyph("cancel-group", "Cancel", &GROUP_CLOSE, p)
+                            .on_press(|s: &mut Workspace| s.manager.edit = None),
+                    ),
+            )
+        } else {
+            header = header.child(
                 area(format!("group-{id}"), &name, p)
                     .grow(1.)
+                    .min_w(0.)
                     .h(30.)
                     .gap(6.)
-                    .child(pic(if open { &i::DOWN } else { &i::RIGHT }, 10., p.sub))
-                    .child(label(&name, 13., 500., p.fg))
-                    .child(label(members.len().to_string(), 12., 400., p.sub))
+                    .hover(CLEAR)
+                    .help("Double-click to edit")
+                    .child(el().w(18.).center().child(pic(
+                        if open { &i::DOWN } else { &GROUP_ARROW },
+                        12.,
+                        p.dim,
+                    )))
+                    .child(pic(&GROUP_FOLDER, 15., p.blue))
+                    .child(
+                        label(&name, 13., 500., p.fg)
+                            .pl(6.)
+                            .min_w(0.)
+                            .grow(1.)
+                            .truncate(),
+                    )
+                    .child(
+                        el().min_w(18.)
+                            .h(18.)
+                            .px(6.)
+                            .radius(5.)
+                            .fill(p.ctrl)
+                            .center()
+                            .child(label(members.len().to_string(), 11., 500., p.sub)),
+                    )
                     .on_press(move |s: &mut Workspace| {
                         if !s.manager.collapsed.remove(&id) {
                             s.manager.collapsed.insert(id);
                         }
-                    }),
-            );
+                    })
+                    .on_double_press(move |s: &mut Workspace| s.edit_group(id)),
+            )
+        }
         if let Some(n) = &m.assign {
             let n = n.clone();
             header = header.child(
@@ -420,41 +579,30 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
                     btn("keep-group", "Cancel", p)
                         .on_press(|s: &mut Workspace| s.manager.remove = None),
                 );
-        } else {
-            if index > 0 {
-                header = header.child(
-                    btn(format!("up-{id}"), "↑", p)
-                        .on_press(move |s: &mut Workspace| s.move_group(index, index - 1)),
-                )
-            }
-            if index + 1 < m.groups.len() {
-                header = header.child(
-                    btn(format!("down-{id}"), "↓", p)
-                        .on_press(move |s: &mut Workspace| s.move_group(index, index + 1)),
-                )
-            }
+        } else if m.edit != Some(id) {
             header = header
                 .child(
-                    glyph(format!("rename-{id}"), "Rename group", &i::GROUP_EDIT, p).on_press(
-                        move |s: &mut Workspace| {
-                            s.manager.name = TextEdit::new(name.clone());
-                            s.manager.edit = Some(id)
-                        },
-                    ),
+                    glyph(format!("rename-{id}"), "Edit group name", &i::GROUP_EDIT, p)
+                        .group_opacity(0., 1.)
+                        .on_press(move |s: &mut Workspace| s.edit_group(id)),
                 )
                 .child(
-                    glyph(format!("delete-{id}"), "Delete group", &i::X, p)
+                    glyph(format!("delete-{id}"), "Delete group", &GROUP_DELETE, p)
+                        .group_opacity(0., 1.)
                         .on_press(move |s: &mut Workspace| s.manager.remove = Some(id)),
                 );
         }
-        let mut group = col()
-            .key(format!("drop-group-{id}"))
-            .w_full()
-            .gap(1.)
-            .child(header);
+        let mut group = cloud_card(
+            col().key(format!("drop-group-{id}")).w_full().child(header),
+            false,
+            p,
+        )
+        .radius(10.);
         if open {
+            group = group.child(hline(p));
+            let mut rows = col().w_full().pt(4.).pb(6.).px(6.);
             if members.is_empty() {
-                group = group.child(row().h(42.).w_full().center().child(label(
+                rows = rows.child(row().h(42.).w_full().center().child(label(
                     "Drag clusters here",
                     12.,
                     400.,
@@ -462,8 +610,9 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
                 )));
             }
             for n in members {
-                group = group.child(member(s, n, true, p));
+                rows = rows.child(member(s, n, true, p));
             }
+            group = group.child(rows);
         }
         left = left.child(group);
     }
@@ -524,12 +673,8 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
                         .child(label("Cluster groups", 11.5, 600., p.sub).pt(2.))
                         .child(space())
                         .child(
-                            glyph("new-group", "Create new group", &i::NEW_GROUP, p).on_press(
-                                |s: &mut Workspace| {
-                                    s.manager.edit = Some(0);
-                                    s.manager.name = TextEdit::default()
-                                },
-                            ),
+                            glyph("new-group", "Create new group", &i::NEW_GROUP, p)
+                                .on_press(|s: &mut Workspace| s.edit_group(0)),
                         ),
                 )
                 .child(scroll("group-list", left)),
@@ -591,21 +736,45 @@ fn member(s: &Workspace, name: &str, grouped: bool, p: P) -> El {
     let n = name.to_owned();
     if m.alias.as_deref() == Some(name) {
         return row()
+            .key(format!("editing-alias-{name}"))
             .w_full()
             .h(48.)
             .px(8.)
             .gap(4.)
             .center_y()
             .child(
-                field(&m.alias_text, "alias", "Cluster alias", p, 28.)
+                field(&m.alias_text, "alias", "Cluster alias", p, 22.)
                     .grow(1.)
+                    .min_w(0.)
+                    .max_w(200.)
+                    .px(7.)
+                    .fill(p.ctrl)
+                    .radius(6.)
+                    .on_key_preview(|s: &mut Workspace, e, _| {
+                        if e.key == Key::Escape {
+                            s.manager.alias = None;
+                            true
+                        } else {
+                            false
+                        }
+                    })
                     .on_edit(|s: &mut Workspace| &mut s.manager.alias_text)
+                    .on_focus_change(move |s: &mut Workspace, focused, tx: &mut rune::Tx| {
+                        if !focused
+                            && !matches!(tx.focused(), Some("save-alias" | "cancel-alias"))
+                            && s.manager.alias.as_ref() == Some(&n)
+                        {
+                            s.save_alias()
+                        }
+                    })
                     .on_mount_any(|tx| tx.focus("alias", false))
                     .on_submit(|s: &mut Workspace, _| s.save_alias()),
             )
-            .child(btn("save-alias", "Save", p).on_press(Workspace::save_alias))
             .child(
-                btn("cancel-alias", "Cancel", p)
+                glyph("save-alias", "Save alias", &GROUP_SAVE, p).on_press(Workspace::save_alias),
+            )
+            .child(
+                glyph("cancel-alias", "Cancel", &GROUP_CLOSE, p)
                     .on_press(|s: &mut Workspace| s.manager.alias = None),
             );
     }
@@ -649,6 +818,7 @@ fn member(s: &Workspace, name: &str, grouped: bool, p: P) -> El {
             if active { WHITE.alpha(0.2) } else { p.ctrl },
         ));
     }
+    let title_context = n.clone();
     let desc = col()
         .grow(1.)
         .min_w(0.)
@@ -656,6 +826,17 @@ fn member(s: &Workspace, name: &str, grouped: bool, p: P) -> El {
         .gap(2.)
         .child(
             text(m.caption(name).to_owned())
+                .key(format!("cluster-name-{name}"))
+                .label(m.caption(name).to_owned())
+                .focusable(true)
+                .on_focus_change(|s: &mut Workspace, focused, _| {
+                    if !focused {
+                        s.cancel_cluster_click()
+                    }
+                })
+                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                    s.cluster_name_press(&title_context, tx)
+                })
                 .font(TextStyle::new(13., if opened { 500. } else { 400. }).lh(16.9))
                 .w_full()
                 .truncate()
@@ -696,10 +877,7 @@ fn member(s: &Workspace, name: &str, grouped: bool, p: P) -> El {
                     )),
                 ))
                 .child(desc)
-                .on_press(move |s: &mut Workspace| {
-                    s.picker_page = 0;
-                    s.choose(&n)
-                }),
+                .on_press(move |s: &mut Workspace| s.open_member(&n)),
         )
         .child(
             glyph(
@@ -710,10 +888,7 @@ fn member(s: &Workspace, name: &str, grouped: bool, p: P) -> El {
             )
             .size(18., 18.)
             .group_opacity(0., 1.)
-            .on_press(move |s: &mut Workspace| {
-                s.manager.alias = Some(edit.clone());
-                s.manager.alias_text = TextEdit::new(val(&s.manager.aliases, &edit))
-            }),
+            .on_press(move |s: &mut Workspace| s.edit_alias(&edit)),
         );
     if !val(&m.aliases, name).is_empty() {
         let reset = name.to_owned();
@@ -1781,49 +1956,113 @@ pub(super) fn region_options(mut form: El, m: &manager::Manager, index: usize, p
     form
 }
 
-pub(super) fn login_progress(mut left: El, m: &manager::Manager, p: P) -> El {
-    if let Some((_, job)) = &m.job {
-        if let Some(link) = ["verificationUrlComplete", "url", "verificationUrl"]
-            .iter()
-            .map(|k| val(job, k))
-            .find(|url| url.starts_with("https://"))
-        {
-            let link = link.to_string();
-            left = left.child(
-                btn("open-login", "Open sign-in page", p)
-                    .help(link.clone())
-                    .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
-                        if tx.open_url(&link).is_err() {
-                            s.manager.error = "Could not open sign-in page.".into()
-                        }
-                    }),
+pub(super) fn login_progress(left: El, m: &manager::Manager, p: P) -> El {
+    if !m.login_failure.is_empty() {
+        let message = m.login_failure.clone();
+        let card = row()
+            .key("login-failure")
+            .role("alert")
+            .w_full()
+            .gap(8.)
+            .px(10.)
+            .py(8.)
+            .center_y()
+            .radius(8.)
+            .fill(p.red.alpha(0.14))
+            .child(
+                label(&message, 12.5, 400., p.fg)
+                    .grow(1.)
+                    .min_w(0.)
+                    .wrap()
+                    .help(message),
+            )
+            .child(btn("retry-login", "Try again", p).on_press(Workspace::retry_login))
+            .child(
+                glyph("dismiss-login", "Dismiss", &i::X, p)
+                    .on_press(|s: &mut Workspace| s.manager.dismiss_login()),
             );
-        }
-        left = left.child(
+        return left.child(card);
+    }
+    let Some((sso, job)) = &m.job else {
+        return left;
+    };
+    let waiting = if *sso {
+        "Waiting for approval…"
+    } else {
+        "Waiting for the browser sign-in to complete…"
+    };
+    let mut card = col()
+        .key("login-pending")
+        .role("status")
+        .w_full()
+        .gap(6.)
+        .px(10.)
+        .py(8.)
+        .radius(8.)
+        .fill(p.ctrl)
+        .child(
             row()
-                .h(34.)
-                .center_y()
                 .w_full()
+                .gap(10.)
+                .center_y()
                 .child(
-                    label(
-                        format!(
-                            "Waiting for approval… {} {}",
-                            val(job, "userCode"),
-                            val(job, "code")
-                        ),
-                        12.,
-                        500.,
-                        p.fg,
-                    )
-                    .grow(1.),
+                    col()
+                        .grow(1.)
+                        .min_w(0.)
+                        .gap(2.)
+                        .child(label(m.login_title(), 12.5, 600., p.fg).wrap())
+                        .child(label(waiting, 11.5, 400., p.sub).wrap()),
                 )
                 .child(
-                    btn("cancel-login", "Cancel", p)
+                    glyph("cancel-login", "Cancel sign-in", &i::X, p)
                         .on_press(|s: &mut Workspace| s.poll_login(true)),
                 ),
-        )
+        );
+    let code = ["userCode", "code"]
+        .iter()
+        .map(|k| val(job, k))
+        .find(|c| !c.is_empty());
+    let link = ["verificationUrlComplete", "url", "verificationUrl"]
+        .iter()
+        .map(|k| val(job, k))
+        .find(|url| url.starts_with("https://"));
+    let mut actions = row().w_full().gap(8.).center_y().flex_wrap();
+    if let Some(code) = code {
+        let code = code.to_owned();
+        let mut copy = area("copy-login-code", "Copy code", p)
+            .help("Copy code")
+            .h(28.)
+            .px(10.)
+            .radius(6.)
+            .gap(8.)
+            .center_y()
+            .fill(p.card)
+            .child(label(&code, 13., 500., p.fg))
+            .child(pic(&i::COPY, 14., p.sub));
+        if m.copied_until.is_some() {
+            copy = copy.child(label("Copied", 11., 500., p.green).key("login-copied"));
+        }
+        actions = actions.child(copy.on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+            tx.copy(code.clone());
+            let due = tx.clock() + 1.5;
+            s.manager.copied_until = Some(due);
+            tx.wake_at(due);
+        }));
     }
-    left
+    if let Some(link) = link {
+        let link = link.to_owned();
+        actions = actions.child(btn("open-login", "Open browser", p).on_press(
+            move |s: &mut Workspace, tx: &mut rune::Tx| {
+                if tx.open_url(&link).is_err() {
+                    s.manager.error = "Could not open sign-in page.".into()
+                }
+            },
+        ));
+    }
+    if code.is_some() || link.is_some() {
+        card = card.child(actions);
+    }
+    left.child(card)
 }
 
 fn cloud(s: &Workspace, p: P, width: f32, _height: f32) -> El {

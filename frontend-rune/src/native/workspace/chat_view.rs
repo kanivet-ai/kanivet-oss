@@ -33,6 +33,7 @@ fn fresh(f: &mut Panel) {
     f.chat_delete.clear();
     f.chat_preview = false;
     f.chat_hide_cluster = false;
+    f.log_attachment = Value::Null;
     f.first = TextEdit::default();
     f.error.clear();
     f.data["chat"] = Value::Null;
@@ -269,7 +270,7 @@ fn meta(f: &Panel, p: P) -> El {
             .gap(4.)
             .radius(6.)
             .fill(p.ctrl)
-            .help("Live tools are unavailable in this build. The CLI receives identifiers only.")
+            .help("Built-in chat has no live cluster tools. Review the attachments before sending.")
             .child(el().size(13., 13.).radius(3.).border(1., p.dim))
             .child(label(
                 "Live cluster tools (read-only MCP)",
@@ -294,8 +295,8 @@ fn thread(f: &Panel, p: P) -> El {
         let mut note = col().w_full();
         for line in [
             "The local CLI may send context to your provider. Cluster",
-            "tools are off. Only your message, cluster name and",
-            "attached identifiers are shared. Chats are stored locally.",
+            "tools are off. Your message, cluster and attachments",
+            "can be shared. Chats are stored locally.",
         ] {
             note = note.child(center_line(line, 11.5, 400., 17.25, p.sub));
         }
@@ -352,6 +353,7 @@ fn thread(f: &Panel, p: P) -> El {
 
 fn chip(key: &str, title: &str, width: f32, p: P) -> El {
     let cluster = key == "detach-cluster";
+    let log = key == "detach-log";
     row()
         .h(20.)
         .max_w(width)
@@ -370,10 +372,15 @@ fn chip(key: &str, title: &str, width: f32, p: P) -> El {
                 .on_press(move |s: &mut Workspace| {
                     if cluster {
                         s.panel.chat_hide_cluster = true
+                    } else if log {
+                        s.panel.log_attachment = Value::Null
                     } else {
                         s.panel.target = Value::Null
                     }
-                    if s.panel.chat_hide_cluster && s.panel.target.is_null() {
+                    if s.panel.chat_hide_cluster
+                        && s.panel.target.is_null()
+                        && s.panel.log_attachment.is_null()
+                    {
                         s.panel.chat_preview = false
                     }
                 }),
@@ -384,13 +391,16 @@ fn composer(f: &Panel, p: P) -> El {
     let new = f.focus.is_empty();
     let running = f.data["chat"]["running"] == true;
     let mut composer = col().w_full().px(10.).pt(8.).pb(10.).gap(6.);
-    if new && (!f.chat_hide_cluster || !f.target.is_null()) {
+    if new && (!f.chat_hide_cluster || !f.target.is_null() || !f.log_attachment.is_null()) {
         let mut chips = row().w_full().center_y().h(20.).gap(5.).px(17.);
         if !f.chat_hide_cluster {
             chips = chips.child(chip("detach-cluster", &f.cluster, 134., p))
         }
         if !f.target.is_null() {
             chips = chips.child(chip("detach", &f.chat_resource(), 260., p))
+        }
+        if let Some(title) = f.log_attachment["label"].as_str() {
+            chips = chips.child(chip("detach-log", title, 240., p))
         }
         composer = composer.child(el().h(0.)).child(chips).child(
             area("review-context", "Review context before sending", p)
@@ -413,6 +423,20 @@ fn composer(f: &Panel, p: P) -> El {
             if !f.target.is_null() {
                 context = context
                     .child(label(f.chat_resource(), 11.5, 500., p.fg).help(f.chat_resource()))
+            }
+            if let Some(text) = f.log_attachment["text"].as_str() {
+                context = context.child(
+                    col()
+                        .w_full()
+                        .max_h(112.)
+                        .scroll(ScrollSpec::default())
+                        .child(
+                            mono(text, 11., 400., p.fg)
+                                .key("redacted-log-preview")
+                                .wrap()
+                                .selectable(true),
+                        ),
+                );
             }
             composer = composer.child(context.child(label(
                 "Resource YAML is excluded. Removing chips leaves the draft unchanged.",

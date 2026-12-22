@@ -34,6 +34,9 @@ pub(super) fn sidebar_title(key: &str) -> &str {
     match key {
         "argocd" => "Argo CD",
         "cnpg" => "CloudNativePG",
+        "flux" => "Flux CD",
+        "crossplane" => "Crossplane",
+        "virtual-clusters" => "Virtual Clusters",
         _ => counts::CATEGORIES
             .iter()
             .find(|(id, _)| *id == key)
@@ -161,5 +164,112 @@ mod tests {
         assert!(rt.find("appearance").is_none());
         click(&mut rt, "toggle-controls");
         assert!(rt.find("appearance").is_some());
+    }
+}
+
+pub(super) fn cluster_error<'a>(s: &'a Workspace, cluster: &str) -> Option<&'a str> {
+    let grid = if s.desk.current().cluster == cluster {
+        &s.grid
+    } else {
+        s.saved.get(cluster)?
+    };
+    grid.watch_errors
+        .iter()
+        .find_map(|(&id, reason)| grid.pane_of(id).is_some().then_some(reason.as_str()))
+}
+
+// A failed watch on a healthy local service can recover independently of
+// the backend process. Permission errors stay local to the cluster tab.
+pub(super) fn connection(s: &Workspace, p: P) -> Option<El> {
+    let d = &s.desk;
+    if s.demo {
+        return None;
+    }
+    let (title, ink, reason) =
+        if !d.ready {
+            if d.backend == "Starting local backend…" {
+                ("Connecting", p.blue, d.backend.as_str())
+            } else {
+                ("Backend offline", p.red, d.backend.as_str())
+            }
+        } else if s.grid.watch_errors.iter().any(|(&id, reason)| {
+            s.grid.pane_of(id).is_some() && reason == "Disconnected · retrying"
+        }) {
+            (
+                "Reconnecting",
+                p.orange,
+                "Backend connected, resource stream reconnecting",
+            )
+        } else {
+            return None;
+        };
+    Some(
+        row()
+            .key("connection-status")
+            .h(20.)
+            .center_y()
+            .px(8.)
+            .gap(6.)
+            .radius(5.)
+            .fill(ink.alpha(0.13))
+            .help(reason.to_owned())
+            .child(el().size(7., 7.).radius(4.).fill(ink))
+            .child(label(title, 11.5, 500., ink)),
+    )
+}
+
+#[cfg(test)]
+mod health_checks {
+    use super::*;
+    use crate::tests::{settle, setup};
+    use engine::Update;
+    #[test]
+    fn tab_watch_error_is_scoped_survives_parking_and_clears_on_recovery() {
+        let mut rt = setup("pods");
+        let cluster = rt.state.desk.current().cluster.clone();
+        let id = rt.state.desk.watch_id;
+        rt.update(move |s, _| s.receive(vec![Update::Stream(id, Err("Access failed".into()))]));
+        settle(&mut rt);
+        assert!(rt.find("tab-error-0").is_some());
+        rt.update(|s, _| {
+            s.pick(Picker::Cluster);
+            s.choose("demo-east")
+        });
+        settle(&mut rt);
+        assert!(rt.find("tab-error-0").is_some());
+        assert!(rt.find("tab-error-1").is_none());
+        assert_eq!(cluster_error(&rt.state, &cluster), Some("Access failed"));
+        rt.update(|s, _| s.switch(0));
+        let next = rt.state.desk.watch_id;
+        rt.update(move |s, _| {
+            s.receive(vec![Update::Stream(
+                next,
+                Ok(serde_json::json!({"type":"sync_complete","epoch":93,"itemCount":0})),
+            )])
+        });
+        settle(&mut rt);
+        assert!(rt.find("tab-error-0").is_none());
+    }
+    #[test]
+    fn connection_indicates_service_failure_separately_from_failed_watches() {
+        let mut rt = setup("pods");
+        rt.update(|s, _| {
+            s.demo = false;
+            s.receive(vec![Update::Reset("Local service exited".into())])
+        });
+        settle(&mut rt);
+        assert!(rt.find("connection-status").is_some());
+        rt.update(|s, _| s.receive(vec![Update::Ready(vec!["demo-west".to_owned()])]));
+        settle(&mut rt);
+        assert!(rt.find("connection-status").is_none());
+        let id = rt.state.desk.watch_id;
+        rt.update(move |s, _| {
+            s.receive(vec![Update::Stream(
+                id,
+                Err("Disconnected · retrying".into()),
+            )])
+        });
+        settle(&mut rt);
+        assert!(rt.find("connection-status").is_some());
     }
 }

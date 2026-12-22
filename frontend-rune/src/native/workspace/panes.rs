@@ -172,6 +172,8 @@ pub struct Grid {
     pub comparison: Option<Box<actions::Panel>>,
     pub topology: Option<Box<actions::Panel>>,
     pub sidebar: counts::Sidebar,
+    // Preserve watch failures while this cluster is parked. Never persist them.
+    pub watch_errors: BTreeMap<Id, String>,
     pub root: Node,
     pub leaves: BTreeMap<Id, Leaf>,
     pub focus: Id,
@@ -197,6 +199,7 @@ impl Default for Grid {
             comparison: None,
             topology: None,
             sidebar: Default::default(),
+            watch_errors: Default::default(),
             root: Node::Leaf(0),
             leaves: BTreeMap::from([(
                 0,
@@ -395,6 +398,7 @@ impl Workspace {
         self.grid.filters.entry((id, k)).or_default()
     }
     pub fn freeze_grid(&mut self) {
+        self.freeze_vcluster();
         for tab in self.grid.images.values_mut() {
             tab.suspend()
         }
@@ -442,6 +446,7 @@ impl Workspace {
         self.thaw_comparison();
         self.refresh_link();
         self.sync_inspection();
+        self.thaw_vcluster();
     }
     pub fn receive(&mut self, batch: Vec<engine::Update>) {
         let mut groups = BTreeMap::<Id, Vec<engine::Update>>::new();
@@ -457,6 +462,12 @@ impl Workspace {
                 continue;
             }
             if let engine::Update::Operation(id, res) = msg {
+                if self.mcp_response(id, &res) || self.log_review_response(id, &res) {
+                    continue;
+                }
+                if self.vcluster_response(id, &res) {
+                    continue;
+                }
                 if self.image_response(id, &res) {
                     continue;
                 }
@@ -481,7 +492,9 @@ impl Workspace {
             if matches!(msg, engine::Update::Reset(_) | engine::Update::Ready(_)) {
                 self.grid.sidebar.suspend();
                 self.grid.inspection.suspend();
+                self.reset_vcluster_requests();
                 self.manager.reset();
+                self.log_review = Default::default();
             }
             if matches!(msg, engine::Update::Reset(_)) && self.panel.pending.take().is_some() {
                 self.panel.error = "Disconnected. Refresh to check the result.".into();
@@ -502,6 +515,9 @@ impl Workspace {
             }
         }
         for (id, messages) in groups {
+            let watch = self.grid.pane_of(id).is_some() && messages.iter().any(|message| {
+                matches!(message, engine::Update::Stream(key, _) if *key > 0 && *key == self.list(id).watch_id)
+            });
             if id == 0 {
                 let closed =
                     self.grid.pane_of(0).is_none() && !self.desk.current().cluster.is_empty();
@@ -515,13 +531,22 @@ impl Workspace {
             } else if let Some(d) = self.grid.lists.get_mut(&id) {
                 d.receive_batch(messages)
             }
+            if watch {
+                let inv = &self.list(id).inventory;
+                if inv.live {
+                    self.grid.watch_errors.remove(&id);
+                } else if inv.sync_started.is_none() && !inv.note.is_empty() {
+                    let note = inv.note.clone();
+                    self.grid.watch_errors.insert(id, note);
+                }
+            }
         }
         // Old preview settings still require an explicit first restore. Newly
         // saved sessions reopen only after their context is discovered.
         if self.desk.ready
             && self.desk.current().cluster.is_empty()
             && self.previous_session.as_ref().is_some_and(|v| {
-                v["reopen"] == true && self.desk.clusters.iter().any(|name| v["active"] == *name)
+                v["reopen"] == true && self.can_restore_cluster(inventory::val(v, "active"))
             })
         {
             session::restore(self)

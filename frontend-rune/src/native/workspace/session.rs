@@ -85,6 +85,9 @@ pub(super) fn snapshot(s: &Workspace) -> Value {
             tabs.push(cluster(t, None, g, None))
         }
     }
+    for row in &mut tabs {
+        if s.saved_vcluster_overview(val(row,"cluster")) { row["vclusterOverview"]=json!(true); }
+    }
     json!({"version":1,"reopen":true,"active":s.desk.current().cluster,"tabs":tabs,"collapsed":s.collapsed})
 }
 fn id(v: &Value) -> Option<Id> {
@@ -278,7 +281,7 @@ pub(super) fn restore(s: &mut Workspace) {
     let mut grids = BTreeMap::new();
     for data in list(&session, "tabs").iter().take(64) {
         let name = val(data, "cluster");
-        if grids.contains_key(name) || !s.desk.clusters.iter().any(|c| c == name) {
+        if grids.contains_key(name) || !s.can_restore_cluster(name) {
             continue;
         }
         if let Some((tab, grid)) = unpack(s, data) {
@@ -293,6 +296,10 @@ pub(super) fn restore(s: &mut Workspace) {
         s.notice = Some("The last workspace could not be restored. Choose a cluster.".into());
         return;
     };
+    for data in list(&session,"tabs").iter().take(64) {
+        let name=val(data,"cluster");
+        if grids.contains_key(name){ s.restore_vcluster(name,data["vclusterOverview"]==true) }
+    }
     s.saved = grids;
     s.desk.tabs = tabs;
     s.desk.active = active;

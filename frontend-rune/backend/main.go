@@ -87,6 +87,9 @@ func main() {
 	sockets.RegisterHandler("logs", logs)
 
 	r := gin.New()
+	if len(os.Args) == 2 && os.Args[1] == "--workspace" {
+		nativeMCP(r, h, client, watches)
+	}
 	r.Use(gin.Recovery(), localsecurity.SessionSecretMiddleware())
 	r.GET("/api/v1/clusters", h.ListClusters)
 	r.GET("/api/v1/cluster/namespaces", h.ListNamespaces)
@@ -129,6 +132,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	setNativeMCPPort(listener.Addr().(*net.TCPAddr).Port)
 	server := &http.Server{Handler: r, ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan struct{})
 	go func() { _, _ = io.Copy(io.Discard, os.Stdin); close(done) }()

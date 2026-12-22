@@ -49,7 +49,9 @@ class LogHandler(http.server.BaseHTTPRequestHandler):
                 stream_load.send(self.wfile)
                 return
             for i in range(500 if 'follow=true' in self.path else 3):
-                self.wfile.write(f'2026-01-01T12:00:{i%60:02}.123456789Z INFO {service} request {i}\n'.encode())
+                # A synthetic marker exercises the native review boundary on a real stream.
+                marker=' token=synthetic-fixture-only' if 'kanivet_workspace' in Path(sys.argv[1]).name else ''
+                self.wfile.write(f'2026-01-01T12:00:{i%60:02}.123456789Z INFO {service} request {i}{marker}\n'.encode())
                 self.wfile.flush()
                 time.sleep(.07)
         except OSError: pass

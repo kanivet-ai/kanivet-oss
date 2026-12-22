@@ -32,6 +32,20 @@ pub enum Task {
 }
 use Task::*;
 
+// Retain the original request in memory so a retry always targets the
+// same provider and portal, even if the user has since changed tabs.
+enum LoginTarget {
+    Cli {
+        provider: usize,
+        profile: String,
+    },
+    Portal {
+        url: String,
+        region: String,
+        register: bool,
+    },
+}
+
 #[derive(Default)]
 pub struct Manager {
     pub pending: BTreeMap<u64, Task>,
@@ -53,6 +67,7 @@ pub struct Manager {
     pub assign: Option<String>,
     pub alias: Option<String>,
     pub alias_text: TextEdit,
+    cluster_click: Option<(String, f64)>,
     pub provider: usize,
     pub auth: Value,
     pub cluster_identity: Value,
@@ -74,6 +89,9 @@ pub struct Manager {
     pub region: TextEdit,
     pub region_choice: Option<usize>,
     pub job: Option<(bool, Value)>,
+    login_target: Option<LoginTarget>,
+    pub login_failure: String,
+    pub copied_until: Option<f64>,
     pub results: Vec<Value>,
     pub discovered_at: Option<u64>,
     pub cache: Value,
@@ -379,6 +397,21 @@ impl Manager {
         }
     }
 
+    pub fn login_title(&self) -> &'static str {
+        match self.login_target {
+            Some(LoginTarget::Cli { provider: 1, .. }) => "Finish signing in with gcloud",
+            Some(LoginTarget::Cli { provider: 2, .. }) => "Finish signing in with Azure CLI",
+            Some(LoginTarget::Cli { .. }) => "Finish signing in with AWS CLI",
+            _ => "Approve the sign-in in your browser",
+        }
+    }
+
+    pub fn dismiss_login(&mut self) {
+        self.login_failure.clear();
+        self.login_target = None;
+        self.copied_until = None;
+    }
+
     pub fn reset(&mut self) {
         if self.busy() {
             self.error = "Backend restarted. Refresh to check the operation.".into();
@@ -392,6 +425,7 @@ impl Manager {
         self.providers.clear();
         self.kubeconfigs.clear();
         self.job = None;
+        self.dismiss_login();
         self.batch.clear();
         self.import_ids.clear();
         self.role_choice = None;
@@ -571,7 +605,92 @@ impl Workspace {
             json!({"clusters":self.desk.clusters,"cachedOnly":true}),
         );
     }
+    // A name can be opened or renamed. Wait for the OS double-click interval
+    // only on that text, so the first press cannot dismiss the entire picker.
+    pub fn cluster_name_press(&mut self, context: &str, tx: &mut rune::Tx) {
+        if tx.press_clicks() == 0 {
+            self.open_member(context);
+        } else if tx.press_clicks() == 2
+            && self
+                .manager
+                .cluster_click
+                .as_ref()
+                .is_some_and(|(key, _)| key == context)
+        {
+            self.edit_alias(context);
+        } else {
+            let due = tx.clock() + tx.double_click_interval();
+            self.manager.cluster_click = Some((context.to_owned(), due));
+            tx.wake_at(due);
+        }
+    }
+
+    pub fn poll_cluster_click(&mut self, clock: f64, _: &mut rune::Tx) -> bool {
+        let clear_copy = self.manager.copied_until.is_some_and(|due| clock >= due);
+        if clear_copy {
+            self.manager.copied_until = None;
+        }
+        let Some((_, due)) = self.manager.cluster_click.as_ref() else {
+            return clear_copy;
+        };
+        if clock < *due {
+            return clear_copy;
+        }
+        let (context, _) = self.manager.cluster_click.take().unwrap();
+        if self.picker_page != 1
+            || self.desk.picker != Some(Picker::Cluster)
+            || !self.desk.clusters.contains(&context)
+            || self.manager.alias.is_some()
+            || self.manager.edit.is_some()
+        {
+            return clear_copy;
+        }
+        self.open_member(&context);
+        true
+    }
+
+    pub fn cancel_cluster_click(&mut self) {
+        self.manager.cluster_click = None;
+    }
+
+    pub fn open_member(&mut self, context: &str) {
+        self.cancel_cluster_click();
+        self.picker_page = 0;
+        self.choose(context);
+    }
+
+    pub fn edit_alias(&mut self, context: &str) {
+        self.cancel_cluster_click();
+        let m = &mut self.manager;
+        if m.busy() {
+            return;
+        }
+        m.edit = None;
+        m.alias = Some(context.to_owned());
+        m.alias_text = TextEdit::new(m.caption(context));
+        m.alias_text.set_selection(0, m.alias_text.text.len());
+    }
+
+    pub fn edit_group(&mut self, id: u64) {
+        self.cancel_cluster_click();
+        let m = &mut self.manager;
+        if m.busy() {
+            return;
+        }
+        m.alias = None;
+        m.name = if id == 0 {
+            TextEdit::default()
+        } else {
+            let Some(group) = m.groups.iter().find(|row| row["id"] == id) else {
+                return;
+            };
+            TextEdit::new(val(group, "name"))
+        };
+        m.edit = Some(id);
+    }
+
     pub fn reopen_find(&mut self) {
+        self.cancel_cluster_click();
         self.manager.search = TextEdit::default();
         self.manager.edit = None;
         self.manager.remove = None;
@@ -594,6 +713,7 @@ impl Workspace {
             || self.manager.remove.take().is_some()
     }
     pub fn close_picker(&mut self) {
+        self.cancel_cluster_click();
         self.manager.region_choice = None;
         self.stop_discovery();
         self.desk.picker = None;
@@ -604,6 +724,7 @@ impl Workspace {
         self.manager.portal_menu = None;
     }
     pub fn picker_tab(&mut self, page: usize) {
+        self.cancel_cluster_click();
         self.manager.region_choice = None;
         self.manager.role_choice = None;
         if self.picker_page != page {
@@ -696,12 +817,12 @@ impl Workspace {
         if name.is_empty() {
             return;
         }
-        let desc = self
-            .manager
-            .groups
-            .iter()
-            .find(|r| r["id"] == id)
-            .map_or("", |r| val(r, "description"));
+        let existing = self.manager.groups.iter().find(|r| r["id"] == id);
+        if id != 0 && existing.is_none_or(|g| val(g, "name") == name) {
+            self.manager.edit = None;
+            return;
+        }
+        let desc = existing.map_or("", |r| val(r, "description"));
         let body = json!({"name":name,"description":desc});
         if id == 0 {
             self.group_change(Method::Post, "cluster-groups", body)
@@ -751,20 +872,28 @@ impl Workspace {
         }
     }
     pub fn save_alias(&mut self) {
-        if let Some(name) = self.manager.alias.clone() {
-            if self.manager.alias_text.text.trim().is_empty() {
-                self.group_change(
-                    Method::Delete,
-                    &format!("cluster-aliases/{}", enc(&name)),
-                    Value::Null,
-                )
-            } else {
-                self.group_change(
-                    Method::Post,
-                    "cluster-aliases",
-                    json!({"clusterName":name,"alias":self.manager.alias_text.text.trim()}),
-                )
-            }
+        let Some(name) = self.manager.alias.clone() else {
+            return;
+        };
+        let alias = self.manager.alias_text.text.trim();
+        // Empty edits are cancelled. Reset is explicit or performed by restoring
+        // the original display name, with the full context retained as the key.
+        if alias.is_empty() || alias == self.manager.caption(&name) {
+            self.manager.alias = None;
+            return;
+        }
+        if alias == name || alias == self.manager.parse(&name).name {
+            self.group_change(
+                Method::Delete,
+                &format!("cluster-aliases/{}", enc(&name)),
+                Value::Null,
+            )
+        } else {
+            self.group_change(
+                Method::Post,
+                "cluster-aliases",
+                json!({"clusterName":name,"alias":alias}),
+            )
         }
     }
     fn cloud_load(&mut self) {
@@ -920,17 +1049,40 @@ impl Workspace {
         }
     }
     pub fn sign_in(&mut self, profile: Option<&str>) {
+        self.start_login(LoginTarget::Cli {
+            provider: self.manager.provider,
+            profile: profile.unwrap_or_default().into(),
+        });
+    }
+    pub fn retry_login(&mut self) {
+        if self.manager.busy() || self.manager.login_failure.is_empty() {
+            return;
+        }
+        if let Some(target) = self.manager.login_target.take() {
+            self.start_login(target)
+        }
+    }
+    fn start_login(&mut self, target: LoginTarget) {
         if self.manager.busy() {
             return;
         }
         self.manager.error.clear();
-        let provider = PROVIDERS[self.manager.provider];
-        self.manage(
-            Login(false),
-            Method::Post,
-            &format!("cloud/{provider}/login"),
-            json!({"profile":profile.unwrap_or_default()}),
-        )
+        self.manager.dismiss_login();
+        match &target {
+            LoginTarget::Cli { provider, profile } => self.manage(
+                Login(false),
+                Method::Post,
+                &format!("cloud/{}/login", PROVIDERS[*provider]),
+                json!({"profile":profile}),
+            ),
+            LoginTarget::Portal { url, region, .. } => self.manage(
+                Login(true),
+                Method::Post,
+                "cloud/aws/sso/login",
+                json!({"startUrl":url,"region":region,"openBrowser":true}),
+            ),
+        }
+        self.manager.login_target = Some(target);
     }
     pub fn choose_region(&mut self, idx: usize) {
         self.manager.region = TextEdit::new(REGIONS[idx].1);
@@ -948,9 +1100,12 @@ impl Workspace {
             self.manager.region.text.clone(),
         );
         self.manager.region_choice = None;
-        self.sso(&url, &region);
+        self.portal_login(&url, &region, true);
     }
     pub fn sso(&mut self, url: &str, region: &str) {
+        self.portal_login(url, region, false);
+    }
+    fn portal_login(&mut self, url: &str, region: &str, register: bool) {
         let url = url
             .trim()
             .split('#')
@@ -969,13 +1124,11 @@ impl Workspace {
             self.manager.error = "Enter an HTTPS portal URL and region.".into();
             return;
         }
-        self.manager.error.clear();
-        self.manage(
-            Login(true),
-            Method::Post,
-            "cloud/aws/sso/login",
-            json!({"startUrl":start,"region":region,"openBrowser":true}),
-        );
+        self.start_login(LoginTarget::Portal {
+            url: start,
+            region: region.to_owned(),
+            register,
+        });
     }
     pub fn portal_action(&mut self, kind: &str) {
         let Some(url) = self.manager.portal_menu.clone() else {
@@ -1117,8 +1270,10 @@ impl Workspace {
                 if matches!(t, Statuses | Metadata | ClusterDetails(_)) {
                     return;
                 }
-                if matches!(t, Login(_) | Cancel) {
-                    m.job = None
+                if matches!(t, Login(_)) {
+                    m.job = None;
+                    m.login_failure = e;
+                    return;
                 }
                 if matches!(t, Import | Batch | Progress) {
                     m.batch.clear();
@@ -1285,6 +1440,11 @@ impl Workspace {
             Login(sso) => match val(&v, "state") {
                 "pending" | "running" => m.job = Some((sso, v)),
                 "succeeded" | "authorized" => {
+                    let register = matches!(
+                        m.login_target,
+                        Some(LoginTarget::Portal { register: true, .. })
+                    );
+                    m.dismiss_login();
                     m.job = None;
                     m.error.clear();
                     if sso {
@@ -1296,7 +1456,7 @@ impl Workspace {
                             .retain(|_, task| !matches!(task,Accounts(u) if u==url));
                     }
                     self.grid.sidebar.refresh();
-                    if sso && m.add_sso {
+                    if sso && register {
                         m.add_sso = false;
                         m.portal = TextEdit::default();
                         self.manage(
@@ -1311,10 +1471,19 @@ impl Workspace {
                 }
                 _ => {
                     m.job = None;
-                    m.error = format!("Sign-in {}. {}", val(&v, "state"), val(&v, "error"))
+                    m.login_failure = match (val(&v, "error"), val(&v, "state")) {
+                        ("", "expired") => "The sign-in request expired before it was approved.",
+                        ("", "cancelled") => "Sign-in cancelled.",
+                        ("", _) => "Sign-in failed.",
+                        (msg, _) => msg,
+                    }
+                    .into();
                 }
             },
             SavePortal | Cancel => {
+                if t == Cancel {
+                    m.dismiss_login();
+                }
                 if m.portal_menu.take().is_some() {
                     // Preserve selections on rename. Auth removes invalidated sessions.
                     m.portal_confirm = None;
@@ -1697,6 +1866,134 @@ mod quick_tests {
     }
 
     #[test]
+    fn cloud_login_copies_only_the_device_code_and_clears_feedback() {
+        let mut rt = crate::tests::setup("picker");
+        rt.poll = Some(Workspace::poll_cluster_click);
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        click(&mut rt, "picker-tab-2");
+        click(&mut rt, "azure");
+        rt.update(|s, _| {
+            s.managed(Login(false), Ok(json!({
+                "id":"fake", "state":"running", "code":"FAKE-1234", "url":"http://test.invalid/auth"
+            })));
+        });
+        settle(&mut rt);
+        assert!(rt.find("open-login").is_none());
+        click(&mut rt, "copy-login-code");
+        assert_eq!(
+            clipboard.text().as_deref().map(String::as_str),
+            Some("FAKE-1234")
+        );
+        assert!(rt.find("login-copied").is_some());
+        for _ in 0..7 {
+            settle(&mut rt);
+        }
+        assert!(rt.find("login-copied").is_none());
+        assert!(rt.find("cancel-login").is_some());
+    }
+
+    #[test]
+    fn cloud_login_retry_keeps_original_provider_and_dismiss_starts_no_job() {
+        let mut rt = crate::tests::setup("picker");
+        click(&mut rt, "picker-tab-2");
+        click(&mut rt, "gcp");
+        let (tx, rx) = mpsc::channel();
+        rt.update(|s, _| {
+            s.desk.tx = Some(tx);
+            s.desk.ready = true;
+            s.manager.loaded = true;
+            s.demo = false;
+            s.sign_in(None);
+        });
+        let login = || {
+            let Request::Manage(token, Method::Post, path, body) = rx
+                .try_iter()
+                .find(|r| matches!(r, Request::Manage(_, Method::Post, _, _)))
+                .expect("missing login request")
+            else {
+                panic!()
+            };
+            assert_eq!(path, "cloud/gcp/login");
+            assert_eq!(body, json!({"profile":""}));
+            token
+        };
+        let token = login();
+        rt.update(|s, _| {
+            s.receive(vec![engine::Update::Operation(
+                token,
+                Ok(json!({"state":"expired"})),
+            )]);
+            s.manager.provider = 2;
+        });
+        settle(&mut rt);
+        assert!(rt.state.manager.login_failure.contains("expired"));
+        click(&mut rt, "retry-login");
+        let retry = login();
+        assert_ne!(token, retry);
+        assert!(rt.find("retry-login").is_none());
+        rt.update(|s, _| {
+            s.receive(vec![engine::Update::Operation(
+                retry,
+                Err("gcloud unavailable".into()),
+            )]);
+        });
+        settle(&mut rt);
+        assert_eq!(rt.state.manager.login_failure, "gcloud unavailable");
+        click(&mut rt, "dismiss-login");
+        assert!(rt.state.manager.login_target.is_none());
+        assert!(rt.find("retry-login").is_none());
+        assert!(
+            !rx.try_iter()
+                .any(|r| matches!(r, Request::Manage(_, Method::Post, _, _)))
+        );
+    }
+
+    #[test]
+    fn cloud_portal_retry_does_not_register_an_existing_portal_if_add_form_opens() {
+        let mut s = Workspace::default();
+        let (tx, rx) = mpsc::channel();
+        s.desk.tx = Some(tx);
+        s.desk.ready = true;
+        s.manager.loaded = true;
+        s.sso("https://test.invalid/start", "us-west-2");
+        let login = || {
+            let Request::Manage(token, Method::Post, path, body) = rx
+                .try_iter()
+                .find(|r| matches!(r, Request::Manage(_, Method::Post, _, _)))
+                .expect("missing login request")
+            else {
+                panic!()
+            };
+            assert_eq!(path, "cloud/aws/sso/login");
+            assert_eq!(
+                body,
+                json!({"startUrl":"https://test.invalid/start","region":"us-west-2","openBrowser":true})
+            );
+            token
+        };
+        s.receive(vec![engine::Update::Operation(
+            login(),
+            Err("expired".into()),
+        )]);
+        s.manager.add_sso = true;
+        s.manager.portal = TextEdit::new("other.invalid/start");
+        s.retry_login();
+        s.receive(vec![engine::Update::Operation(
+            login(),
+            Ok(json!({
+                "state":"authorized","startUrl":"https://test.invalid/start","region":"us-west-2"
+            })),
+        )]);
+        assert!(s.manager.login_target.is_none());
+        assert_eq!(s.manager.portal.text, "other.invalid/start");
+        assert!(
+            !rx.try_iter()
+                .any(|r| matches!(r, Request::Manage(_, Method::Post, _, _)))
+        );
+    }
+
+    #[test]
     fn cloud_account_switch_dispatches_and_cancels_the_right_cli_job() {
         for (index, provider) in [(1, "gcp"), (2, "azure")] {
             let mut s = Workspace::default();
@@ -1867,6 +2164,204 @@ mod quick_tests {
         rt.key(KeyEvent::from(Key::Enter));
         settle(&mut rt);
         assert_eq!(rt.state.desk.current().cluster, "demo-local");
+    }
+
+    // An in-memory command queue is the only backend for these mutation tests.
+    fn groups_runtime() -> (Runtime<Workspace>, std::sync::mpsc::Receiver<Request>) {
+        let mut s = Workspace::default();
+        fixture::open(&mut s, "picker", true);
+        s.picker_tab(1);
+        s.manager.groups = vec![
+            json!({"id":7,"name":"Production","description":"maintain this"}),
+            json!({"id":15,"name":"Staging"}),
+        ];
+        s.manager.assigned = json!({"demo-west":7});
+        s.manager.aliases = json!({"demo-east":"East coast"});
+        s.manager.loaded = true;
+        let (tx, rx) = std::sync::mpsc::channel();
+        s.desk.ready = true;
+        s.desk.tx = Some(tx);
+        s.demo = false;
+        let mut rt = Runtime::new(s, view::render, (900., 560.), Env::new(false, 1.));
+        rt.poll = Some(Workspace::poll_cluster_click);
+        rt.frame(0.);
+        settle(&mut rt);
+        (rt, rx)
+    }
+
+    #[test]
+    fn double_press_group_edits_in_place_and_blur_saves_once() {
+        let (mut rt, rx) = groups_runtime();
+        click(&mut rt, "up-7");
+        click(&mut rt, "down-15");
+        assert!(rx.try_recv().is_err());
+        let y = rt.find("group-7").unwrap().1;
+        click(&mut rt, "group-7");
+        click(&mut rt, "group-7");
+        assert_eq!(rt.state.manager.edit, Some(7));
+        assert_eq!(rt.find("group-name").unwrap().1, y);
+        assert!(rt.find("open-demo-west").is_some());
+        rt.update(|s, _| s.manager.name = TextEdit::new("  Primary "));
+        click(&mut rt, "group-search");
+        let Request::Manage(token, Method::Put, path, body) = rx.try_recv().unwrap() else {
+            panic!()
+        };
+        assert_eq!(path, "cluster-groups/7");
+        assert_eq!(
+            body,
+            json!({"name":"Primary","description":"maintain this"})
+        );
+        assert!(rx.try_recv().is_err());
+        rt.update(|s, _| {
+            s.receive(vec![engine::Update::Operation(
+                token,
+                Err("group name in use".into()),
+            )])
+        });
+        settle(&mut rt);
+        assert!(rt.find("group-name").is_some());
+        assert_eq!(rt.state.manager.error, "group name in use");
+        click(&mut rt, "cancel-group");
+        assert!(rt.state.manager.edit.is_none());
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn unchanged_group_and_cancelled_renames_do_not_submit() {
+        let (mut rt, rx) = groups_runtime();
+        click(&mut rt, "rename-7");
+        click(&mut rt, "group-search");
+        assert!(rt.state.manager.edit.is_none());
+        assert!(rx.try_recv().is_err());
+        for cancel in [false, true] {
+            click(&mut rt, "rename-7");
+            rt.key(KeyEvent::from(Key::End));
+            rt.key(KeyEvent::from(Key::Text(" copy".into())));
+            settle(&mut rt);
+            assert_eq!(rt.state.manager.name.text, "Production copy");
+            assert!(rx.try_recv().is_err(), "typing must not save a draft");
+            if cancel {
+                click(&mut rt, "cancel-group");
+            } else {
+                rt.key(KeyEvent::from(Key::Escape));
+                settle(&mut rt);
+            }
+            assert!(rt.state.manager.edit.is_none());
+            assert!(rt.find("group-7").is_some());
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
+    #[test]
+    fn alias_double_press_selects_caption_and_commits_on_blur_with_original_key() {
+        let (mut rt, rx) = groups_runtime();
+        click(&mut rt, "cluster-name-demo-east");
+        click(&mut rt, "cluster-name-demo-east");
+        assert_eq!(rt.state.manager.alias.as_deref(), Some("demo-east"));
+        assert_eq!(rt.state.manager.alias_text.selected(), "East coast");
+        rt.key(KeyEvent::from(Key::Text("  East lab  ".into())));
+        settle(&mut rt);
+        assert!(
+            rx.try_recv().is_err(),
+            "alias must remain a draft while focused"
+        );
+        click(&mut rt, "group-search");
+        let Request::Manage(_, Method::Post, path, body) = rx.try_recv().unwrap() else {
+            panic!()
+        };
+        assert_eq!(path, "cluster-aliases");
+        assert_eq!(body, json!({"clusterName":"demo-east","alias":"East lab"}));
+        assert!(rx.try_recv().is_err());
+        assert!(rt.state.desk.current().cluster.is_empty());
+    }
+
+    #[test]
+    fn alias_cancel_escape_and_empty_edit_never_remove_an_existing_alias() {
+        let (mut rt, rx) = groups_runtime();
+        for action in ["cancel-alias", "escape", "empty"] {
+            click(&mut rt, "alias-demo-east");
+            assert_eq!(rt.state.manager.alias_text.selected(), "East coast");
+            let draft = if action == "empty" { "  " } else { "Draft" };
+            rt.key(KeyEvent::from(Key::Text(draft.into())));
+            settle(&mut rt);
+            assert_eq!(rt.state.manager.alias_text.text, draft);
+            assert_eq!(rt.state.operation_id, 0, "before action {action}");
+            match action {
+                "cancel-alias" => click(&mut rt, action),
+                "escape" => {
+                    rt.key(KeyEvent::from(Key::Escape));
+                    settle(&mut rt);
+                }
+                _ => click(&mut rt, "group-search"),
+            }
+            assert!(rt.state.manager.alias.is_none(), "{action}");
+            assert!(rx.try_recv().is_err(), "unexpected write on {action}");
+            assert_eq!(rt.state.manager.caption("demo-east"), "East coast");
+        }
+        click(&mut rt, "alias-demo-east");
+        rt.key(KeyEvent::from(Key::Text("demo-east".into())));
+        rt.key(KeyEvent::from(Key::Enter));
+        settle(&mut rt);
+        let Request::Manage(_, Method::Delete, path, _) = rx.try_recv().unwrap() else {
+            panic!()
+        };
+        assert_eq!(path, "cluster-aliases/demo%2Deast");
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn explicit_save_buttons_do_not_duplicate_blur_writes() {
+        let (mut rt, rx) = groups_runtime();
+        click(&mut rt, "rename-7");
+        rt.update(|s, _| s.manager.name = TextEdit::new("New name"));
+        click(&mut rt, "save-group");
+        assert_eq!(rx.try_iter().count(), 1);
+        let (mut rt, rx) = groups_runtime();
+        click(&mut rt, "alias-demo-local");
+        assert_eq!(rt.state.manager.alias_text.selected(), "demo-local");
+        rt.key(KeyEvent::from(Key::Text("Kube lab".into())));
+        settle(&mut rt);
+        click(&mut rt, "save-alias");
+        let Request::Manage(_, Method::Post, _, body) = rx.try_recv().unwrap() else {
+            panic!()
+        };
+        assert_eq!(body["alias"], "Kube lab");
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn single_press_name_opens_once_and_delayed_open_is_cancelled_on_tab_change() {
+        let mut rt = crate::tests::setup("picker");
+        rt.poll = Some(Workspace::poll_cluster_click);
+        click(&mut rt, "picker-tab-1");
+        click(&mut rt, "cluster-name-demo-west");
+        click(&mut rt, "picker-tab-0");
+        for _ in 0..3 {
+            settle(&mut rt);
+        }
+        assert!(rt.state.desk.current().cluster.is_empty());
+        click(&mut rt, "picker-tab-1");
+        click(&mut rt, "cluster-name-demo-east");
+        for _ in 0..3 {
+            settle(&mut rt);
+        }
+        assert_eq!(rt.state.desk.current().cluster, "demo-east");
+        assert!(rt.state.desk.picker.is_none());
+    }
+
+    #[test]
+    fn spaces_shortcut_exits_all_picker_tabs_without_selecting_a_cluster() {
+        for page in 0..3 {
+            let mut rt = crate::tests::setup("picker");
+            if page != 0 {
+                click(&mut rt, &format!("picker-tab-{page}"));
+            }
+            click(&mut rt, "picker-spaces");
+            assert!(rt.state.desk.picker.is_none());
+            assert!(rt.state.desk.current().cluster.is_empty());
+            assert!(rt.find("new-space").is_some());
+            assert_eq!(rt.state.operation_id, 0);
+        }
     }
 
     #[test]

@@ -220,7 +220,6 @@ pub struct Desk {
     next: u64,
     topic: String,
     pub selected_uid: String,
-    loading: Option<Instant>,
 }
 impl Default for Desk {
     fn default() -> Self {
@@ -249,7 +248,6 @@ impl Default for Desk {
             next: 0,
             topic: String::new(),
             selected_uid: String::new(),
-            loading: None,
         }
     }
 }
@@ -402,6 +400,22 @@ impl Desk {
         self.remember();
         self.watch()
     }
+    // Only an explicit retry can reuse visible rows. Changes to credentials,
+    // namespace, resource kind or cluster must still start with an empty list.
+    pub fn retry_list(&mut self) {
+        if !self.ready {
+            return;
+        }
+        self.remember();
+        let topic = std::mem::take(&mut self.topic);
+        let previous = std::mem::take(&mut self.inventory);
+        self.watch();
+        if !topic.is_empty() && topic == self.topic && !self.stream_only {
+            self.inventory.rows = previous.rows;
+            self.inventory.visible = previous.visible;
+            self.inventory.last_sync = previous.last_sync;
+        }
+    }
     pub fn switch(&mut self, i: usize) {
         if i >= self.tabs.len() {
             return;
@@ -455,7 +469,6 @@ impl Desk {
         self.watch_id = self.issue();
         self.inventory = Inventory::default();
         self.ns_error = false;
-        self.loading = None;
         let t = self.current();
         if t.cluster.is_empty() || !self.ready {
             self.send(Request::Clear(self.scope()));
@@ -464,7 +477,7 @@ impl Desk {
         let (c, k, ns) = (t.cluster.clone(), t.kind, t.ns.clone());
         self.topic = format!("items:{c}:{}:v1:{}:{ns}", k.2, k.1);
         self.inventory.note = format!("Loading {}…", k.0.to_lowercase());
-        self.loading = Some(Instant::now());
+        self.inventory.sync_started = Some(Instant::now());
         self.send(Request::Watch(
             self.watch_id,
             c,
@@ -578,8 +591,11 @@ impl Desk {
         self.send(Request::Logs(id, body))
     }
     pub fn pulse(&mut self) {
-        if self.loading.is_some_and(|t| t.elapsed().as_secs() > 30) {
-            self.loading = None;
+        if self
+            .inventory
+            .sync_started
+            .is_some_and(|t| t.elapsed().as_secs() > 30)
+        {
             self.inventory
                 .stale("No snapshot received · refresh to retry");
         }
@@ -629,7 +645,6 @@ impl Desk {
                         Ok(v) => self.inventory.receive(&v, kind, &self.topic),
                     }
                     if self.inventory.live {
-                        self.loading = None;
                         self.restore();
                     }
                     if self.selected.is_some()

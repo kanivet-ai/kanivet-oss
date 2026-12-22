@@ -158,9 +158,10 @@ impl Workspace {
             ("argocd", "Argo CD"),
             ("cnpg", "CloudNativePG"),
             ("flux", "Flux CD"),
+            ("crossplane", "Crossplane"),
         ];
         for (cat, title) in CATEGORIES.into_iter().chain(integrations) {
-            if !matches!(cat, "argocd" | "cnpg" | "flux")
+            if !matches!(cat, "argocd" | "cnpg" | "flux" | "crossplane")
                 && !side.expanded.contains(cat)
                 && (query.is_empty()
                     || !side.entries(cat).any(|r| {

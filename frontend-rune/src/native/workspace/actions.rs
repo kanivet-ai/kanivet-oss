@@ -169,11 +169,14 @@ pub struct Panel {
     pub review: Vec<String>,
     validated: Option<Value>,
     pub namespace: String,
+    pub issue_namespace_menu: Option<usize>,
+    pub issue_hidden: std::collections::BTreeSet<&'static str>,
     pub focus: String,
     pub section: String,
     pub history: bool,
     pub agent: String,
     pub chat_preview: bool,
+    pub log_attachment: Value,
     pub chat_rename: String,
     pub chat_delete: String,
     pub chat_hide_cluster: bool,
@@ -414,6 +417,9 @@ impl Workspace {
             body["agent"] = json!(f.agent);
             body["text"] = json!(f.first.text);
             body["target"] = f.target.clone();
+            if f.focus.is_empty() && !f.log_attachment.is_null() {
+                body["logAttachment"] = f.log_attachment.clone();
+            }
             body["includeCluster"] = json!(f.focus.is_empty() && !f.chat_hide_cluster);
         }
         self.dispatch(
@@ -1030,6 +1036,7 @@ impl Workspace {
                     f.target = Value::Null;
                     f.chat_preview = false;
                     f.chat_hide_cluster = false;
+                    f.log_attachment = Value::Null;
                 }
                 if let Some(agent) = v["chat"]["agentId"].as_str() {
                     f.agent = agent.into();

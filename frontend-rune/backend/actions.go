@@ -42,6 +42,8 @@ func workspaceRoutes(r *gin.Engine, h *api.Handler, client *k8s.Client) {
 	argoApps(v, client)
 	postgresRoutes(v, client)
 	gitOpsRoutes(v, client)
+	vclusterRoutes(v, h)
+	nativeMCPRoutes(v)
 	chatRoutes(v)
 	spaces(v)
 	v.POST("/clusters/refresh", h.RefreshClusters)

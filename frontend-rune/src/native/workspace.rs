@@ -3,8 +3,12 @@
 mod actions;
 #[path = "workspace/console.rs"]
 mod console;
+#[path = "workspace/log_review.rs"]
+mod log_review;
 #[path = "workspace/selection.rs"]
 mod selection;
+#[path = "workspace/vclusters.rs"]
+mod vclusters;
 use actions::Page;
 #[path = "workspace/counts.rs"]
 mod counts;
@@ -73,6 +77,10 @@ const ENVIRONMENTS: [&str; 6] = [
 #[derive(Default)]
 struct Workspace {
     panel: actions::Panel,
+    mcp: view::external_mcp::State,
+    log_review: log_review::State,
+    vclusters: vclusters::State,
+    show_undetected: bool,
     operation_id: u64,
     labels: std::collections::BTreeMap<String, String>,
     desk: Desk,
@@ -257,14 +265,16 @@ impl Workspace {
                 self.thaw_grid()
             }
         }
+        self.close_vcluster(&name);
     }
     fn category(&mut self, k: Kind) {
         self.record();
         self.open_list(k);
     }
     fn refresh_list(&mut self, id: Id) {
-        self.list_mut(id).refresh();
+        self.list_mut(id).retry_list();
         self.grid.sidebar.refresh();
+        self.refresh_vclusters();
         self.sync_counts();
         if self.demo {
             fixture::populate_list(self.list_mut(id))
@@ -322,6 +332,12 @@ impl Workspace {
         self.commands = Some(TextEdit::default());
     }
     fn key(&mut self, e: &rune::KeyEvent) -> bool {
+        if self.mcp.open {
+            if e.key == Key::Escape {
+                self.close_mcp();
+            }
+            return true;
+        }
         if self.shortcuts_open {
             if e.key == Key::Escape {
                 self.shortcuts_open = false;
@@ -457,7 +473,11 @@ fn main() {
         ],
         #[cfg(target_os = "macos")]
         families: ("System Font", "Menlo"),
+        poll: Some(Workspace::poll_cluster_click),
         on_key: Some(|s, e, tx| {
+            if s.mcp.open {
+                return s.key(e);
+            }
             if s.panel.page == Page::Topology && s.desk.picker.is_none() {
                 if e.is_command('f')
                     || (tx.focused() != Some("topo-search")
@@ -579,6 +599,8 @@ fn main() {
                         w.poll_gitops();
                         w.compare_query();
                         w.poll_chat();
+                        w.poll_mcp();
+                        w.poll_vclusters();
                         w.poll_images();
                         w.poll_manager()
                     }

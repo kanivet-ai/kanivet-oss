@@ -948,6 +948,7 @@ fn counts_keep_zero_retry_pending_and_reject_stale_contexts() {
     let mut discovery = 0;
     let mut postgres = 0;
     let mut flux = 0;
+    let mut crossplane = 0;
     for r in rx.try_iter() {
         match r {
             Request::Counts(Some((n, _))) => epoch = n,
@@ -955,6 +956,7 @@ fn counts_keep_zero_retry_pending_and_reject_stale_contexts() {
                 "resources/list?cluster=team%2Fa&category=argocd" => discovery = n,
                 "resources/list?cluster=team%2Fa&category=cnpg" => postgres = n,
                 "resources/list?cluster=team%2Fa&category=flux" => flux = n,
+                "resources/list?cluster=team%2Fa&category=crossplane" => crossplane = n,
                 "resources/list?cluster=team%2Fa&category=workloads" => id = n,
                 _ => panic!("unexpected category request {path}"),
             },
@@ -963,6 +965,15 @@ fn counts_keep_zero_retry_pending_and_reject_stale_contexts() {
     }
     assert!(epoch > 0 && id > 0 && discovery > 0);
     assert_ne!(id, discovery);
+    assert!(crossplane > 0 && ![id, discovery, postgres, flux].contains(&crossplane));
+    s.receive(vec![Update::Operation(
+        crossplane,
+        Ok(json!({"resources":[{"name":"compositions","group":"apiextensions.crossplane.io","count":1}]})),
+    )]);
+    assert_eq!(
+        s.count("apiextensions.crossplane.io", "compositions"),
+        Some(1)
+    );
     assert!(flux > 0 && ![id, discovery, postgres].contains(&flux));
     s.receive(vec![Update::Operation(flux, Ok(json!({"resources":[]})))]);
     assert!(postgres > 0 && postgres != discovery && postgres != id);

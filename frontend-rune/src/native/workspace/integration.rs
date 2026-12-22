@@ -116,7 +116,8 @@ fn live() {
     picker_done(&mut rt);
     assert_eq!(rt.state.manager.group("kanivet-test"), id);
     click(&mut rt, "alias-kanivet-test");
-    input(&mut rt, "alias", "Kube lab");
+    rt.key(rune::KeyEvent::from(rune::Key::Text("Kube lab".into())));
+    settle(&mut rt);
     click(&mut rt, "save-alias");
     picker_done(&mut rt);
     assert_eq!(rt.state.manager.caption("kanivet-test"), "Kube lab");
@@ -422,7 +423,7 @@ fn live() {
     );
     let id = rt.state.panel.focus.clone();
     click(&mut rt, "panel-close");
-    click(&mut rt, "mcp");
+    rt.update(|s, _| s.open_panel(Page::Chat));
     success(&mut rt);
     click(&mut rt, "history-chats");
     click(&mut rt, &format!("history-{id}"));
@@ -487,6 +488,74 @@ fn live() {
         s.tail.feed.log.line_count() >= 6
     });
     let stream = rt.state.log_desk().tail.id;
+    for (button, page) in [("review-spaces", Page::Spaces), ("review", Page::Chat)] {
+        settle(&mut rt);
+        let mut lines: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| {
+                e.key.as_deref().is_some_and(|k| k.starts_with("log-text-"))
+                    && e.rect[1] > 600.
+                    && e.rect[1] < 845.
+            })
+            .collect();
+        lines.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
+        assert!(lines.len() >= 2, "need two visible log rows");
+        let a = lines[0].rect;
+        let b = lines[1].rect;
+        rt.pointer_down(a[0] + 1., a[1] + a[3] / 2.);
+        rt.pointer_move(b[0] + b[2] - 1., b[1] + b[3] / 2.);
+        rt.pointer_up(b[0] + b[2] - 1., b[1] + b[3] / 2.);
+        settle(&mut rt);
+        assert!(
+            rt.selected_text()
+                .unwrap()
+                .contains("synthetic-fixture-only")
+        );
+        click(&mut rt, button);
+        let start = Instant::now();
+        while rt.state.panel.page == Page::Closed {
+            assert!(
+                start.elapsed() < Duration::from_secs(8),
+                "review {:?}",
+                rt.state.log_review_status()
+            );
+            if let Ok(msg) = events.recv_timeout(Duration::from_millis(100)) {
+                rt.update(|s, _| s.receive(vec![msg]));
+            }
+        }
+        success(&mut rt);
+        assert_eq!(rt.state.panel.page, page);
+        let text = if page == Page::Chat {
+            assert!(rt.state.panel.focus.is_empty());
+            assert!(rt.state.panel.data["chat"].is_null());
+            click(&mut rt, "review-context");
+            rt.state.panel.log_attachment["text"].as_str().unwrap()
+        } else {
+            &rt.state.panel.first.text
+        };
+        assert_eq!(text.matches("token=<redacted>").count(), 2);
+        assert!(!text.contains("synthetic-fixture-only"));
+        if page == Page::Chat {
+            click(&mut rt, "agent-codex");
+            click(&mut rt, "send-chat");
+            finish_chat(&mut rt);
+            let attached = &rt.state.panel.data["chat"]["messages"][0]["context"];
+            assert_eq!(attached[1]["type"], "text");
+            assert!(
+                attached[1]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("token=<redacted>")
+            );
+            assert!(!attached.to_string().contains("synthetic-fixture-only"));
+            assert!(rt.state.panel.log_attachment.is_null());
+        }
+        click(&mut rt, "panel-close");
+    }
+    println!(
+        "Passed explicit two-line selection, local redaction, Spaces, Ask and fixture-only submit"
+    );
     click(&mut rt, "split-v");
     click(&mut rt, "deployments");
     assert_eq!(rt.state.grid.active(), Some(3));

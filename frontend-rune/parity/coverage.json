@@ -174,7 +174,7 @@
     "scenario": "Open from the same button and keyboard shortcut. Match the modal, Quick Find, group edits, cloud tab, pinned and recent entries, keyboard selection, cancel and return focus. A cancelled picker must leave the prior workspace intact.",
     "anchor": "frontend/src/components/ClusterSelectorModal.tsx",
     "state": "Partial",
-    "review": "Synthetic search found entry 170. Verified aliases, group search, cancellation, keyboard and reset. Cached health can be unknown. Locale ordering still differs.",
+    "review": "Tested inline rename, selection, blur, cancellation and reset, plus the Spaces shortcut. Cached health and locale ordering still differ.",
     "checks": [
       "visual",
       "unit",
@@ -189,7 +189,7 @@
     "scenario": "Switch, close, reopen and reorder tabs. Exercise duplicate short names, overflow, numbered shortcuts, tab menus and close-all. Check a workspace with more than six open contexts against Electron.",
     "anchor": "frontend/src/components/TabBar.tsx",
     "state": "Partial",
-    "review": "Verified cluster changes, drag order, labels, close actions and restoration. Full Electron tab behavior remains open.",
+    "review": "Added scoped watch errors, virtual cluster captions and tooltips. Drag order, close and restoration have coverage. Virtual cluster status changes still need live validation.",
     "checks": [
       "visual",
       "unit",
@@ -298,7 +298,7 @@
     "scenario": "Disconnect during logs, discovery, metrics and Helm progress. Exercise silent sockets, rate limiting, hidden tabs, queue limits and rapid connect and close. Verify exactly the expected subscriptions return and no mutation replays.",
     "anchor": "frontend/src/services/api/websocket.ts",
     "state": "Partial",
-    "review": "Restart, reconnect and replaced pod covered. Pending Helm and authentication operations need more fault tests.",
+    "review": "Covered reconnect, replacement pods, connection indicators and stale watch recovery. Countdown and interrupted credential operations remain open.",
     "checks": [
       "unit",
       "cluster",
@@ -313,7 +313,7 @@
     "scenario": "Use test credentials or fakes for AWS, Azure and Google discovery, sign-in, progress, expiry, cancellation and retry. Compare region selection, grouped contexts, vCluster host links and failure recovery.",
     "anchor": "frontend/src/components/CloudDiscovery.tsx",
     "state": "Partial",
-    "review": "Provider fixtures cover EKS, GKE, AKS, IAM Identity Center accounts, selection, roles and imports. Added the toolbar account and registration forms with mocked authorization. Real sign-in, vClusters and concurrent provider jobs remain unverified.",
+    "review": "Provider fixtures cover EKS, GKE, AKS, IAM Identity Center accounts, selection, roles and imports. Added scoped retries, sign-in feedback and virtual cluster lifecycle tests. Real providers and concurrent discovery still need validation.",
     "checks": [
       "visual",
       "unit",
@@ -341,7 +341,7 @@
     "scenario": "Exercise expansion, pinning, grouped counts, filter, keyboard traversal, keyboard focus versus pointer selection, stale data and reconnect. Include custom resources and an unavailable API group.",
     "anchor": "frontend/src/components/TreeSidebar.tsx",
     "state": "Partial",
-    "review": "Tests cover counts, search, folding and two ways to pin a category. Verify the remaining tree, context actions and keyboard traversal.",
+    "review": "Counts, search, folding, pinning, keyboard traversal, Not detected, Crossplane and virtual cluster discovery have scoped coverage. Full integration subtrees and shortcuts remain open.",
     "checks": [
       "visual",
       "unit",
@@ -355,7 +355,7 @@
     "scenario": "Generate one case per column-map key, plus namespaced and cluster-scoped discovery, Events, dynamic CRD printer columns, missing fields and fallback. Compare exact labels, order, formatting, sorting, icons, widths and tooltips.",
     "anchor": "frontend/src/utils/resourceListColumns.ts",
     "state": "Partial",
-    "review": "11 typed lists reached the disposable API. Other kinds can use metadata browsing. Dedicated columns are incomplete.",
+    "review": "Eleven typed lists reached the disposable API. Added stale data recovery, empty-state actions and namespace links. Dedicated columns are incomplete.",
     "checks": [
       "visual",
       "unit",
@@ -636,8 +636,9 @@
     "anchor": "frontend/src/components/health/IssuesPage.tsx",
     "page": "HealthIssues",
     "state": "Partial",
-    "review": "Issue reports and row selection tested. The full remediation workflow remains open.",
+    "review": "Added Search Issues, reason search, namespace and severity filtering, recovery and row navigation. The full remediation workflow remains open.",
     "checks": [
+      "unit",
       "visual",
       "cluster"
     ]
@@ -788,9 +789,10 @@
     "scenario": "Start from a pod or log selection. Reproduce limits, redaction preview, review, change destination, cancel and paste into a fake session. Assert no implicit Enter, no send on cancellation and no paste to a blocked agent.",
     "anchor": "docs/SPACES.md",
     "state": "Partial",
-    "review": "Logs can populate a draft. Selection, redaction preview and agent handoff still differ.",
+    "review": "Tested explicit selection, UTF-16 limits, local redaction, failed previews, detachable Chat context and Spaces drafts. Direct handoff to a chosen Spaces session remains open.",
     "checks": [
-      "unit"
+      "unit",
+      "cluster"
     ]
   },
   {
@@ -800,7 +802,7 @@
     "scenario": "Exercise settings, contexts, client configuration and permission boundaries with test doubles. Replay chat streaming, tool cards, failures, cancellation, history, diagnosis and navigation. Check the active context after tab switches.",
     "anchor": "frontend/src/components/ai/AIOverlays.tsx",
     "state": "Partial",
-    "review": "The local CLI fixture exercises streaming, history and cancellation. The drawer supports context review and removal. MCP, YAML attachments and code mode remain open.",
+    "review": "Tested chat history, cancellation, log attachments and isolated external MCP settings. Built-in live tools, automatic installation, code mode and YAML attachments remain open.",
     "checks": [
       "visual",
       "unit",
