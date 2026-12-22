@@ -13,6 +13,8 @@ The [security policy](../SECURITY.md#supported-versions) prioritizes the latest 
 3. A founder or delegated release coordinator reviews the proposed version and changelog, including breaking changes, licensing, and security disclosures.
 4. Merging the release-please PR builds the stable artifacts. The release is published after the required platform jobs succeed.
 
+Release candidates update to the newest candidate or stable release, whichever is later, and keep following candidates after taking a stable one that way. Installing a newer stable version by hand moves the app to stable releases only.
+
 [publish.yml](../.github/workflows/publish.yml) runs application tests, builds the frontend and production Go backend, packages macOS, Windows, and Linux artifacts, and collects update metadata. macOS packaging requires signing/notarization credentials. Windows builds produce a combined x64/ARM64 installer; Linux and macOS use architecture-specific artifacts.
 
 Use [test-release.yml](../.github/workflows/test-release.yml) for a packaging validation run with publication disabled. It still requires the configured build environment and macOS secrets. The read-only Ubuntu CI workflow runs frontend, backend, and release-tooling validation without signing, publication, or secrets. On `main`, the release workflow calls that reusable CI before release preparation, so there is no duplicate standalone `push` CI run. The trusted release-please PR is dispatched the same read-only CI because `GITHUB_TOKEN` updates do not create a `pull_request` event. Consult [SETUP.md](../SETUP.md) for local builds.

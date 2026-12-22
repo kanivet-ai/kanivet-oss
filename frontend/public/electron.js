@@ -42,6 +42,10 @@ function getAutoUpdater() {
   if (!autoUpdater) {
     autoUpdater = require('electron-updater').autoUpdater;
     configureAutoUpdater(autoUpdater);
+    const { followsCandidates, followCandidates } = require('./candidateUpdates');
+    if (followsCandidates(app.getVersion(), getSettingsStore())) {
+      followCandidates(autoUpdater, getSettingsStore());
+    }
   }
   return autoUpdater;
 }
