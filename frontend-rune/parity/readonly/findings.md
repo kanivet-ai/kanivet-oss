@@ -37,16 +37,23 @@ Reset filters in an empty topology graph was covered by the transparent pan surf
 
 Adding Shortcuts to the visual sample exposed the largest drift. The first searchable Rune dialog had 24.67% of pixels differing by more than eight channel levels across the full frame. It was too short, positioned too high in the compact layout, and omitted the grouped key caps and tree bindings. Match the reference sheet bounds and group sizes, filter by section as well as command, and support slash while navigating the tree. Leave editing and resetting key bindings out of the read-only run.
 
-## Recheck at d1089ef
+## Inspector overflow reproduction
+
+Before the follow-up, opening More on the checkout Pod put a titled dialog to the right of the trigger. Electron places the menu below the trigger and offers Delete, Compare, Explain this YAML, Optimize resources and Fix with AI. Rune lacked the last three drafts and had four additional tools in this location. Preserve access to those tools while comparing the first five actions. Compare exact prompt text and resource identity across renderers. Only the composer may open. A message submission, CLI launch or external request is a failure.
+
+The first two actions create unsent prompts. The first attempt to verify Fix as a third composer failed. The reference actually opens a distinct chooser. Test that the exact resource appears in each prompt, review attachments, switch the fix mode in both directions and cancel. Check that the selected resource and cluster survive opening the chooser and that cancellation clears the fix request. The native chooser can prepare an unsent proposal, with no repository selection, agent patch dry-run or approval. These remain functional gaps. The additional native shortcuts still appear below a separator.
+
+## Final pass at d1089ef
 
 The upstream manual-login change made a saved context different from a signed-in context. Surface the cached status on restoration, show the reconnect action, and distinguish disabled rows without initiating login. [Reconnect notes](reconnect.md) cover the remaining lab checks.
 
-The Mac replay verified 1,600 native transitions over 194 routes and two layouts, with 14 further clicks lacking an observable outcome and four disabled checks. 38 specific tests passed. Electron verified 162 outcomes in 20 journeys. The suites differ in scope. A matching key on two screens does not establish parity.
+The Mac replay verified 1,618 native transitions over 197 routes and two layouts, with 14 further clicks lacking an observable outcome and six disabled checks. 39 specific tests passed. Electron verified 173 outcomes in 23 journeys. The suites differ in scope. A matching key on two screens does not establish parity.
 
-The packaged 0.11 build and Electron produced 18 corresponding screenshots at 2880 × 1800. None matched exactly. The share of pixels with a channel difference above eight dropped from 24.67% to 3.48% for the shortcuts dialog. The largest remaining differences by that measure were the chat review panel (5.35%), comparison (4.51%) and inspector overflow (4.20%). Inspect the menu behavior first. Small controls can be functionally wrong with little effect on a full-window metric.
+The packaged 0.11 build and Electron produced 22 corresponding screenshots at 2880 × 1800. None matched exactly. The share of pixels with a channel difference above eight dropped from 24.67% to 3.38% for the shortcuts dialog. Correcting the inspector menu reduced the same measure from 4.20% to 3.76%. The largest remaining differences were the two fix modes (6.28% and 6.20%) and attachment review (5.35%). Small controls can be functionally wrong with little effect on a full-window metric.
 
-Next, match the inspector menu actions and placement, and add assertions for the current detail tab, comparison jumps, repeated selections and logo. Align the chat and comparison panels, cover keyboard rebinding and reset in a separate preference test, and expand paired journeys to the remaining components. Keep live provider, authentication and watch recovery validation separate from this replay. No production cluster is eligible for testing.
+## Remaining work in priority order
 
-## Inspector overflow reproduction
-
-Opening More on the checkout Pod puts a titled dialog to the right of the trigger. Electron places the menu below the trigger and offers Delete, Compare, Explain this YAML, Optimize resources and Fix with AI. Rune lacks the last three drafts and has four additional tools in this location. Preserve access to those tools while comparing the first five actions. Compare exact prompt text and resource identity across renderers. Only the composer may open. A message submission, CLI launch or external request is a failure.
+1. Reconcile the 67 missing, 168 partially implemented and 30 unverified Electron source files in the component review. The other 15 are support files. Start with the controls reachable from the default inspector, the resource table and the cluster selector. Keep the 1,697 source interaction sites separate from actual pointer outcomes. Some sites are conditionally rendered or share a single control.
+2. Add meaningful preconditions for comparison jumps, repeated selections, the current detail tab and the logo. Verify the prediction for each route, including intended no-ops. Pair the same cases across clients, including empty and failed reads, recovery and restoration. Cover the remaining extension, provider and access routes.
+3. Match the chat and comparison panels, keyboard binding editor and remaining inspector controls. Validate compact and full widths in both themes and verify scrolling, focus, shortcuts and text rendering. Repeat on Windows and with software rendering.
+4. Keep credential, preference and write paths out of the replay. Use synthetic services first. Live authentication, real watches and recovery need a separate disposable lab run with a pinned context and explicit identity check. Never use production.
