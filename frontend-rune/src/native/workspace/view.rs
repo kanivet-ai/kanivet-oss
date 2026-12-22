@@ -2158,9 +2158,11 @@ fn dock(s: &Workspace, item: &Item, p: P, w: f32, h: f32, center: Bounds, center
             .fill(if on { p.card } else { CLEAR })
             .child(pic(svg, 15., if on { p.blue } else { p.sub }))
     };
+    let review_status = s.log_review_status();
+    let preparing = review_status == Some("Preparing…");
     let ai = |key: &str, title: &str| {
         let spaces = key == "review-spaces";
-        area(key, title, p)
+        let button = area(key, title, p)
             .h(25.)
             .px(9.)
             .fill(p.card)
@@ -2169,7 +2171,17 @@ fn dock(s: &Workspace, item: &Item, p: P, w: f32, h: f32, center: Bounds, center
             .child(label(title, 11.5, 500., p.fg))
             .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                 s.start_log_review(spaces, tx.text_selection())
-            })
+            });
+        let button = if spaces {
+            button
+        } else {
+            button.help("Select up to 50 lines to redact locally and review before sending")
+        };
+        if preparing {
+            button.disabled(true).opacity(0.5)
+        } else {
+            button
+        }
     };
     filters = filters
         .child(el().w(1.))
@@ -2468,22 +2480,6 @@ fn dock(s: &Workspace, item: &Item, p: P, w: f32, h: f32, center: Bounds, center
             .key("log-hit-count"),
         );
     }
-    if let Some(message) = s.log_review_status() {
-        footer = footer.child(
-            label(
-                message,
-                11.,
-                500.,
-                if message == "Preparing…" {
-                    p.sub
-                } else {
-                    p.red
-                },
-            )
-            .key("log-review-status")
-            .help(message),
-        );
-    }
     let base = col()
         .key("dock")
         .size(w, h)
@@ -2493,6 +2489,36 @@ fn dock(s: &Workspace, item: &Item, p: P, w: f32, h: f32, center: Bounds, center
         base
     } else {
         base.child(head).child(hline(p))
+    };
+    let base = if let Some(message) = review_status.filter(|_| !preparing) {
+        base.child(
+            row()
+                .key("log-review-alert")
+                .role("alert")
+                .w_full()
+                .center_y()
+                .px(10.)
+                .py(4.)
+                .gap(8.)
+                .child(
+                    text(message)
+                        .key("log-review-status")
+                        .font(TextStyle::new(12., 400.))
+                        .color(p.fg)
+                        .min_w(0.)
+                        .shrink()
+                        .wrap(),
+                )
+                .child(
+                    area("dismiss-log-review", "Dismiss", p)
+                        .px(6.)
+                        .h(22.)
+                        .child(label("Dismiss", 12., 400., p.fg))
+                        .on_press(Workspace::dismiss_log_review),
+                ),
+        )
+    } else {
+        base
     };
     base.child(toolbar)
         .child(hline(p))

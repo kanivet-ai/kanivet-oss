@@ -26,7 +26,7 @@ NODE
   mv target/reference "$previous/source"
 fi
 mv "$stage" target/reference
-cp parity/{fixture.json,reference.tsx} target/reference/
+cp parity/{fixture.json,reference.tsx,desktop-fixture.tsx} target/reference/
 node parity/sidebar.cjs
 cd target/reference
 if ! test -x node_modules/.bin/vite; then

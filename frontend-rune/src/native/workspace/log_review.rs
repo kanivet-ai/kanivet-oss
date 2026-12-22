@@ -107,6 +107,9 @@ impl Workspace {
         }
         None
     }
+    pub fn dismiss_log_review(&mut self) {
+        self.log_review.error = None;
+    }
     pub fn start_log_review(&mut self, spaces: bool, selection: Option<&rune::TextSelection>) {
         let Some(scope) = Scope::current(self) else {
             return;
@@ -216,6 +219,22 @@ mod checks {
         assert_eq!(bounded(&("😀".repeat(3000) + "z")), Err(LIMIT));
         assert!(bounded(&"s\n".repeat(50)).is_ok());
         assert_eq!(bounded(&"s\n".repeat(51)), Err(LIMIT));
+    }
+
+    #[test]
+    fn dismiss_log_alert_leaves_the_stream_open_without_creating_a_draft() {
+        for button in ["review", "review-spaces"] {
+            let mut rt = setup("logs");
+            click(&mut rt, button);
+            assert_eq!(rt.state.log_review_status(), Some(EMPTY));
+            assert!(rt.find("log-review-alert").is_some());
+            click(&mut rt, "dismiss-log-review");
+            assert!(rt.find("log-review-alert").is_none());
+            assert!(rt.state.log_review_status().is_none());
+            assert!(rt.state.logging());
+            assert_eq!(rt.state.panel.page, Page::Closed);
+            assert_eq!(rt.state.operation_id, 0);
+        }
     }
 
     fn selected(rt: &mut rune::Runtime<Workspace>) -> String {

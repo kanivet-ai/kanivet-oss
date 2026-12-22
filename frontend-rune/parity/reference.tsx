@@ -1,4 +1,5 @@
 // The pinned renderer, with deterministic transport and store data. No app CSS overrides.
+import './desktop-fixture';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './src/index.css';
@@ -51,11 +52,6 @@ localStorage.setItem('kanivet.starProjectPrompt.dismissed', 'true');
 localStorage.setItem('kanivet.featureTours.seen', '["rightsizing-v1"]');
 localStorage.setItem('kanivet-theme-cache', mode);
 document.documentElement.dataset.theme = mode;
-window.electronAPI = {
-  herdr: { request: empty, listen: () => () => {}, input: () => {} },
-  tray: { updateTabs: nil, updateSSOSessions: nil },
-  writeLog: nil,
-};
 Object.assign(themeService, {
   listThemes: empty,
   getSettings: async () => ({ currentMode: mode }),
