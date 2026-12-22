@@ -10,7 +10,7 @@ The reference is 1440 × 900. Rune runs at 1440 × 900 and 900 × 560. At the sm
 
 - The sorting journey verifies all seven column names and both directions, including reversing an existing sort.
 - The Logs journey checks the counts after each level filter and reset, typed search text, forward and backward wraparound, case and regular-expression changes, filtering and resuming follow mode.
-- The paths use the same search terms for checkout and cart. Rune opens a separate search field. Both selections are checked by name before checking the verdict. The last two interactions change a checkbox in the review and cancel. No probe runs.
+- The paths use the same search terms for checkout and cart. The initial Rune replay used a separate search field. [The updated picker](network19.md) opens the input at the selected field. Both selections are checked by name before checking the verdict. The last two interactions change a checkbox in the review and cancel. No probe runs.
 - The draft steps check the initial prompt strings without submitting them. Compare runs against in-memory content. Changes to menus and inspector folds have explicit state checks.
 
 ## Where the measurements differ

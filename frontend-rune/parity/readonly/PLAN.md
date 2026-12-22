@@ -1,6 +1,6 @@
 # Read-only desktop transition plan
 
-The [current review](status-014.md) compares Electron 0.9.2 at `dd6e982` with the Rune workspace at `0d03a97`. The initial baseline used Electron 0.9.1 at `8c80f71` and native `d4068de`. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
+The [current review](status-014.md) compares Electron 0.9.2 at `dd6e982` with the Rune workspace at `4d0b8b5`. The initial baseline used Electron 0.9.1 at `8c80f71` and native `d4068de`. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
 
 ## Scope and isolation
 

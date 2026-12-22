@@ -1,6 +1,6 @@
 {
   "revision": "dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45",
-  "nativeRevision": "0d03a97f22e1d3ba6789a07f1bd062c4fd4ce14d",
+  "nativeRevision": "4d0b8b5c0bf96f180a22a54d883bd303c07597d3",
   "nativeBlobs": {
     "backend/actions.go": "eb928eda85f5bad973bcf79092733a2697bec392",
     "backend/argo.go": "29d1d150db6cb2e7cf41b2a38c7e458b69bd609d",
@@ -128,8 +128,8 @@
     "src/native/workspace/manager.rs": "b85d343192b59a02d48cfbf577d63a4565661ed8",
     "src/native/workspace/markdown.rs": "cb5c22bf40a34e71f97df0407dd196a26cec30a3",
     "src/native/workspace/metric_icons.rs": "7d1ee33d965b455cdd132c271a10dbd1d0051837",
-    "src/native/workspace/network.rs": "ffd6f372cebb9c78fdc7236dc70c1058a2e432dd",
-    "src/native/workspace/network_view.rs": "fe7d9676053198d8659f694fb19e9a8b355a4aa3",
+    "src/native/workspace/network.rs": "593224e57b66fbf9e686d6d5b6cf70a0b994f8f6",
+    "src/native/workspace/network_view.rs": "a4d56781f3dfbd74ef1bcb3f3fb0276d0ab413b4",
     "src/native/workspace/node_actions.rs": "ecd759cf703dbc5410a6ca90a8aa3ece0edc0d53",
     "src/native/workspace/node_actions_tests.rs": "2fd64571b8409ebc56a8b9f92a5003f1f0396f3c",
     "src/native/workspace/node_actions_view.rs": "02ad41241d4f0ab903aa6a3398268eba39cb30e2",
@@ -137,7 +137,7 @@
     "src/native/workspace/panels.rs": "bdb34eb5ebec997fde11a26e122b81b39745d753",
     "src/native/workspace/panes.rs": "dc0a8eb935378012c3baf975b44f2b56e31eae0f",
     "src/native/workspace/picker.rs": "ab3e3d37edb08566253da85be9f979490c17900f",
-    "src/native/workspace/readonly.rs": "5c0f3bea9daef6bbedb253019eb8dd8d5493f476",
+    "src/native/workspace/readonly.rs": "83f65b92d07d8e634298e9591ec36053d5f3dbc3",
     "src/native/workspace/reconnect.rs": "ec1a4a9f68f70016196920986086e0ae33d7ffbd",
     "src/native/workspace/report_links.rs": "64a0463931de0b81c758d8d203f06fea1188a0e0",
     "src/native/workspace/reports.rs": "38389270794f5dc066e7d224bbb5ad9b855c5a92",
@@ -5163,14 +5163,22 @@
       "anchors": [
         [
           "src/native/workspace/network_view.rs",
+          "fn target_input("
+        ],
+        [
+          "src/native/workspace/network_view.rs",
           "fn picker("
         ],
         [
           "src/native/workspace/network.rs",
           "fn choices("
+        ],
+        [
+          "src/native/workspace/readonly.rs",
+          "fn endpoint_search_accepts_hover_then_enter_and_escape_keeps_the_selection("
         ]
       ],
-      "finding": "Source and destination filtering, keyboard choice, IP destinations and clearing work. Compare keyboard scrolling and workload grouping.",
+      "finding": "Inline source and destination input, highlighted selection on Enter, cancellation, IPv4 and IPv6 destinations, and port lists are covered in part. Compare anchored popover placement, outside blur and forwarding limits.",
       "check": "Try an IP destination and confirm the forwarding picker restricts choices to Services and pods."
     },
     "components/network/TrafficView.tsx": {
