@@ -1,6 +1,8 @@
 //! Session-local VT100 search. No PTY calls, command history or persisted text.
 use super::*;
 use rune::KeyEvent;
+#[path = "spaces_search.rs"]
+mod spaces;
 
 #[derive(Default)]
 pub(crate) struct Find {
@@ -8,6 +10,7 @@ pub(crate) struct Find {
     pub case: bool,
     pub word: bool,
     pub regex: bool,
+    pub spaces: bool,
     hits: Vec<Hit>,
     active: usize,
     history: usize,
@@ -15,10 +18,11 @@ pub(crate) struct Find {
     revision: u64,
 }
 
-// Byte offsets in a physical row, converted to VT100 cells only for visible
-// hits. The screen is capped at 280 columns, 120 rows and 20,000 saved rows.
+// Each offset is relative to its physical row, even across a soft wrap.
+// The screen is capped at 280 columns, 120 rows and 20,000 saved rows.
 struct Hit {
     row: u16,
+    end_row: u16,
     start: u16,
     end: u16,
 }
@@ -87,12 +91,20 @@ impl Find {
         screen.set_scrollback(usize::MAX);
         self.history = screen.scrollback();
         let (height, cols) = screen.size();
+        let mut logical = spaces::LogicalLine::default();
         // vt100 exposes one viewport at a time. The last page may overlap
         // its predecessor. Skip the already scanned rows at the page join.
         'pages: for top in (0..self.history + height as usize).step_by(height as usize) {
             let start = top.min(self.history);
             screen.set_scrollback(self.history - start);
             for (y, mut line) in screen.rows(0, cols).enumerate().skip(top - start) {
+                if self.spaces {
+                    let row = start + y;
+                    let wraps = row + 1 < self.history + usize::from(height)
+                        && screen.row_wrapped(y as u16);
+                    logical.append(row as u16, line, wraps, &pattern, &mut self.hits);
+                    continue;
+                }
                 // xterm's translateToString() includes blank cells. Wide and
                 // combining characters occupy a different number of bytes.
                 let used = if line.is_ascii() {
@@ -119,6 +131,7 @@ impl Find {
                     };
                     self.hits.push(Hit {
                         row: (start + y) as u16,
+                        end_row: (start + y) as u16,
                         start: m.start() as u16,
                         end: m.end() as u16,
                     });
@@ -141,7 +154,7 @@ impl Find {
         let top = self.history.saturating_sub(screen.scrollback());
         let height = usize::from(screen.size().0);
         let y = usize::from(hit.row);
-        if y < top + 2 || y >= top + height {
+        if y < top + 2 || usize::from(hit.end_row) >= top + height {
             screen.set_scrollback(self.history.saturating_sub(y.saturating_sub(height / 2)));
         }
     }
@@ -154,6 +167,12 @@ impl Find {
             return;
         }
         let row = (self.history.saturating_sub(screen.scrollback()) + usize::from(y)) as u16;
+        if self.spaces {
+            if let Some(hit) = self.hits.get(self.active) {
+                hit.mark_selection(row, screen, y, marks);
+            }
+            return;
+        }
         let mut index = self.hits.partition_point(|h| h.row < row);
         if self.hits.get(index).is_none_or(|hit| hit.row != row) {
             return;

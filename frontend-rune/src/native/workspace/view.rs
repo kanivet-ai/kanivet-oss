@@ -1765,6 +1765,7 @@ fn detail(s: &Workspace, item: &Item, p: P, w: f32) -> El {
         ))
     };
     let mut more = action("more", "More", Some(&i::MORE), p)
+        .hover(if p.dark { rgb(0x38383a) } else { rgb(0xf4f4f4) })
         .label("More actions")
         .on_hover_change(|s: &mut Workspace, inside, _| {
             if !inside {

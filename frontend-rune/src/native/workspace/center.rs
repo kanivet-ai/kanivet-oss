@@ -55,6 +55,7 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
         let pinned = s.grid.pinned.contains(&id);
         let font = TextStyle::new(11.5, 400.);
         let mut b = area(key_in(id, "active-list"), k.0, p)
+            .hover_group()
             .h(26.)
             .pl(9.)
             .pr(6.)
@@ -139,6 +140,7 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
             b.child(
                 area(key_in(id, "close-list"), "Close list", p)
                     .size(13., 22.)
+                    .group_opacity(if selected { 1. } else { 0. }, 1.)
                     .center()
                     .child(pic(&i::X, 11., p.dim))
                     .on_press(move |s: &mut Workspace| s.close_list(id)),
@@ -551,6 +553,7 @@ pub(super) fn detail_header(s: &Workspace, p: P, w: f32) -> El {
         )
     }
     row()
+        .hover_group()
         .w(w)
         .h(35.)
         .center_y()
@@ -569,6 +572,7 @@ pub(super) fn detail_header(s: &Workspace, p: P, w: f32) -> El {
                 && let Some(b) = s.current_bookmark()
             {
                 tool("move-detail", "Move to center", &i::SPLIT, p)
+                    .group_opacity(0., 1.)
                     .on_press(move |s: &mut Workspace| s.open_center_detail(&b))
             } else {
                 el()

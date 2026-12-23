@@ -350,7 +350,7 @@ pub(in crate::view::panels) fn render(s: &Workspace, p: P, w: f32, h: f32) -> El
                 .child(body),
         )
         .child(hline(p))
-        .child(composer(f, p))
+        .child(composer(s, p))
         .child(
             row()
                 .w_full()

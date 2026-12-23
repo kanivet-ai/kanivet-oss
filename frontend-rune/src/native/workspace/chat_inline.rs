@@ -12,23 +12,7 @@ static URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!?\[([^\]]*)\]\([^)]
 static REF: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^([A-Z][A-Za-z]+)/(?:([a-z0-9][-a-z0-9]*)/)?([a-z0-9][-.a-z0-9]*)$").unwrap()
 });
-static CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)(?:\bbearer\s+\S+|(?:password|passwd|authorization|client[_-]?secret|secret[_-]?key|token|api[_-]?key)["']?\s*[:=]\s*.+|(?:sk-|ghp_|github_pat_)[a-z0-9_-]{16,})"#).unwrap()
-});
-static PRIVATE_BLOCK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?is)-----BEGIN [^-]*PRIVATE KEY-----.*?(?:-----END [^-]*PRIVATE KEY-----|\z)|<(?:think|thinking|analysis)>.*?(?:</(?:think|thinking|analysis)>|\z)").unwrap()
-});
-
-static SECRET_MANIFEST: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?im)(?:^|[\s,{])["']?kind["']?\s*:\s*["']?secret\b"#).unwrap());
-
-pub(super) fn display(value: &str) -> String {
-    if SECRET_MANIFEST.is_match(value) {
-        return "Secret manifest withheld.".into();
-    }
-    let v = PRIVATE_BLOCK.replace_all(value, "[withheld]");
-    CREDENTIAL.replace_all(&v, "[redacted]").into_owned()
-}
+pub(super) use actions::chat_proposals::display;
 
 fn active(f: &Panel) -> bool {
     diagnosis::available(f)

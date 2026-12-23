@@ -4,6 +4,12 @@ use crate::inspection::Link;
 use rune_kit::diff::{DiffMode, DiffState, FileDiff};
 use std::collections::BTreeSet;
 
+#[path = "changes_clock.rs"]
+mod clock;
+pub use clock::Clock;
+#[path = "changes_feed.rs"]
+pub mod feed;
+
 pub const SEVERITIES: [&str; 3] = ["critical", "warning", "info"];
 pub const RANGES: [(&str, i64); 5] = [
     ("15m", 900),
@@ -18,6 +24,7 @@ pub const CHUNK: usize = 60;
 pub struct State {
     pub revision: Revision,
     pub timeline: Timeline,
+    pub feed: feed::Feed,
     pub extra: usize,
 }
 
@@ -133,18 +140,6 @@ impl Timeline {
     }
 }
 
-pub fn day(v: &Value, now: i64) -> String {
-    let time = inventory::timestamp(val(v, "time"));
-    if time <= 0 {
-        return "Unknown time".into();
-    }
-    match now / 86400 - time / 86400 {
-        0 => "Today".into(),
-        1 => "Yesterday".into(),
-        _ => val(v, "time").chars().take(10).collect(),
-    }
-}
-
 pub fn source(value: &str) -> &str {
     match value {
         "replicaset" => "ReplicaSet",
@@ -186,9 +181,6 @@ pub fn link(v: &Value, cluster: &str) -> Option<Link> {
 
 fn history_path(f: &Panel) -> String {
     let cluster = enc(&f.cluster);
-    if f.target.is_null() {
-        return format!("changes/feed?cluster={cluster}&limit=500");
-    }
     let api = api_version(&f.target);
     let (group, version) = api.split_once('/').unwrap_or(("", api.as_str()));
     format!(
@@ -282,10 +274,10 @@ impl Revision {
 }
 
 impl Workspace {
-    pub fn poll_incidents(&mut self) {
+    pub fn poll_timelines(&mut self) {
         let f = &self.panel;
         if self.demo
-            || f.page != Incidents
+            || !matches!(f.page, Incidents | Changes)
             || f.pending.is_some()
             || !self.desk.ready
             || self.desk.tx.is_none()
@@ -295,6 +287,12 @@ impl Workspace {
             return;
         }
         let now = crate::fixture::clock(self);
+        if f.page == Changes {
+            if f.target.is_null() && f.changes.feed.due(std::time::Instant::now()) {
+                self.load_changes();
+            }
+            return;
+        }
         if f.changes.timeline.due(now) {
             // Leave the last successful timeline visible until the event pass returns.
             let t = &mut self.panel.changes.timeline;
@@ -310,6 +308,19 @@ impl Workspace {
         if f.pending.is_some() {
             return;
         }
+        if f.page == Changes && f.target.is_null() {
+            f.changes.feed.completed = None;
+            if self.demo {
+                let demo = f.changes.feed.demo(&f.cluster, now);
+                f.error.clear();
+                self.changes_result(Ok(demo));
+                return;
+            }
+            // Refreshes keep the last matching response in view until replaced.
+            let path = f.changes.feed.path(&f.cluster, now);
+            self.dispatch(Stage::Read, path, None);
+            return;
+        }
         f.changes.extra = 0;
         f.data = Value::Null;
         f.second = TextEdit::default();
@@ -320,6 +331,11 @@ impl Workspace {
             t.path(&f.cluster)
         } else {
             f.changes.revision = Revision::default();
+            if self.demo {
+                f.error.clear();
+                f.data = crate::inspection::history::demo_history(&f.cluster, &f.target);
+                return;
+            }
             history_path(f)
         };
         self.dispatch(Stage::Read, path, None)
@@ -377,6 +393,17 @@ impl Workspace {
     }
     pub(super) fn changes_result(&mut self, res: Response) {
         let f = &mut self.panel;
+        if f.page == Changes && f.target.is_null() {
+            f.changes.feed.completed = Some(std::time::Instant::now());
+            match res.and_then(|data| feed::validate(data, &f.cluster)) {
+                Ok(data) => {
+                    f.data = data;
+                    f.second = TextEdit::default();
+                }
+                Err(error) => f.error = error,
+            }
+            return;
+        }
         if f.page == Changes && f.changes.revision.loading.is_some() {
             if f.changes.revision.accept(&mut f.data, res) {
                 self.revision_load()
@@ -434,6 +461,51 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn change_origins_only_open_namespaced_reads_on_the_active_cluster() {
+        for (group, version, kind) in [
+            ("apps", "v1", "ControllerRevision"),
+            ("argoproj.io", "v1alpha1", "Application"),
+            ("kustomize.toolkit.fluxcd.io", "v1", "Kustomization"),
+        ] {
+            let mut rt = crate::tests::setup("pods");
+            let (tx, rx) = std::sync::mpsc::channel();
+            let cluster = "demo-west";
+            let origin = json!({"cluster":cluster,"group":group,"version":version,"kind":kind,"name":"checkout","namespace":"shop"});
+            for (key, bad) in [
+                ("cluster", "demo-east"),
+                ("version", "v3"),
+                ("namespace", ""),
+                ("name", "bad/name"),
+            ] {
+                let mut other = origin.clone();
+                other[key] = json!(bad);
+                assert!(link(&other, cluster).is_none());
+            }
+            rt.update(|s, _| {
+                s.open_panel(Changes);
+                s.demo = false;
+                s.desk.tx = Some(tx.clone());
+                let target = link(&origin, cluster).expect("supported feed link");
+                s.change_link(cluster, &target);
+                assert!(s.panel.page == Closed);
+                assert_eq!(s.grid.inspection.active.as_ref(), Some(&target));
+            });
+            let Request::Operation(_, path, None) = rx.try_recv().expect("expected linked GET")
+            else {
+                panic!("unexpected operation");
+            };
+            assert_eq!(
+                path,
+                format!(
+                    "cluster/resource/{}/{version}/{kind}/shop/checkout?cluster=demo%2Dwest&fresh=1",
+                    enc(group)
+                )
+            );
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
     #[test]
     fn history_uses_actual_version_and_next_older_same_source() {
         let f = Panel {
@@ -510,7 +582,7 @@ mod tests {
         rt.update(|s, _| {
             s.open_panel(Incidents);
             s.panel.changes.timeline.end = 1000;
-            s.poll_incidents();
+            s.poll_timelines();
             assert_eq!(s.panel.changes.timeline.end, 1000);
             assert!(s.panel.pending.is_none());
         });

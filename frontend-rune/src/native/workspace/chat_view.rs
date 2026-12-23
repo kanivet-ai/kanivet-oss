@@ -1,6 +1,7 @@
 //! Native Ask drawer. The CLI runner receives only explicitly submitted text and
 //! identifiers, never resource YAML or a live Kanivet MCP session.
 use super::*;
+use actions::chat_proposals::{Draft, draft_error};
 
 static SEND: Icon = Icon {
     name: "ask-send",
@@ -69,8 +70,8 @@ fn fresh(f: &mut Panel) {
     f.diagnosis_fix = false;
     f.fix_mode = None;
     f.chat_expanded.clear();
-    f.chat_diff_key = None;
-    f.chat_diff = Default::default();
+    f.proposal_draft = None;
+    f.proposals = Default::default();
     f.focus.clear();
     f.chat_rename.clear();
     f.chat_delete.clear();
@@ -445,6 +446,9 @@ fn chip(key: &str, title: &str, width: f32, p: P) -> El {
                 } else if log {
                     s.panel.log_attachment = Value::Null
                 } else {
+                    if let Some(draft) = &mut s.panel.proposal_draft {
+                        draft.detached = true;
+                    }
                     s.panel.target = Value::Null
                 }
                 if s.panel.chat_hide_cluster
@@ -556,10 +560,67 @@ fn attachment_review(f: &Panel, p: P, fix: bool) -> El {
     detail
 }
 
-fn composer(f: &Panel, p: P) -> El {
+fn cancel_fix(s: &mut Workspace) {
+    if s.panel.pending.is_none() && (!s.panel.diagnosis_fix || !diagnosis::resume(s)) {
+        fresh(&mut s.panel);
+    }
+}
+
+fn composer(s: &Workspace, p: P) -> El {
+    let f = &s.panel;
     let new = f.focus.is_empty();
     let running = f.data["chat"]["running"] == true;
     let mut composer = col().w_full().px(10.).pt(8.).pb(10.).gap(6.);
+    let invalid = draft_error(s);
+    if let Some(draft) = &f.proposal_draft {
+        let busy = f.pending.is_some();
+        let reset = area("proposal-reset", "Reset question", p)
+            .h(24.)
+            .px(8.)
+            .center()
+            .child(label("Reset question", 11.5, 500., p.sub))
+            .disabled(busy || !draft.same_target(s) || f.first.text == draft.question())
+            .on_press(|s: &mut Workspace| {
+                if s.panel.pending.is_none()
+                    && let Some(draft) = &s.panel.proposal_draft
+                    && draft.same_target(s)
+                {
+                    s.panel.first = TextEdit::new(draft.question());
+                    s.panel.error.clear();
+                }
+            });
+        let cancel = area("proposal-cancel", "Cancel proposal draft", p)
+            .h(24.)
+            .px(8.)
+            .center()
+            .child(label("Cancel", 11.5, 500., p.sub))
+            .disabled(busy)
+            .on_press(|s: &mut Workspace| {
+                if s.panel.proposal_draft.is_some() {
+                    cancel_fix(s);
+                }
+            });
+        composer = composer.child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(6.)
+                .child(label("Propose cluster change", 12.5, 600., p.fg))
+                .child(space())
+                .child(reset)
+                .child(cancel),
+        );
+        if let Some(error) = invalid {
+            composer = composer.child(
+                text(error)
+                    .key("proposal-invalid")
+                    .wrap()
+                    .w_full()
+                    .font(TextStyle::new(11.5, 400.).lh(17.))
+                    .color(p.red),
+            );
+        }
+    }
     if new && (!f.chat_hide_cluster || !f.target.is_null() || !f.log_attachment.is_null()) {
         let mut chips = row().w_full().center_y().h(20.).gap(5.).px(17.);
         if !f.chat_hide_cluster {
@@ -617,7 +678,7 @@ fn composer(f: &Panel, p: P) -> El {
         .on_edit(|s: &mut Workspace| &mut s.panel.first)
         .on_key_preview(|s: &mut Workspace, e: &rune::KeyEvent, _: &mut rune::Tx| {
             if e.key == Key::Enter && !e.mods.shift {
-                if s.panel.data["chat"]["running"] != true {
+                if s.panel.data["chat"]["running"] != true && draft_error(s).is_none() {
                     s.chat_request("send")
                 }
                 return true;
@@ -641,6 +702,8 @@ fn composer(f: &Panel, p: P) -> El {
             p,
         )
         .child(pic(&SEND, 16., WHITE))
+        .disabled(invalid.is_some())
+        .opacity(if invalid.is_some() { 0.45 } else { 1. })
         .on_press(|s: &mut Workspace| s.chat_request("send"))
     };
     let mut composer = composer.child(
@@ -834,15 +897,28 @@ fn fix_chooser(f: &Panel, p: P, mode: actions::FixMode) -> El {
         Proposal => {
             let instructions = "Prefer the source repository for GitOps-managed objects. Direct changes may be reverted. The agent stays read-only. It proposes a patch for you to review in chat. You can edit the question before sending it. Dry-run and apply are unavailable in this build.";
             body = body.child(small(instructions));
-            primary("fix-draft", "Review proposal draft").on_press(|s: &mut Workspace| {
-                let f = &mut s.panel;
-                if f.fix_mode == Some(Proposal) {
+            let draft = Draft::from_seed(f);
+            primary("fix-draft", "Review proposal draft")
+                .disabled(f.pending.is_some())
+                .on_press(move |s: &mut Workspace| {
+                    if s.panel.pending.is_some()
+                        || s.panel.fix_mode != Some(Proposal)
+                        || s.panel.first.text != draft.seed
+                    {
+                        return;
+                    }
+                    if !draft.same_target(s) {
+                        s.panel.error =
+                            "The target has changed. Reopen the fix from the resource.".into();
+                        return;
+                    }
+                    let f = &mut s.panel;
                     f.fix_mode = None;
                     f.chat_preview = false;
-                    let proposal = "Propose the change for the live cluster as a kanivet-patch block so I can review a dry-run diff and approve it.";
-                    f.first = TextEdit::new(format!("{}\n\n{proposal}", f.first.text));
-                }
-            })
+                    f.first = TextEdit::new(draft.question());
+                    f.proposal_draft = Some(draft.clone());
+                    f.error.clear();
+                })
         }
     };
     body = body.child(
@@ -857,11 +933,7 @@ fn fix_chooser(f: &Panel, p: P, mode: actions::FixMode) -> El {
                     .px(9.)
                     .center()
                     .child(label("Cancel", 11.5, 500., p.sub))
-                    .on_press(|s: &mut Workspace| {
-                        if !s.panel.diagnosis_fix || !diagnosis::resume(s) {
-                            fresh(&mut s.panel)
-                        }
-                    }),
+                    .on_press(cancel_fix),
             )
             .child(submit),
     );
@@ -899,7 +971,7 @@ pub(super) fn body(s: &Workspace, p: P) -> El {
     }
     out.child(thread(s, p))
         .child(hline(p))
-        .child(composer(f, p))
+        .child(composer(s, p))
 }
 
 #[cfg(test)]
@@ -958,6 +1030,43 @@ mod tests {
         settle(&mut rt);
         assert!(rt.state.panel.error.contains("agent"));
         assert!(rt.state.panel.pending.is_none());
+    }
+
+    #[test]
+    fn proposal_composer_reset_cancel_validation_and_stale_target() {
+        let mut rt = setup("detail");
+        click(&mut rt, "more");
+        click(&mut rt, "draft-fix");
+        click(&mut rt, "fix-proposal");
+        let id = rt.state.operation_id;
+        let original = rt.state.panel.target.clone();
+        click(&mut rt, "fix-draft");
+        let question = rt.state.panel.first.text.to_string();
+        assert_eq!(question.matches("kanivet-patch").count(), 1);
+        assert!(draft_error(&rt.state).is_none());
+        crate::tests::input(&mut rt, "question", " Revise.");
+        assert_ne!(rt.state.panel.first.text, question);
+        click(&mut rt, "proposal-reset");
+        assert_eq!(rt.state.panel.first.text, question);
+        assert_eq!(rt.state.panel.target, original);
+        rt.update(|s, _| {
+            s.panel.first = TextEdit::new("é".repeat(16384));
+            assert!(draft_error(s).is_none());
+            s.panel.first = TextEdit::new("é".repeat(16385));
+            assert!(draft_error(s).unwrap().contains("32 KiB"));
+            s.panel.first = TextEdit::new("   ");
+            assert!(draft_error(s).is_some());
+            s.panel.first = TextEdit::new(&question);
+            s.panel.target["uid"] = json!("replacement");
+        });
+        settle(&mut rt);
+        assert!(rt.find("proposal-invalid").is_some());
+        assert!(draft_error(&rt.state).unwrap().contains("target"));
+        click(&mut rt, "proposal-cancel");
+        assert!(rt.state.panel.proposal_draft.is_none());
+        assert!(rt.state.panel.target.is_null() && rt.state.panel.first.text.is_empty());
+        assert!(rt.state.panel.pending.is_none() && rt.state.desk.tx.is_none());
+        assert_eq!(rt.state.operation_id, id);
     }
 
     #[test]

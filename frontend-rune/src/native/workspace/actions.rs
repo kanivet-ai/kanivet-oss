@@ -9,6 +9,8 @@ use std::collections::VecDeque;
 pub mod argo;
 #[path = "changes_state.rs"]
 pub mod changes_state;
+#[path = "chat_proposals.rs"]
+pub mod chat_proposals;
 #[path = "cnpg.rs"]
 pub mod cnpg;
 #[path = "code.rs"]
@@ -168,6 +170,7 @@ pub enum Confirm {
 #[derive(Default)]
 pub struct SpaceForm {
     pub review: spaces_model::Review,
+    pub session: spaces_model::SessionState,
     pub group: String,
     pub machine: String,
     pub select_machine: bool,
@@ -226,8 +229,8 @@ pub struct Panel {
     pub cluster_question: Option<(u64, String)>,
     pub log_attachment: Value,
     pub chat_expanded: std::collections::BTreeSet<String>,
-    pub chat_diff_key: Option<(String, usize, usize, String)>,
-    pub chat_diff: rune_kit::diff::DiffState,
+    pub proposals: chat_proposals::Cards,
+    pub proposal_draft: Option<chat_proposals::Draft>,
     pub chat_rename: String,
     pub chat_delete: String,
     pub chat_hide_cluster: bool,
@@ -495,6 +498,12 @@ impl Workspace {
     pub fn chat_request(&mut self, op: &str) {
         let f = &self.panel;
         if f.page != Chat || f.pending.is_some() {
+            return;
+        }
+        if op == "send"
+            && let Some(error) = chat_proposals::draft_error(self)
+        {
+            self.panel.error = error.into();
             return;
         }
         if op == "send"
@@ -1205,6 +1214,7 @@ impl Workspace {
                     };
                     if !id.is_empty() && *id == f.focus {
                         f.data["chat"] = v["chat"].clone();
+                        f.sync_proposals();
                         if v["chat"].is_null() {
                             f.focus.clear();
                             f.first = TextEdit::default();
@@ -1237,11 +1247,8 @@ impl Workspace {
                 if !same_exchange {
                     f.chat_expanded.clear();
                 }
-                if !same_exchange || previous["messages"] != next["messages"] {
-                    f.chat_diff_key = None;
-                    f.chat_diff = Default::default();
-                }
                 if stage == Stage::Conversation {
+                    f.proposal_draft = None;
                     f.first = TextEdit::default();
                     f.focus = val(&v["chat"], "id").into();
                     f.target = Value::Null;
@@ -1262,6 +1269,7 @@ impl Workspace {
                         .unwrap_or_default();
                 }
                 f.data = v;
+                f.sync_proposals();
                 if !self.demo
                     && stage == Stage::Read
                     && f.focus.is_empty()
@@ -1354,6 +1362,11 @@ impl Workspace {
                 self.panel_close();
             }
             return true;
+        }
+        // The Spaces pane handles terminal keys only while the screen owns
+        // focus. Its menu, search field and toolbar must never send input.
+        if self.panel.page == Spaces && self.panel.console.is_some() {
+            return false;
         }
         if let Some(t) = self.panel.console.as_mut() {
             if t.key(e) {

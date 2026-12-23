@@ -76,10 +76,17 @@ impl Link {
                 self.kind.as_str(),
                 "ServiceAccount" | "Pod" | "Service" | "ConfigMap" | "PersistentVolumeClaim"
             ),
+            // Changes can link a controller revision or the GitOps source of
+            // a rollout. These use the read-only, linked resource inspector.
+            "apps/v1" if self.kind == "ControllerRevision" => !self.namespace.is_empty(),
             "apps/v1" => matches!(
                 self.kind.as_str(),
                 "Deployment" | "StatefulSet" | "DaemonSet" | "ReplicaSet"
             ),
+            "argoproj.io/v1alpha1" => self.kind == "Application" && !self.namespace.is_empty(),
+            "kustomize.toolkit.fluxcd.io/v1" => {
+                self.kind == "Kustomization" && !self.namespace.is_empty()
+            }
             RBAC_API if self.namespace.is_empty() => {
                 matches!(self.kind.as_str(), "ClusterRole" | "ClusterRoleBinding")
             }

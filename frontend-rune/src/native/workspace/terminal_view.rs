@@ -130,8 +130,32 @@ pub(super) fn render(s: &Workspace, p: P) -> El {
 #[path = "terminal_split_view.rs"]
 mod split;
 
-fn surface(s: &Workspace, t: &console::Terminal, pane: Id, p: P) -> El {
+pub(super) fn surface(s: &Workspace, t: &console::Terminal, pane: Id, p: P) -> El {
     let focused = s.panel.terminals.focus == pane;
+    let spaces = s.panel.page == Spaces;
+    let (paper, text) = match (spaces, p.dark) {
+        (true, true) => (0x21252b, 0xabb2bf),
+        (true, false) => (0xffffff, 0x1d1d1f),
+        _ => (0x171719, 0xe6e6e9),
+    };
+    let color = |c, fallback| match c {
+        vt100::Color::Idx(i @ 0..=15) if spaces => {
+            // Spaces terminalTheme.ts uses Atom One Dark and the light app tokens.
+            let ansi = if p.dark {
+                [
+                    0x454c59, 0xe06c75, 0x98c379, 0xe5c07b, 0x61afef, 0xc678dd, 0x56b6c2, 0xabb2bf,
+                    0x767676, 0xe06c75, 0x98c379, 0xe5c07b, 0x61afef, 0xc678dd, 0x56b6c2, 0xabb2bf,
+                ]
+            } else {
+                [
+                    0xf2f2f6, 0xff3b30, 0x34c759, 0xff9500, 0x007aff, 0xaf52de, 0x30b0c7, 0x1d1d1f,
+                    0xb9b9bb, 0xff3b30, 0x34c759, 0xffcc00, 0x007aff, 0xaf52de, 0x30b0c7, 0x1d1d1f,
+                ]
+            };
+            ansi[i as usize]
+        }
+        _ => ink(c, fallback),
+    };
     let screen = t.parser.screen();
     let (rows, cols) = screen.size();
     let (cr, cc) = screen.cursor_position();
@@ -142,8 +166,12 @@ fn surface(s: &Workspace, t: &console::Terminal, pane: Id, p: P) -> El {
         .w_full()
         .grow(1.)
         .min_h(0.)
-        .fill(rgb(0x171719))
-        .clip_rounded(if s.panel.terminals.multiple() { 0. } else { 7. })
+        .fill(rgb(paper))
+        .clip_rounded(if spaces || s.panel.terminals.multiple() {
+            0.
+        } else {
+            7.
+        })
         .hover_group()
         .on_layout(move |s: &mut Workspace, [_x, _y, w, h]| {
             if let Some(t) = s.panel.terminal_mut(pane) {
@@ -164,8 +192,8 @@ fn surface(s: &Workspace, t: &console::Terminal, pane: Id, p: P) -> El {
             let Some(first) = screen.cell(y, x) else {
                 break;
             };
-            let mut fg = ink(first.fgcolor(), 0xe6e6e9);
-            let mut bg = ink(first.bgcolor(), 0x171719);
+            let mut fg = color(first.fgcolor(), text);
+            let mut bg = color(first.bgcolor(), paper);
             let cursor = |c| {
                 focused && !screen.hide_cursor() && screen.scrollback() == 0 && y == cr && c == cc
             };
@@ -174,6 +202,13 @@ fn surface(s: &Workspace, t: &console::Terminal, pane: Id, p: P) -> El {
             }
             let mark = marks[usize::from(x)];
             let backdrop = match mark {
+                2 if spaces => {
+                    if p.dark {
+                        rgb(0x323844)
+                    } else {
+                        p.blue.alpha(0.3)
+                    }
+                }
                 2 => {
                     fg = 0x171719;
                     p.orange
@@ -203,7 +238,7 @@ fn surface(s: &Workspace, t: &console::Terminal, pane: Id, p: P) -> El {
                 }
                 x += 1;
             }
-            if mark != 0 || bg != 0x171719 || !run.trim().is_empty() {
+            if mark != 0 || bg != paper || !run.trim().is_empty() {
                 surface = surface.child(
                     row()
                         .absolute(9. + start as f32 * 8., 6. + y as f32 * 17.)

@@ -108,6 +108,18 @@ impl Subject {
     }
 }
 
+pub(crate) fn demo_history(cluster: &str, target: &Value) -> Value {
+    let Some(link) = crate::actions::changes_state::link(target, cluster) else {
+        return Value::Null;
+    };
+    Subject {
+        link,
+        cluster: cluster.into(),
+        demo: true,
+    }
+    .demo_data()
+}
+
 #[derive(Default)]
 pub struct History {
     subject: Option<Subject>,
@@ -353,21 +365,83 @@ impl Workspace {
             return;
         }
         let target = subject.link.identity();
-        let draft = format!(
-            "What did this change, and did it cause an incident?\n{} at {} (source {}, revision {}, by {})\n{}\nFields: {}",
-            val(e, "title"),
-            val(e, "time"),
-            val(e, "source"),
-            val(e, "revision"),
-            val(e, "actor"),
-            val(e, "summary"),
-            list(e, "fields")
-                .iter()
-                .filter_map(Value::as_str)
-                .take(60)
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
+        let draft = change_draft(&target, e);
+        self.open_target(Page::Chat, target);
+        if self.panel.page == Page::Chat {
+            self.panel.first = TextEdit::new(draft)
+        }
+    }
+}
+
+// Draft only. Keep the resource and change summary, never a revision body.
+fn change_draft(target: &Value, entry: &Value) -> String {
+    let namespace = val(target, "namespace");
+    let prefix = if namespace.is_empty() {
+        String::new()
+    } else {
+        format!("{namespace}/")
+    };
+    let title = val(entry, "title");
+    let mut draft = format!(
+        "What did this change to {} {prefix}{} ({title}) actually change, and could it have caused any current incident or errors?\n{title} at {} (source {}",
+        val(target, "kind"),
+        val(target, "name"),
+        val(entry, "time"),
+        val(entry, "source")
+    );
+    for (field, prefix) in [("revision", "revision"), ("actor", "by")] {
+        if !val(entry, field).is_empty() {
+            draft.push_str(&format!(", {prefix} {}", val(entry, field)));
+        }
+    }
+    draft.push(')');
+    if !val(entry, "summary").is_empty() {
+        draft.push('\n');
+        draft.push_str(val(entry, "summary"));
+    }
+    let fields = list(entry, "fields")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>();
+    if !fields.is_empty() {
+        draft.push_str("\nFields: ");
+        draft.push_str(&fields.join(", "));
+    }
+    if !list(entry, "categories").iter().any(|c| c == "secret") {
+        for d in list(entry, "diff").iter().take(60) {
+            let from = d["from"].as_str().unwrap_or(val(d, "old"));
+            let to = d["to"].as_str().unwrap_or(val(d, "new"));
+            let change = d["type"].as_str().unwrap_or("changed");
+            draft.push_str(&format!("\n{change} {}: {from} -> {to}", val(d, "path")));
+        }
+    }
+    draft
+}
+
+impl Workspace {
+    pub fn feed_draft(&mut self, n: usize) {
+        let f = &self.panel;
+        if f.page != Page::Changes || f.cluster != self.desk.current().cluster {
+            return;
+        }
+        let Some(e) = list(&f.data, "entries").get(n) else {
+            return;
+        };
+        let subject = &e["subject"];
+        if subject["cluster"] != f.cluster
+            || matches!(val(subject, "kind"), "" | "Secret")
+            || (!f.target.is_null()
+                && (subject["name"] != f.name()
+                    || subject["kind"] != f.kind()
+                    || val(subject, "namespace") != f.ns()))
+            || val(subject, "name").is_empty()
+            || !list(e, "categories").iter().any(|v| v != "event")
+        {
+            return;
+        }
+        let target = json!({"kind":subject["kind"], "name":subject["name"], "namespace":subject["namespace"], "apiVersion":api_version(subject)});
+        let draft = change_draft(&target, e);
+        self.panel_close();
         self.open_target(Page::Chat, target);
         if self.panel.page == Page::Chat {
             self.panel.first = TextEdit::new(draft)

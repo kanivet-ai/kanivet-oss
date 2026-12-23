@@ -17,13 +17,41 @@ pub enum CompareMenu {
 }
 
 #[derive(Default)]
+pub struct Baselines {
+    pub anchor: [f32; 4],
+    pub open: bool,
+    pub loading: Option<u64>,
+    pub last_applied: bool,
+    pub helm_hint: bool,
+    pub release: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Launch {
+    Other,
+    Across,
+    Applied,
+    Helm,
+}
+
+#[derive(Default)]
+struct RemoteNamespaces {
+    pending: Option<u64>,
+    names: Vec<String>,
+}
+
+#[derive(Default)]
 pub struct Comparison {
+    remote: BTreeMap<String, RemoteNamespaces>,
+    due: [Option<f64>; 2],
+    pub baselines: Baselines,
     pub pane: Id,
     reopen: bool,
     pub queries: [TextEdit; 2],
     pub menu: Option<CompareMenu>,
     pub highlight: usize,
     pub namespace_filters: [String; 2],
+    pub dismissed_hint: String,
     pub ruler_height: f32,
     pub changed_lines: [std::collections::BTreeSet<u32>; 2],
     pub indexed: [Vec<Value>; 2],
@@ -49,6 +77,30 @@ impl Comparison {
         } else {
             ns
         }
+    }
+    fn schedule_search(&mut self, n: usize, clock: f64) -> bool {
+        let term = self.queries[n].text.trim();
+        if self.searched[n] == term {
+            return false;
+        }
+        self.indexed[n].clear();
+        self.searching[n] = None;
+        self.search_error[n].clear();
+        self.searched[n] = term.into();
+        self.due[n] = (term.chars().count() >= 2).then_some(clock + 0.150);
+        true
+    }
+    pub fn searching(&self, n: usize) -> bool {
+        self.due[n].is_some() || self.searching[n].is_some()
+    }
+    pub fn complete(side: &Value) -> bool {
+        ["cluster", "kind", "version", "name"]
+            .iter()
+            .all(|k| !val(side, k).is_empty())
+    }
+    pub fn drift(&self) -> bool {
+        let live = |side: &Value| matches!(val(side, "source"), "" | "live");
+        self.sides.iter().all(Self::complete) && live(&self.sides[0]) != live(&self.sides[1])
     }
     pub fn edit_side(&mut self, n: usize) {
         self.menu = None;
@@ -237,6 +289,8 @@ impl Workspace {
             let mut f = std::mem::take(&mut self.panel);
             f.pending = None;
             f.comparison.searching = [None; 2];
+            f.comparison.due = [None; 2];
+            f.comparison.remote.clear();
             f.comparison.indexed = Default::default();
             f.comparison.search_error = Default::default();
             f.comparison.menu = None;
@@ -266,7 +320,13 @@ impl Workspace {
         let side = &c.sides[n];
         let mut choices = std::collections::BTreeSet::new();
         if field == "cluster" {
-            choices.extend(self.desk.clusters.iter().cloned());
+            choices.extend(
+                self.desk
+                    .clusters
+                    .iter()
+                    .filter(|ctx| !self.manager.context_disabled(ctx))
+                    .cloned(),
+            );
         } else {
             if val(side, "namespace").is_empty() {
                 choices.insert(String::new());
@@ -294,6 +354,9 @@ impl Workspace {
                             .map(|v| v.ns.clone()),
                     );
                 }
+            }
+            if let Some(remote) = c.remote.get(val(side, "cluster")) {
+                choices.extend(remote.names.iter().cloned());
             }
             choices.extend(
                 c.sides
@@ -324,6 +387,7 @@ impl Workspace {
             c.namespace_filters[n] = choice.into();
             c.indexed[n].clear();
             c.searching[n] = None;
+            c.due[n] = None;
             c.searched[n].clear();
         } else {
             c.sides[n][field] = json!(choice);
@@ -331,31 +395,61 @@ impl Workspace {
             self.compare_load()
         }
     }
-    pub fn compare_query(&mut self) {
-        if self.panel.page != Page::Compare || self.demo || !self.desk.ready {
-            return;
+    pub fn poll_comparison(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+        if self.panel.page != Page::Compare
+            || self.demo
+            || !self.desk.ready
+            || self.desk.tx.is_none()
+            || self.desk.picker.is_some()
+            || self.panel.cluster != self.desk.current().cluster
+        {
+            return false;
         }
         let c = &mut self.panel.comparison;
+        // The current watch supplies local namespaces. Other contexts are
+        // fetched once per mounted pair, even when both sides share one.
+        let allowed = |ctx: &str| {
+            !ctx.is_empty()
+                && !self.manager.context_disabled(ctx)
+                && (ctx == self.desk.current().cluster
+                    || self.desk.clusters.iter().any(|name| name == ctx))
+        };
+        c.remote
+            .retain(|ctx, _| allowed(ctx) && c.sides.iter().any(|side| side["cluster"] == *ctx));
+        let mut changed = false;
         for n in 0..2 {
-            let query = c.queries[n].text.trim();
-            if query == c.searched[n] {
-                continue;
-            }
-            c.indexed[n].clear();
-            c.searching[n] = None;
-            c.searched[n] = query.into();
-            c.search_error[n].clear();
-            if query.chars().count() < 2 {
-                continue;
-            }
             let ctx = val(&c.sides[n], "cluster");
-            if ctx.is_empty() {
+            if allowed(ctx) && ctx != self.desk.current().cluster && !c.remote.contains_key(ctx) {
+                self.operation_id += 1;
+                c.remote.insert(
+                    ctx.into(),
+                    RemoteNamespaces {
+                        pending: Some(self.operation_id),
+                        names: vec![],
+                    },
+                );
+                let path = format!("cluster/namespaces?cluster={}", engine::enc(ctx));
+                self.desk
+                    .send(engine::Request::Operation(self.operation_id, path, None));
+            }
+            if c.menu != Some(CompareMenu::Search(n)) || !allowed(ctx) {
+                if c.due[n].take().is_some() || c.searching[n].take().is_some() {
+                    c.searched[n].clear();
+                    changed = true;
+                }
                 continue;
             }
+            changed |= c.schedule_search(n, clock);
+            let Some(due) = c.due[n] else { continue };
+            if clock < due {
+                tx.wake_at_key(rune::WakeKey::new(0x434d5000 + n as u64), due);
+                continue;
+            }
+            c.due[n] = None;
             let mut path = format!(
                 "search?q={}&clusters={}&limit=20",
-                engine::enc(query),
-                engine::enc(ctx)
+                engine::enc(&c.searched[n]),
+                engine::enc(val(&c.sides[n], "cluster"))
             );
             let ns = c.namespace(n);
             if !ns.is_empty() {
@@ -365,15 +459,44 @@ impl Workspace {
             c.searching[n] = Some(self.operation_id);
             self.desk
                 .send(engine::Request::Operation(self.operation_id, path, None));
+            changed = true;
         }
+        changed
     }
     pub fn compare_search_result(&mut self, id: u64, res: &engine::Response) -> bool {
+        if self.comparison_baselines(id, res) {
+            return true;
+        }
         let c = &mut self.panel.comparison;
+        if let Some((ctx, remote)) = c.remote.iter_mut().find(|(_, r)| r.pending == Some(id)) {
+            remote.pending = None;
+            if self.panel.cluster == self.desk.current().cluster
+                && c.sides.iter().any(|v| v["cluster"] == *ctx)
+                && !self.manager.context_disabled(ctx)
+                && let Ok(v) = res
+            {
+                remote.names = list(v, "namespaces")
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter(|s| {
+                        !s.is_empty()
+                            && s.len() <= 63
+                            && s.bytes()
+                                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+                    })
+                    .map(str::to_owned)
+                    .collect();
+            }
+            return true;
+        }
         let Some(n) = c.searching.iter().position(|v| *v == Some(id)) else {
             return false;
         };
         c.searching[n] = None;
-        if c.searched[n] != c.queries[n].text.trim() {
+        if c.menu != Some(CompareMenu::Search(n))
+            || c.searched[n] != c.queries[n].text.trim()
+            || self.panel.cluster != self.desk.current().cluster
+        {
             return true;
         }
         match res{
@@ -634,13 +757,119 @@ impl Workspace {
         self.panel.data = v;
     }
 
-    pub fn compare_inspected(&mut self) {
+    fn comparison_subject(&self) -> Option<Value> {
+        let f = &self.panel;
         let d = self.inspected();
-        let Some(row) = d.item() else { return };
-        let left = reference(&d.current().cluster, d.current().kind, row);
-        let mut right = left.clone();
-        right["source"] = json!("last-applied");
-        self.open_comparison([left, right])
+        let row = d.item()?;
+        let t = d.current();
+        (f.page == Page::Actions
+            && f.cluster == self.desk.current().cluster
+            && f.cluster == t.cluster
+            && f.kind() == t.kind.3
+            && f.target["apiVersion"] == t.kind.api_version()
+            && f.name() == row.name
+            && f.ns() == row.ns
+            && !row.uid.is_empty()
+            && f.target["uid"] == row.uid
+            && f.target["resourceVersion"] == row.rv)
+            .then(|| reference(&f.cluster, t.kind, row))
+    }
+
+    pub fn comparison_context(&self) -> Option<&str> {
+        self.desk
+            .clusters
+            .iter()
+            .find(|k| {
+                !k.is_empty() && **k != self.panel.cluster && !self.manager.context_disabled(k)
+            })
+            .map(String::as_str)
+    }
+
+    /// The inspector menu needs the availability flags, never the manifests.
+    /// Keep this request independent of the panel so closing the popup can never
+    /// be delayed by a blocked network request.
+    pub fn compare_inspected(&mut self) {
+        let Some(subject) = self.comparison_subject() else {
+            self.notice = Some("The inspected resource changed. Reopen More.".into());
+            return;
+        };
+        let hint = self
+            .inspected()
+            .detail
+            .as_ref()
+            .and_then(|d| d.as_ref().ok())
+            .filter(|d| d["metadata"]["uid"] == self.panel.target["uid"])
+            .is_some_and(|d| {
+                !val(&d["metadata"]["annotations"], "meta.helm.sh/release-name").is_empty()
+            });
+        let b = &mut self.panel.comparison.baselines;
+        b.open = true;
+        b.helm_hint = hint;
+        if self.demo || !self.desk.ready {
+            return;
+        }
+        let params = FIELDS
+            .map(|k| format!("{k}={}", engine::enc(val(&subject, k))))
+            .join("&");
+        self.operation_id += 1;
+        b.loading = Some(self.operation_id);
+        self.desk.send(engine::Request::Operation(
+            self.operation_id,
+            format!("compare/baselines?{params}"),
+            None,
+        ));
+    }
+
+    fn comparison_baselines(&mut self, id: u64, res: &engine::Response) -> bool {
+        if self.panel.comparison.baselines.loading != Some(id) {
+            return false;
+        }
+        let valid = self.comparison_subject().is_some();
+        let b = &mut self.panel.comparison.baselines;
+        b.loading = None;
+        if !valid || !b.open {
+            return true;
+        }
+        if let Ok(v) = res {
+            b.last_applied = v["lastApplied"] == true;
+            b.release = val(v, "helmRelease")
+                .chars()
+                .filter(|ch| !ch.is_control())
+                .take(253)
+                .collect();
+        }
+        true
+    }
+
+    pub fn launch_comparison(&mut self, choice: Launch) {
+        let b = &self.panel.comparison.baselines;
+        if !b.open {
+            return;
+        }
+        let Some(live) = self.comparison_subject() else {
+            self.panel_close();
+            self.notice = Some("The inspected resource changed. Reopen More.".into());
+            return;
+        };
+        let mut a = live.clone();
+        let mut other = live;
+        match choice {
+            Launch::Other => other = json!({"cluster":self.panel.cluster,"source":"live"}),
+            Launch::Across => {
+                let Some(cluster) = self.comparison_context() else {
+                    return;
+                };
+                other["cluster"] = json!(cluster);
+            }
+            Launch::Applied if b.loading.is_none() && b.last_applied => {
+                a["source"] = json!("last-applied")
+            }
+            Launch::Helm if b.loading.is_none() && !b.release.is_empty() => {
+                a["source"] = json!("helm")
+            }
+            _ => return,
+        }
+        self.open_comparison([a, other]);
     }
     pub fn compare_empty(&mut self) {
         let cluster = &self.desk.current().cluster;
@@ -657,6 +886,80 @@ impl Workspace {
         self.panel.comparison.sides = sides;
         self.compare_load()
     }
+    /// Resource labels are links. The A/B badge separately exposes manual reference editing.
+    pub fn inspect_comparison_side(&mut self, n: usize) {
+        let Some(side) = self.panel.comparison.sides.get(n) else {
+            return;
+        };
+        if self.panel.page != Page::Compare
+            || self.panel.cluster != self.desk.current().cluster
+            || !Comparison::complete(side)
+        {
+            return;
+        }
+        let cluster = val(side, "cluster").to_owned();
+        let group = val(side, "group");
+        let version = val(side, "version");
+        let link = inspection::Link {
+            api: if group.is_empty() {
+                version.into()
+            } else {
+                format!("{group}/{version}")
+            },
+            kind: val(side, "kind").into(),
+            name: val(side, "name").into(),
+            namespace: val(side, "namespace").into(),
+            uid: String::new(),
+        };
+        if !link.valid() {
+            self.notice = Some("The linked resource is not supported.".into());
+            return;
+        }
+        let switching = cluster != self.desk.current().cluster;
+        if self.manager.context_disabled(&cluster)
+            || switching && !self.desk.clusters.contains(&cluster)
+        {
+            self.notice = Some("The comparison context is unavailable.".into());
+            return;
+        }
+        self.park_comparison();
+        if switching {
+            self.desk.picker = Some(Picker::Cluster);
+            self.choose(&cluster);
+            if cluster != self.desk.current().cluster {
+                return;
+            }
+            self.park_topology();
+            self.park_comparison();
+        }
+        // Prefer the normal selected-row inspector when a matching watch is mounted.
+        // Never reuse a namespace/name match from another API group or context.
+        let key = format!("{}/{}", link.namespace, link.name);
+        let hit = self
+            .grid
+            .leaves
+            .values()
+            .flat_map(|l| l.tabs.iter().copied())
+            .find(|&id| {
+                let d = self.list(id);
+                let k = d.current().kind;
+                d.current().cluster == cluster
+                    && k.3 == link.kind
+                    && k.api_version() == link.api
+                    && d.inventory
+                        .rows
+                        .get(&key)
+                        .is_some_and(|row| row.name == link.name && row.ns == link.namespace)
+            });
+        if let Some(id) = hit {
+            self.record();
+            self.select_from(id, &key)
+        } else {
+            self.follow_link(link, false);
+            self.collapsed = false;
+        }
+    }
+
     pub fn set_comparison_side(&mut self) {
         let c = &mut self.panel.comparison;
         let Some(n) = c.edit else { return };
@@ -690,6 +993,7 @@ impl Workspace {
         f.pending = None;
         f.error.clear();
         f.comparison.searching = [None; 2];
+        f.comparison.due = [None; 2];
         f.comparison.indexed = Default::default();
         f.comparison.search_error = Default::default();
         f.comparison.changed_lines = Default::default();
@@ -699,7 +1003,16 @@ impl Workspace {
         f.comparison.diff = Default::default();
         f.data = Value::Null;
         let [a, b] = &f.comparison.sides;
-        if val(a, "name").is_empty() || val(b, "name").is_empty() {
+        if !Comparison::complete(a) || !Comparison::complete(b) {
+            return;
+        }
+        if f.comparison.sides.iter().any(|side| {
+            let ctx = val(side, "cluster");
+            self.manager.context_disabled(ctx)
+                || (ctx != self.desk.current().cluster
+                    && !self.desk.clusters.iter().any(|k| k == ctx))
+        }) {
+            f.error = "The comparison context is unavailable.".into();
             return;
         }
         if self.demo {
@@ -786,23 +1099,47 @@ impl Workspace {
     }
     pub fn compare_draft(&mut self, reconcile: bool) {
         let v = &self.panel.data;
-        let mut draft = format!(
-            "{} the differences between {} and {}.\n",
-            if reconcile {
-                "Suggest how to reconcile"
-            } else {
-                "Explain"
-            },
-            val(&v["a"], "label"),
-            val(&v["b"], "label")
-        );
-        for change in list(v, "changes").iter().take(80) {
+        if self.panel.page != Page::Compare
+            || self.panel.pending.is_some()
+            || self.panel.cluster != self.desk.current().cluster
+            || v["identical"] != false
+            || ["a", "b"].iter().any(|k| !val(&v[k], "error").is_empty())
+        {
+            return;
+        }
+        let left = val(&v["a"], "label");
+        let right = val(&v["b"], "label");
+        let mut draft = if reconcile {
+            format!(
+                "Reconcile the drift between {left} and {right}: decide which side is intended and make the other match."
+            )
+        } else {
+            format!(
+                "Explain the meaningful differences between {left} and {right} and which of them matter."
+            )
+        };
+        let count = |key: &str| v["stats"][key].as_u64().unwrap_or_default();
+        draft.push_str(&format!(
+            "\n\nA: {left}\nB: {right}\n{} added, {} removed, {} changed",
+            count("added"),
+            count("removed"),
+            count("changed")
+        ));
+        for item in list(v, "summary") {
+            draft.push_str(&format!("\n* {}", val(item, "title")));
+        }
+        let changes = list(v, "changes");
+        for change in changes.iter().take(80) {
             draft.push_str(&format!(
-                "{}  {}  →  {}\n",
+                "\n{} {}: {} -> {}",
+                val(change, "type"),
                 val(change, "path"),
                 val(change, "a"),
                 val(change, "b")
             ));
+        }
+        if changes.len() > 80 {
+            draft.push_str(&format!("\n…{} more", changes.len() - 80));
         }
         self.open_panel(Page::Chat);
         if self.panel.page == Page::Chat {
@@ -916,6 +1253,251 @@ mod tests {
         rt
     }
 
+    #[test]
+    fn comparison_resource_links_select_the_exact_object_and_restore_the_diff() {
+        let mut rt = opened_compare();
+        click(&mut rt, "inline");
+        click(&mut rt, "compare-1-helm");
+        for (i, key) in ["compare-inspect-0", "compare-inspect-1"]
+            .into_iter()
+            .enumerate()
+        {
+            let side = rt.state.panel.comparison.sides[i].clone();
+            click(&mut rt, key);
+            assert_eq!(rt.state.panel.page, Page::Closed);
+            let item = rt.state.inspected().item().unwrap();
+            assert_eq!(item.name, side["name"]);
+            assert_eq!(item.ns, side["namespace"]);
+            assert_eq!(rt.state.inspected().current().cluster, side["cluster"]);
+            assert!(!rt.state.collapsed && rt.state.grid.comparison.is_some());
+            click(&mut rt, "compare-tab");
+            assert!(rt.state.panel.comparison.inline);
+            assert_eq!(rt.state.panel.comparison.sides[1]["source"], "helm");
+        }
+        let cluster = rt.state.desk.current().cluster.clone();
+        rt.update(|s, _| {
+            s.panel.comparison.sides[1]["cluster"] = json!("missing");
+            s.inspect_comparison_side(1);
+        });
+        assert_eq!(rt.state.panel.page, Page::Compare);
+        assert!(rt.state.notice.is_some());
+        assert_eq!(rt.state.desk.current().cluster, cluster);
+        assert!(rt.state.desk.tx.is_none());
+    }
+
+    #[test]
+    fn comparison_sources_require_complete_references_and_match_live_defaults() {
+        let mut rt = setup("pods");
+        rt.update(|s, _| s.compare_empty());
+        settle(&mut rt);
+        for n in 0..2 {
+            for source in SOURCES {
+                let key = format!("compare-{n}-{source}");
+                assert!(
+                    rt.elements()
+                        .iter()
+                        .any(|e| e.key.as_deref() == Some(&key) && e.disabled)
+                );
+            }
+        }
+        let mut rt = opened_compare();
+        rt.update(|s, _| {
+            let c = &mut s.panel.comparison;
+            c.sides[0].as_object_mut().unwrap().remove("source");
+            assert!(!c.drift());
+            c.sides[1]["source"] = json!("helm");
+            assert!(c.drift());
+            c.sides[0]["version"] = json!("");
+            assert!(!c.drift());
+            s.compare_load();
+        });
+        settle(&mut rt);
+        assert!(rt.find("compare-empty").is_some());
+        assert!(rt.find("compare-diff").is_none());
+    }
+
+    #[test]
+    fn comparison_drift_review_includes_summary_and_limited_changes_without_dispatch() {
+        let mut rt = opened_compare();
+        click(&mut rt, "compare-0-helm");
+        click(&mut rt, "includeUndeclared");
+        assert!(rt.state.panel.comparison.drift());
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("Reconcile drift"))
+        );
+        rt.update(|s,_|{
+            let v=&mut s.panel.data;
+            v["summary"]=json!([{"title":"Container image"}]);
+            v["changes"]=Value::Array((0..83).map(|i|json!({"path":format!("spec.{i}"),"type":"changed","a":"one","b":"two"})).collect());
+        });
+        click(&mut rt, "reconcile");
+        assert_eq!(rt.state.panel.page, Page::Chat);
+        let text = &rt.state.panel.first.text;
+        assert!(text.contains("* Container image") && text.contains("changed spec.79: one -> two"));
+        assert!(!text.contains("spec.80") && text.ends_with("…3 more"));
+        assert!(rt.state.panel.pending.is_none() && rt.state.desk.tx.is_none());
+    }
+    #[test]
+    fn inspector_baselines_defer_reads_until_a_declared_source_exists() {
+        for (key, source) in [
+            ("compare-applied", "last-applied"),
+            ("compare-release", "helm"),
+        ] {
+            let mut rt = setup("detail");
+            click(&mut rt, "more");
+            click(&mut rt, "compare-resource");
+            assert!(rt.find("compare-with").is_some());
+            assert!(rt.find(key).is_none());
+            rt.update(|s, _| {
+                let b = &mut s.panel.comparison.baselines;
+                b.loading = Some(91);
+                b.helm_hint = true;
+            });
+            settle(&mut rt);
+            assert!(
+                rt.elements()
+                    .iter()
+                    .any(|e| e.key.as_deref() == Some(key) && e.disabled)
+            );
+            rt.update(|s, _| {
+                let result = Ok(json!({"lastApplied":true,"helmRelease":"store"}));
+                assert!(!s.compare_search_result(88, &result));
+                assert_eq!(s.panel.comparison.baselines.loading, Some(91));
+                assert!(s.compare_search_result(91, &result));
+            });
+            settle(&mut rt);
+            click(&mut rt, key);
+            let f = &rt.state.panel;
+            assert_eq!(f.page, Page::Compare);
+            assert_eq!(f.comparison.sides[0]["source"], source);
+            assert_eq!(f.comparison.sides[1]["source"], "live");
+            assert_eq!(f.comparison.sides[0]["name"], f.comparison.sides[1]["name"]);
+            assert!(f.comparison.drift() && f.pending.is_none() && rt.state.desk.tx.is_none());
+        }
+    }
+
+    #[test]
+    fn inspector_compare_rejects_replacements_and_ignores_dismissed_reads() {
+        let mut rt = setup("detail");
+        click(&mut rt, "more");
+        click(&mut rt, "compare-resource");
+        rt.update(|s, _| {
+            let key = s.panel.key();
+            s.panel.comparison.baselines.loading = Some(77);
+            s.inspected_mut().inventory.rows.get_mut(&key).unwrap().uid = "replacement".into();
+            assert!(s.compare_search_result(77, &Ok(json!({"lastApplied":true}))));
+            assert!(!s.panel.comparison.baselines.last_applied);
+            s.launch_comparison(Launch::Other);
+            assert_eq!(s.panel.page, Page::Closed);
+        });
+        let mut rt = setup("detail");
+        click(&mut rt, "more");
+        click(&mut rt, "compare-resource");
+        rt.update(|s, _| s.panel.comparison.baselines.loading = Some(82));
+        rt.key(rune::KeyEvent::from(Key::Escape));
+        settle(&mut rt);
+        assert!(rt.find("compare-with").is_none());
+        rt.update(|s, _| {
+            assert!(!s.compare_search_result(82, &Ok(json!({"helmRelease":"late"}))));
+            assert_eq!(s.panel.page, Page::Closed);
+            assert!(s.desk.tx.is_none());
+        });
+    }
+
+    #[test]
+    fn inspector_compare_with_and_across_preserve_subject_and_context() {
+        let mut rt = setup("detail");
+        for key in ["more", "compare-resource", "compare-across"] {
+            click(&mut rt, key)
+        }
+        let sides = &rt.state.panel.comparison.sides;
+        assert_eq!(sides[0]["cluster"], "demo-west");
+        assert_eq!(sides[1]["cluster"], "demo-east");
+        assert_eq!(sides[0]["name"], sides[1]["name"]);
+        assert_eq!(sides[0]["namespace"], sides[1]["namespace"]);
+        assert_eq!(rt.state.desk.current().cluster, "demo-west");
+        let mut rt = setup("detail");
+        rt.update(|s, _| s.desk.clusters.retain(|name| name == "demo-west"));
+        for key in ["more", "compare-resource"] {
+            click(&mut rt, key)
+        }
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some("compare-across") && e.disabled)
+        );
+        click(&mut rt, "compare-with");
+        assert!(rt.find("compare-empty").is_some());
+        assert_eq!(rt.state.panel.comparison.sides[0]["namespace"], "shop");
+        assert!(!Comparison::complete(&rt.state.panel.comparison.sides[1]));
+        crate::tests::input(&mut rt, "compare-search-1", "cart");
+        click(&mut rt, "compare-match-0");
+        assert!(rt.find("compare-diff").is_some());
+        assert!(rt.state.desk.tx.is_none());
+    }
+
+    #[test]
+    fn comparison_remote_namespaces_search_and_invalidation_use_one_read_per_context() {
+        let mut rt = opened_compare();
+        rt.update(|s, tx| {
+            // A disconnected in-memory receiver stands in for the service worker.
+            let (sender, receiver) = std::sync::mpsc::channel();
+            assert!(s.desk.worker.is_none() && s.desk.tx.is_none());
+            s.desk.tx = Some(sender);
+            s.desk.ready = true;
+            s.demo = false;
+            for side in &mut s.panel.comparison.sides {
+                side["cluster"] = json!("demo-east");
+            }
+            s.panel.comparison.menu = Some(CompareMenu::Search(1));
+            s.panel.comparison.queries[1] = TextEdit::new("an");
+            assert!(s.poll_comparison(0., tx));
+            let engine::Request::Operation(id, url, None) = receiver.try_recv().unwrap() else {
+                panic!("expected a namespace read")
+            };
+            assert_eq!(url, "cluster/namespaces?cluster=demo%2Deast");
+            assert!(receiver.try_recv().is_err());
+            let reply = Ok(json!({"namespaces":["example","example",null,"invalid/namespace",""]}));
+            assert!(s.compare_search_result(id, &reply));
+            assert_eq!(
+                s.compare_scope_options(0, "namespace"),
+                vec!["example", "platform", "shop"]
+            );
+            s.panel.comparison.queries[1] = TextEdit::new("an app");
+            assert!(s.poll_comparison(0.1, tx));
+            assert!(!s.poll_comparison(0.21, tx));
+            assert!(receiver.try_recv().is_err());
+            assert!(s.poll_comparison(0.26, tx));
+            let engine::Request::Operation(search, path, None) = receiver.try_recv().unwrap()
+            else {
+                panic!("expected a search read")
+            };
+            assert_eq!(
+                path,
+                "search?q=an%20app&clusters=demo%2Deast&limit=20&namespaces=shop"
+            );
+            s.panel.comparison.menu = None;
+            let resource =
+                json!({"cluster":"demo-east","name":"wrong","kind":"Pod","namespace":"shop"});
+            let late = Ok(json!({"results":[{"resource":resource}]}));
+            assert!(s.compare_search_result(search, &late));
+            assert!(s.panel.comparison.indexed[1].is_empty());
+            for side in &mut s.panel.comparison.sides {
+                side["cluster"] = json!("demo-west");
+            }
+            s.poll_comparison(1., tx);
+            assert!(s.panel.comparison.remote.is_empty());
+            assert!(
+                !s.compare_scope_options(1, "namespace")
+                    .contains(&"example".to_string())
+            );
+            assert!(receiver.try_recv().is_err());
+            s.desk.tx = None;
+            s.demo = true;
+        });
+    }
     #[test]
     fn comparison_overview_tracks_hunks_across_layouts_and_tab_switches() {
         let mut rt = opened_compare();

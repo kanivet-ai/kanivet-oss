@@ -1,7 +1,7 @@
 //! In-place resource timeline. The cluster feed keeps its own selection.
 use super::*;
 use crate::{
-    actions::changes_state::{CHUNK as PAGE, day, link, snapshot, source},
+    actions::changes_state::{CHUNK as PAGE, Clock, link, snapshot, source},
     inspection::history::{Filter, History},
 };
 use rune_kit::{Kit, diff::DiffView};
@@ -28,18 +28,8 @@ fn choice_with_size(id: &str, title: &str, selected: bool, p: P, size: f32) -> E
         if selected { p.fg } else { p.sub },
     ))
 }
-fn revision_name(e: &Value) -> String {
-    let title = if val(e, "revision").is_empty() {
-        val(e, "title").to_owned()
-    } else {
-        format!("rev {}", val(e, "revision"))
-    };
-    format!(
-        "{title} · {}",
-        val(e, "time").replace('T', " ").trim_end_matches('Z')
-    )
-}
 fn diff(s: &Workspace, h: &History, p: P) -> El {
+    let clock = Clock::new(s);
     let rev = &h.revision;
     let entries = h.entries();
     let Some(target) = rev.target.and_then(|n| entries.get(n)) else {
@@ -47,7 +37,7 @@ fn diff(s: &Workspace, h: &History, p: P) -> El {
     };
     let base = rev.base.and_then(|n| entries.get(n));
     let caption = base
-        .map(revision_name)
+        .map(|e| clock.caption(e))
         .unwrap_or_else(|| "Nothing (show revision)".into());
     let with = if val(target, "revision").is_empty() {
         "with this entry".into()
@@ -107,7 +97,7 @@ fn diff(s: &Workspace, h: &History, p: P) -> El {
             menu = menu.child(
                 choice(
                     &format!("history-choose-{n}"),
-                    &revision_name(item),
+                    &clock.caption(item),
                     rev.base == Some(n),
                     p,
                 )
@@ -185,7 +175,7 @@ fn diff(s: &Workspace, h: &History, p: P) -> El {
     .header_height(0.)
     .sticky_headers(false)
     .build(s, &Kit::neutral(p.dark));
-    card.child(col().w_full().h(260.).fill(p.bg).child(view))
+    card.child(col().w_full().h(360.).fill(p.bg).child(view))
 }
 
 fn tone(category: &str, p: P) -> Color {
@@ -210,7 +200,20 @@ fn category(value: &str) -> String {
         }
     }
 }
-fn timeline_entry(s: &Workspace, h: &History, n: usize, e: &Value, p: P) -> El {
+pub(in crate::view) fn timeline_entry(
+    s: &Workspace,
+    clock: Clock,
+    h: Option<&History>,
+    n: usize,
+    e: &Value,
+    p: P,
+) -> El {
+    let panel = h.is_none();
+    let feed = panel && s.panel.target.is_null();
+    let rev = h.map_or(&s.panel.changes.revision, |h| &h.revision);
+    let cluster = &s.desk.current().cluster;
+    let subject = &e["subject"];
+    let key = if panel { "changes" } else { "history" };
     let cats = list(e, "categories");
     let primary = [
         "deleted",
@@ -233,20 +236,15 @@ fn timeline_entry(s: &Workspace, h: &History, n: usize, e: &Value, p: P) -> El {
     let ink = if e["warning"] == true {
         p.red
     } else {
-        tone(primary, p)
+        match primary {
+            "event" | "edit" | "other" => rgb(if p.dark { 0x525255 } else { 0xaaaab0 }),
+            "created" | "env" | "config" | "secret" | "sync" | "replicas" => tone(primary, p),
+            _ => p.blue,
+        }
     };
     let title = val(e, "title");
     let stamp = val(e, "time");
-    let time = inventory::timestamp(stamp);
-    let when = if time > 0 {
-        format!(
-            "{} · {}",
-            stamp.get(11..16).unwrap_or_default(),
-            fixture::relative_age(s, time)
-        )
-    } else {
-        "Unknown time".into()
-    };
+    let when = clock.when(stamp);
     let mut heading = row().w_full().center_y().gap(6.).child(
         label(title, 13., 500., p.fg)
             .min_w(0.)
@@ -256,14 +254,18 @@ fn timeline_entry(s: &Workspace, h: &History, n: usize, e: &Value, p: P) -> El {
     if e["current"] == true {
         heading = heading.child(token("current", p.green))
     }
-    if h.revision.base == Some(n) {
+    if rev.base == Some(n) {
         heading = heading.child(token("baseline", p.sub))
     }
-    heading = heading.child(label(when, 11.5, 400., p.dim).help(stamp.to_owned()));
-    if h.data["subject"]["kind"] != "Secret" && cats.iter().any(|v| v != "event") {
+    heading = heading.child(label(when, 11.5, 400., p.dim).help(clock.date_time(stamp)));
+    let can_ask = h.map_or_else(
+        || subject["cluster"] == *cluster && subject["kind"] != "Secret",
+        |h| h.data["subject"]["kind"] != "Secret",
+    );
+    if can_ask && cats.iter().any(|v| v != "event") {
         heading = heading.child(
             area(
-                format!("history-ask-{n}"),
+                format!("{key}-ask-{n}"),
                 "What did this change, and did it cause an incident?",
                 p,
             )
@@ -274,10 +276,42 @@ fn timeline_entry(s: &Workspace, h: &History, n: usize, e: &Value, p: P) -> El {
                 14.,
                 rgb(if p.dark { 0xbf5af2 } else { 0x9b3ebb }),
             ))
-            .on_press(move |s: &mut Workspace| s.history_draft(n)),
+            .on_press(move |s: &mut Workspace| {
+                if panel {
+                    s.feed_draft(n)
+                } else {
+                    s.history_draft(n)
+                }
+            }),
         );
     }
     let mut content = col().grow(1.).w(0.).gap(3.).child(heading);
+    if feed {
+        let ns = val(subject, "namespace");
+        let name = val(subject, "name");
+        let name = if ns.is_empty() {
+            name.to_string()
+        } else {
+            format!("{ns}/{name}")
+        };
+        let resource = if let Some(target) = link(subject, cluster) {
+            let from = cluster.clone();
+            area(format!("changes-resource-{n}"), &name, p)
+                .min_w(0.)
+                .child(label(&name, 12.5, 500., p.blue).help(name.clone()))
+                .on_press(move |s: &mut Workspace| s.change_link(&from, &target))
+        } else {
+            mono(&name, 11.5, 400., p.fg).help(name.clone())
+        };
+        content = content.child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(6.)
+                .child(label(val(subject, "kind"), 12.5, 400., p.sub))
+                .child(resource),
+        );
+    }
     if !val(e, "summary").is_empty() {
         content = content.child(note(val(e, "summary"), p.sub))
     }
@@ -299,7 +333,7 @@ fn timeline_entry(s: &Workspace, h: &History, n: usize, e: &Value, p: P) -> El {
         }
         content = content.child(chips);
     }
-    let mut badges = row().w_full().center_y().gap(4.);
+    let mut badges = row().w_full().flex_wrap().center_y().gap(6.).pt(1.);
     for cat in cats
         .iter()
         .filter_map(Value::as_str)
@@ -307,39 +341,68 @@ fn timeline_entry(s: &Workspace, h: &History, n: usize, e: &Value, p: P) -> El {
     {
         badges = badges.child(token(&category(cat), tone(cat, p)));
     }
-    let mut detail = format!("from {}", source(val(e, "source")));
-    for (key, prefix) in [("revision", "rev"), ("actor", "by")] {
-        if !val(e, key).is_empty() {
-            detail.push_str(&format!("  {prefix} {}", val(e, key)))
+    for (field, prefix) in [("source", "from"), ("revision", "rev"), ("actor", "by")] {
+        let item = val(e, field);
+        if !item.is_empty() {
+            let value = if field == "source" {
+                source(item)
+            } else {
+                item
+            };
+            let text = format!("{prefix} {value}");
+            badges = badges.child(label(&text, 11.5, 400., p.dim).help(text.clone()));
         }
     }
-    content = content.child(
-        badges.child(
-            label(&detail, 11.5, 400., p.dim)
-                .min_w(0.)
-                .help(detail.clone()),
-        ),
-    );
-    if let Some(origin) = link(&e["origin"], &s.desk.current().cluster)
-        .filter(|origin| e["subject"]["name"] != origin.name)
+    if let Some(origin) =
+        link(&e["origin"], cluster).filter(|origin| subject["name"] != origin.name)
     {
-        content = content.child(
-            row()
-                .center_y()
-                .gap(3.)
-                .child(label(&origin.kind, 11.5, 500., p.sub))
-                .child(follow(&format!("history-origin-{n}"), origin, p)),
+        let from = cluster.clone();
+        let name = format!("{} {}", origin.kind, origin.name);
+        badges = badges.child(
+            area(format!("{key}-origin-{n}"), &name, p)
+                .min_w(0.)
+                .child(label(&name, 11.5, 500., p.blue).help(name.clone()))
+                .on_press(move |s: &mut Workspace| {
+                    if panel {
+                        s.change_link(&from, &origin)
+                    } else if s.desk.current().cluster == from {
+                        s.follow_link(origin.clone(), true)
+                    }
+                }),
         );
     }
-    let mut body = if snapshot(e) {
-        area(format!("history-entry-{n}"), title, p)
-            .on_press(move |s: &mut Workspace| s.select_history_revision(n))
+    content = content.child(badges);
+    let mut body = if feed {
+        // Keep the native drill-down for workloads. The subject link above
+        // opens a pinned inspector and never selects a revision in the feed.
+        if link(subject, cluster).is_some() {
+            let id = format!("entries-{n}");
+            area(format!("report-row-{n}"), title, p).on_press(move |s: &mut Workspace| {
+                s.panel.second = if s.panel.second.text == id {
+                    TextEdit::default()
+                } else {
+                    TextEdit::new(&id)
+                };
+            })
+        } else {
+            row()
+        }
+    } else if snapshot(e) {
+        if panel {
+            area(format!("report-row-{n}"), title, p)
+                .on_press(move |s: &mut Workspace| s.revision_select(n))
+        } else {
+            area(format!("history-entry-{n}"), title, p)
+                .on_press(move |s: &mut Workspace| s.select_history_revision(n))
+        }
+    } else if panel {
+        row().key(format!("report-row-{n}"))
     } else {
         row()
     };
-    if h.revision.target == Some(n) {
+    if rev.target == Some(n) {
         body = body.fill(p.blue.alpha(0.13))
-    } else if h.revision.base == Some(n) {
+    } else if rev.base == Some(n) {
         body = body.fill(p.ctrl)
     }
     body.w_full()
@@ -350,6 +413,16 @@ fn timeline_entry(s: &Workspace, h: &History, n: usize, e: &Value, p: P) -> El {
         .child(col().w(12.).pt(5.).pl(2.5).child(dot(7., ink)))
         .child(content)
 }
+pub(in crate::view) fn day_card(day: &str, p: P) -> El {
+    group_for(p).border(0.5, p.line).child(
+        label(day, 11.5, 600., p.sub)
+            .px(14.)
+            .pt(8.)
+            .pb(4.)
+            .font(TextStyle::new(11.5, 600.).lh(16.)),
+    )
+}
+
 pub(super) fn timeline(s: &Workspace, p: P) -> El {
     let h = &s.grid.inspection.reads.history;
     let mut out = col().key("inspector-history").w_full().gap(10.).pb(14.);
@@ -434,7 +507,7 @@ pub(super) fn timeline(s: &Workspace, p: P) -> El {
     if h.revision.target.is_some() {
         out = out.child(diff(s, h, p))
     }
-    let now = fixture::clock(s);
+    let clock = Clock::new(s);
     let mut current = String::new();
     let mut card = col();
     let mut count = 0;
@@ -448,17 +521,17 @@ pub(super) fn timeline(s: &Workspace, p: P) -> El {
         if count > PAGE + h.extra {
             break;
         }
-        let bucket = day(e, now);
+        let bucket = clock.day(e);
         if bucket != current {
             if !current.is_empty() {
                 out = out.child(card)
             }
             current = bucket;
-            card = group_for(p).child(label(&current, 11.5, 600., p.sub).px(14.).pt(8.).pb(4.));
+            card = day_card(&current, p);
         } else {
             card = card.child(line(p))
         }
-        card = card.child(timeline_entry(s, h, n, e, p));
+        card = card.child(timeline_entry(s, clock, Some(h), n, e, p));
     }
     if count == 0 {
         let message = if h.filter == Filter::All {
@@ -479,8 +552,14 @@ pub(super) fn timeline(s: &Workspace, p: P) -> El {
     }
     if count > PAGE + h.extra {
         out = out.child(
-            choice("history-more", "Show more", false, p)
-                .on_press(|s: &mut Workspace| s.grid.inspection.reads.history.extra += PAGE),
+            el().key(format!("history-tail-{}", h.extra))
+                .h(1.)
+                .w_full()
+                .on_visible(|s: &mut Workspace, visible, _| {
+                    if visible && s.inspector_history_active() {
+                        s.grid.inspection.reads.history.extra += PAGE;
+                    }
+                }),
         );
     }
     if h.revision.target.is_none() && h.entries().iter().any(snapshot) {

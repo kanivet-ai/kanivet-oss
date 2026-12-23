@@ -87,6 +87,7 @@ struct Workspace {
     failures: view::application::Failures,
     tour: feature_tour::Tour,
     panel: actions::Panel,
+    space_images: Option<rune::ImageCache>,
     mcp: view::external_mcp::State,
     log_review: log_review::State,
     vclusters: vclusters::State,
@@ -608,6 +609,7 @@ impl Workspace {
 fn main() {
     let app = App::new(AppSpec::<Workspace> {
         min_size: Some((900., 560.)),
+        setup: Some(|s, wake| s.space_images = Some(rune::ImageCache::new(wake))),
         scenes: &[
             ("stress", fixture::stress),
             ("picker-dark", |w| fixture::open(w, "picker", true)),
@@ -627,9 +629,10 @@ fn main() {
         families: ("System Font", "Menlo"),
         poll: Some(|s, clock, tx| {
             let picker = s.poll_topology_picker(clock, tx);
+            let comparison = s.poll_comparison(clock, tx);
             let changed = s.poll_cluster_click(clock, tx);
             let prompt = s.poll_star(clock, tx);
-            prompt || (!s.star.open && s.poll_tour(clock, tx)) || changed || picker
+            prompt || (!s.star.open && s.poll_tour(clock, tx)) || changed || picker || comparison
         }),
         on_key: Some(|s, e, tx| {
             s.star.touched();
@@ -780,7 +783,6 @@ fn main() {
                         w.poll_argo();
                         w.poll_cnpg();
                         w.poll_gitops();
-                        w.compare_query();
                         w.poll_chat();
                         w.poll_mcp();
                         w.poll_vclusters();
@@ -790,7 +792,7 @@ fn main() {
                         w.poll_forwards();
                         w.poll_inspector_metrics();
                         w.poll_health();
-                        w.poll_incidents();
+                        w.poll_timelines();
                         w.poll_report_links();
                         if !w.demo && matches!(w.panel.page, Page::FinOps | Page::Rightsizing) {
                             w.poll_cost_reports();

@@ -282,3 +282,22 @@ fn pod_forward_form_open_and_cancel() {
     click(&mut rt, "panel-close");
     assert!(rt.state.panel.page == Page::Closed && rx.try_recv().is_err());
 }
+
+#[test]
+fn history_change_draft_uses_field_deltas_and_excludes_snapshot() {
+    let mut rt = direct("deployments", json!({}));
+    hit(&mut rt, "history");
+    rt.update(|s, _| {
+        let e = &mut s.grid.inspection.reads.history.data["entries"][0];
+        e["diff"] = json!([{"path":"image","old":"previous","new":"next"}]);
+        e["snapshot"] = json!("snapshot-must-not-be-included");
+        s.history_draft(0);
+    });
+    let text = &rt.state.panel.first.text;
+    assert!(
+        text.contains("Deployment shop/example")
+            && text.contains("changed image: previous -> next")
+    );
+    assert!(!text.contains("snapshot-must-not-be-included"));
+    assert!(rt.state.panel.page == Page::Chat && rt.state.desk.tx.is_none());
+}

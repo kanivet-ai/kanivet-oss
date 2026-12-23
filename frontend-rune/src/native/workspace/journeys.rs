@@ -31,7 +31,12 @@ fn state(rt: &Rt) -> Snapshot {
         snap.facts
             .insert(format!("fold-{name}"), s.section_open(name).to_string());
     }
-    for option in ["includeStatus", "includeMetadata", "keepDefaults"] {
+    for option in [
+        "includeStatus",
+        "includeMetadata",
+        "keepDefaults",
+        "includeUndeclared",
+    ] {
         let enabled = s
             .panel
             .comparison

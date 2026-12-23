@@ -106,6 +106,13 @@ fn enter(rt: &mut Rt, step: &str) -> Result<(), String> {
         frame(rt);
         return Ok(());
     }
+    if step == "@stale-feed" {
+        assert!(rt.state.demo && rt.state.panel.page == actions::Page::Changes);
+        assert!(rt.state.panel.target.is_null() && rt.state.desk.tx.is_none());
+        rt.update(|s, _| s.panel.error = "Temporary read failure".into());
+        frame(rt);
+        return Ok(());
+    }
     if step == "@empty-history" {
         assert!(rt.state.demo && rt.state.inspector_history_active());
         rt.update(|s, _| s.grid.inspection.reads.history.data["entries"] = json!([]));
@@ -245,6 +252,13 @@ fn facts(rt: &Rt) -> Map {
         "inline-history":s.inspector_history_active(),
         "timeline-filter":format!("{:?}",s.grid.inspection.reads.history.filter),
         "timeline-entries":s.grid.inspection.reads.history.entries().len(),
+        "feed-range":f.changes.feed.range, "feed-frozen":f.changes.feed.frozen.is_some(),
+        "feed-menu":format!("{:?}",f.changes.feed.menu),
+        "feed-namespace":f.changes.feed.namespace,"feed-kind":f.changes.feed.kind,
+        "feed-category":f.changes.feed.category,"feed-source":f.changes.feed.source,
+        "feed-subject":s.grid.inspection.active.as_ref().map_or("",|l|l.name.as_str()),
+        "feed-unified":f.changes.revision.unified,"feed-base":format!("{:?}",f.changes.revision.base),
+        "feed-target":format!("{:?}",f.changes.revision.target),
         "timeline-error":s.grid.inspection.reads.history.error,
         "diff-line":format!("{:?}",f.comparison.diff.cursor().map(|pos|pos.at.line)),
         "clusterPrompt":if f.page==actions::Page::Overview { f.first.text.as_str() } else {""},
@@ -308,6 +322,9 @@ fn facts(rt: &Rt) -> Map {
         "graphNs":f.namespace,"computed":f.helm.computed,"yamlMatch":format!("{}:{}",f.doc.anchor,f.doc.focus),
         "compareSource":f.comparison.source,"sourceA":inventory::val(&f.comparison.sides[0],"source"),
         "sourceB":inventory::val(&f.comparison.sides[1],"source"),
+        "contextB":inventory::val(&f.comparison.sides[1],"cluster"),
+        "inspected-name":s.inspected().item().map(|item|item.name.clone()).unwrap_or_default(),
+        "has-proposal":f.proposal_draft.is_some(),
         "shortcutQuery":s.shortcut_query.text,"expanded":format!("{:?}",s.grid.sidebar.expanded),
         "compareCluster":f.comparison.fields[0].text,"firstChangeVisible":f.comparison.diff.visible_rows().contains(&3),
         "operation":s.operation_id,"compareName":f.comparison.fields[5].text,
@@ -482,7 +499,13 @@ fn buttons() {
                         !e.exiting
                             && matches!(
                                 e.role,
-                                "button" | "menuitem" | "tab" | "checkbox" | "switch"
+                                "button"
+                                    | "menuitem"
+                                    | "tab"
+                                    | "checkbox"
+                                    | "switch"
+                                    | "link"
+                                    | "combobox"
                             )
                     }) {
                         inventory.push(json!({"scope":name,"width":width,"key":e.key,"label":e.label.or(e.accessible_name),"role":e.role,"disabled":e.disabled||e.inert,"visibleOpacity":e.opacity*e.layer_opacity>0.}));

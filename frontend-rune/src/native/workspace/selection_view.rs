@@ -318,6 +318,7 @@ pub(in crate::view) fn tab(s: &Workspace, p: P, pane: Id) -> El {
     area("compare-tab", "Compare", p)
         .h(26.)
         .w(104.)
+        .hover_group()
         .pl(9.)
         .pr(5.)
         .fill(if active { p.card } else { CLEAR })
@@ -340,6 +341,7 @@ pub(in crate::view) fn tab(s: &Workspace, p: P, pane: Id) -> El {
                 p,
             )
             .size(16., 16.)
+            .group_opacity(if active { 1. } else { 0. }, 1.)
             .center()
             .child(pic(&i::X, 11., p.dim))
             .on_press(close),
@@ -347,6 +349,119 @@ pub(in crate::view) fn tab(s: &Workspace, p: P, pane: Id) -> El {
         .on_middle_press(close)
         .on_press(move |s: &mut Workspace| s.resume_comparison(pane))
 }
+pub(super) fn launch_menu(s: &Workspace, p: P, w: f32, h: f32) -> El {
+    use selection::Launch;
+    let b = &s.panel.comparison.baselines;
+    let busy = b.loading.is_some();
+    let applied = busy || b.last_applied;
+    let helm = b.helm_hint || !b.release.is_empty();
+    let [x, y, _, bh] = b.anchor;
+    let width = (if helm {
+        292.0_f32
+    } else if applied {
+        226.
+    } else {
+        180.
+    })
+    .min((w - 8.).max(1.));
+    let height = 78. + (applied as u32 + helm as u32) as f32 * 27.;
+    let left = x.clamp(4., (w - width - 4.).max(4.));
+    let top = if y + bh + 6. + height <= h - 4. {
+        y + bh + 6.
+    } else {
+        (y - height - 6.).max(4.)
+    };
+    let entry = |key: &str, title: &str, choice: Launch, enabled: bool, note: &str| {
+        let mut item = area(key, title, p)
+            .role("menuitem")
+            .w_full()
+            .h(27.)
+            .gap(10.)
+            .px(10.)
+            .disabled(!enabled)
+            .child(label(title, 12.5, 400., if enabled { p.fg } else { p.dim }))
+            .on_press(move |s: &mut Workspace| s.launch_comparison(choice));
+        if !note.is_empty() {
+            item = item.child(space()).child(
+                label(note, 11.5, 400., p.sub)
+                    .min_w(0.)
+                    .help(note.to_owned()),
+            );
+        }
+        item
+    };
+    let other = s.comparison_context().is_some();
+    let mut list = col()
+        .key("compare-launch")
+        .role("menu")
+        .label("Compare")
+        .w_full()
+        .child(entry(
+            "compare-with",
+            "Compare with…",
+            Launch::Other,
+            true,
+            "",
+        ))
+        .child(
+            entry(
+                "compare-across",
+                "Compare across clusters",
+                Launch::Across,
+                other,
+                "",
+            )
+            .help(if other {
+                "Same kind and name in another context. Change the cluster on side B."
+            } else {
+                "Only one cluster is configured"
+            }),
+        )
+        .child(col().py(5.).w_full().child(hline(p)));
+    if applied {
+        list = list.child(entry(
+            "compare-applied",
+            "Show drift from last applied",
+            Launch::Applied,
+            !busy && b.last_applied,
+            if busy { "…" } else { "" },
+        ));
+    }
+    if helm {
+        list = list.child(entry(
+            "compare-release",
+            "Show drift from Helm release",
+            Launch::Helm,
+            !busy && !b.release.is_empty(),
+            &b.release,
+        ));
+    }
+    el().absolute(0., 0.).size(w, h).child(
+        col()
+            .absolute(left, top)
+            .key("workspace-panel")
+            .size(width, height.min((h - top - 4.).max(1.)))
+            .padding(6.)
+            .radius(10.)
+            .border(0.5, p.line)
+            .fill(p.bar)
+            .box_shadow(rune::Shadow {
+                y: 8.,
+                blur: 24.,
+                color: Color::BLACK.alpha(0.22),
+                ..Default::default()
+            })
+            .modal(true, |s: &mut Workspace| s.panel_close())
+            .child(
+                fill()
+                    .scroll(ScrollSpec {
+                        stick_bottom: false,
+                    })
+                    .child(list),
+            ),
+    )
+}
+
 fn letter(n: usize, p: P) -> El {
     let ink = if n == 0 { p.red } else { p.green };
     row()
@@ -356,8 +471,33 @@ fn letter(n: usize, p: P) -> El {
         .fill(ink.alpha(0.18))
         .child(label(if n == 0 { "A" } else { "B" }, 11.5, 600., ink))
 }
-fn segment(key: &str, text: &str, on: bool, p: P) -> El {
-    area(key, text, p)
+fn segment(
+    c: &selection::Comparison,
+    key: &str,
+    text: &str,
+    on: bool,
+    p: P,
+    hint: &'static str,
+) -> El {
+    let owner = key.to_owned();
+    let hover = owner.clone();
+    let mut button = area(key, text, p)
+        .on_pressing_change(move |s: &mut Workspace, down, _| {
+            if down {
+                s.star.touched();
+                s.panel.comparison.dismissed_hint = owner.clone();
+            }
+        })
+        .on_hover_change(move |s: &mut Workspace, inside, _| {
+            if !inside && s.panel.comparison.dismissed_hint == hover {
+                s.panel.comparison.dismissed_hint.clear();
+            }
+        });
+    if c.dismissed_hint != key {
+        button = button.help(hint);
+    }
+    button
+        .hover_fill(if on { p.win } else { p.hover })
         .px(8.)
         .h(18.)
         .center()
@@ -387,6 +527,24 @@ fn scope_width(kind: &str, w: f32) -> f32 {
     }
 }
 
+fn picker_width(w: f32) -> f32 {
+    if w < 520. {
+        (w - 28.).max(1.)
+    } else {
+        (w - 76.) / 2.
+    }
+}
+fn separate_toolbar(s: &Workspace, w: f32) -> bool {
+    let f = &s.panel;
+    let with_ai = f.data["identical"] == false && f.data["stats"].is_object();
+    w < if !with_ai {
+        620.
+    } else if f.comparison.drift() {
+        1020.
+    } else {
+        940.
+    }
+}
 fn wrap_sources(w: f32) -> bool {
     w >= 200. && w < 420.
 }
@@ -437,7 +595,7 @@ fn picker_key(s: &mut Workspace, menu: CompareMenu, e: &rune::KeyEvent, tx: &mut
 
 fn dropdown(s: &Workspace, p: P, w: f32, menu: CompareMenu) -> Option<El> {
     let c = &s.panel.comparison;
-    let card_width = (w - 76.) / 2.;
+    let card_width = picker_width(w);
     let (n, dx, y, width, choices) = match menu {
         CompareMenu::Scope(n, k) => {
             let x = if k == "namespace" {
@@ -479,7 +637,22 @@ fn dropdown(s: &Workspace, p: P, w: f32, menu: CompareMenu) -> Option<El> {
             (n, 0., 150., card_width - 24., choices)
         }
     };
-    let x = (26. + dx + n as f32 * (card_width + 48.)).min(w - width - 10.);
+    let stacked = w < 520.;
+    let dx = if stacked {
+        dx
+    } else {
+        dx + n as f32 * (card_width + 48.)
+    };
+    let x = (26. + dx).min(w - width - 10.).max(4.);
+    let y = if stacked && n == 1 {
+        let first_error = !val(&s.panel.data["a"], "error").is_empty();
+        let top = y + picker_height(card_width, first_error) + 48.;
+        // In the lower card the viewport often ends just below the field.
+        // Show choices above it so the keyboard highlight remains reachable.
+        top - 205. - 32.
+    } else {
+        y
+    };
     let y = y + if wrap_sources(card_width) && matches!(menu, CompareMenu::Search(_)) {
         28.
     } else {
@@ -487,7 +660,7 @@ fn dropdown(s: &Workspace, p: P, w: f32, menu: CompareMenu) -> Option<El> {
     };
     let mut popup = col()
         .key("compare-choices")
-        .absolute(x, y + if w < 940. { 32. } else { 0. })
+        .absolute(x, y + if separate_toolbar(s, w) { 32. } else { 0. })
         .w(width)
         .max_h(205.)
         .padding(5.)
@@ -504,7 +677,7 @@ fn dropdown(s: &Workspace, p: P, w: f32, menu: CompareMenu) -> Option<El> {
     if choices.is_empty() {
         let text = if !c.search_error[n].is_empty() {
             c.search_error[n].clone()
-        } else if c.searching[n].is_some() {
+        } else if c.searching(n) {
             "Searching…".into()
         } else {
             format!("No matches in {}", val(&c.sides[n], "cluster"))
@@ -561,7 +734,7 @@ fn card(s: &Workspace, n: usize, p: P, w: f32) -> El {
     let v = &c.sides[n];
     let key = if n == 0 { "compare-A" } else { "compare-B" };
     let name = if val(v, "name").is_empty() {
-        "Choose a resource…".to_string()
+        "Choose a resource".to_string()
     } else if val(v, "namespace").is_empty() {
         val(v, "name").to_owned()
     } else {
@@ -572,11 +745,18 @@ fn card(s: &Workspace, n: usize, p: P, w: f32) -> El {
     for (i, source) in SOURCES.iter().enumerate() {
         sources = sources.child(
             segment(
+                c,
                 &format!("compare-{n}-{source}"),
                 ["Live", "Last applied", "Helm"][i],
-                v["source"] == *source,
+                v["source"] == *source || (i == 0 && val(v, "source").is_empty()),
                 p,
+                [
+                    "The object as it is now",
+                    "What kubectl apply last declared",
+                    "What the Helm release rendered",
+                ][i],
             )
+            .disabled(!selection::Comparison::complete(v))
             .on_press(move |s: &mut Workspace| {
                 s.panel.comparison.sides[n]["source"] = SOURCES[i].into();
                 s.compare_load()
@@ -609,7 +789,11 @@ fn card(s: &Workspace, n: usize, p: P, w: f32) -> El {
                 area(format!("compare-{n}-{k}"), &title, p)
                     .role("combobox")
                     .h(24.)
-                    .w(scope_width(k, w))
+                    .w(if k == "namespace" && current.is_empty() && w > 265. {
+                        135.
+                    } else {
+                        scope_width(k, w)
+                    })
                     .pl(11.)
                     .pr(5.)
                     .gap(4.)
@@ -731,25 +915,43 @@ fn card(s: &Workspace, n: usize, p: P, w: f32) -> El {
         .h(picker_height(w, !error.is_empty()))
         .fill(p.card)
         .border(1., if error.is_empty() { p.line } else { p.red })
-        .radius(12.)
+        .radius(10.)
         .px(12.)
         .py(10.)
         .gap(8.)
-        .clip_rounded(12.)
+        .clip_rounded(10.)
         .child(
-            area(key, &name, p)
+            row()
                 .w_full()
                 .h(19.5)
-                .gap(7.)
-                .child(letter(n, p))
-                .child(label(val(v, "kind"), 12., 400., p.sub))
+                .center_y()
+                .gap(8.)
                 .child(
-                    label(&name, 13., 500., p.fg)
-                        .grow(1.)
-                        .min_w(0.)
-                        .help(name.clone()),
+                    area(key, &format!("Edit reference {}", side_label(n)), p)
+                        .help(format!("Edit reference {}", side_label(n)))
+                        .child(letter(n, p))
+                        .on_press(move |s: &mut Workspace| s.panel.comparison.edit_side(n)),
                 )
-                .on_press(move |s: &mut Workspace| s.panel.comparison.edit_side(n)),
+                .child(if selection::Comparison::complete(v) {
+                    row()
+                        .min_w(0.)
+                        .shrink()
+                        .gap(6.)
+                        .center_y()
+                        .child(label(val(v, "kind"), 12., 400., p.sub))
+                        .child(
+                            area(format!("compare-inspect-{n}"), &name, p)
+                                .role("link")
+                                .min_w(0.)
+                                .shrink()
+                                .h(19.5)
+                                .help(name.clone())
+                                .child(label(&name, 13., 600., p.fg))
+                                .on_press(move |s: &mut Workspace| s.inspect_comparison_side(n)),
+                        )
+                } else {
+                    label(&name, 13., 400., p.dim)
+                }),
         )
         .child(controls)
         .child(search(field, p, 22.).w_full());
@@ -938,13 +1140,17 @@ fn gutter(
     c: &selection::Comparison,
     meta: rune_kit::diff::DiffRowMeta,
     line: El,
+    left: f32,
     width: f32,
     p: P,
 ) -> El {
     if meta.kind != rune_kit::diff::DiffRowKind::Line {
         return line;
     }
-    let mut row = row().w_full().child(line);
+    // Give the decorated row and Rune's memoized line distinct paint identities.
+    let mut row = row()
+        .w_full()
+        .child(el().key("content").w_full().child(line));
     // Monaco starts with the first line active in each editor. Let the
     // native cursor take over once the user selects or reveals a line.
     if meta.old_line == Some(1) && meta.new_line == Some(1) && c.diff.cursor().is_none() {
@@ -961,25 +1167,26 @@ fn gutter(
                 .a11y_hidden(),
         );
     }
-    let half = (width - 64.) / 2.;
+    // Horizontal layout reserves the two 14 pt margins, split inset,
+    // scrollbar and overview. Compute the sign position from the actual
+    // rendered gutter so four-digit line numbers cannot cover it.
+    let half = (width - 28. - 10.5 - 24.5 - 30.) / 2.;
     for (n, at) in [meta.old_line, meta.new_line].into_iter().enumerate() {
         let Some(number) = at else { continue };
         if !c.changed_lines[n].contains(&number) {
             continue;
         }
-        let x = if c.inline {
-            80.
-        } else if n == 0 || c.diff.single_column(0).is_some() {
-            41.
+        let x = if c.inline || n == 0 || c.diff.single_column(0).is_some() {
+            left
         } else {
-            half + 41.
+            half + left
         };
         row = row.child(
             el().absolute(x, 0.)
                 .size(12., 18.)
                 .center()
                 .fill(p.bg)
-                .child(mono(if n == 0 { "−" } else { "+" }, 12., 400., p.dim))
+                .child(mono(if n == 0 { "─" } else { "┼" }, 12., 400., p.sub))
                 .a11y_hidden(),
         );
     }
@@ -1021,11 +1228,11 @@ fn compare_page(s: &Workspace, p: P, w: f32) -> El {
     let side_error = ["a", "b"]
         .into_iter()
         .any(|key| !val(&v[key], "error").is_empty());
-    let ready = c.sides.iter().all(|side| !val(side, "name").is_empty());
+    let ready = c.sides.iter().all(selection::Comparison::complete);
     let mut title = row()
         .center_y()
         .gap(10.)
-        .child(label("Compare", 15., 600., p.fg));
+        .child(label("Compare", 15., 600., p.fg).font(TextStyle::new(15., 600.).tracking(-0.2)));
     let detail = if f.pending.is_some() {
         "Comparing…".into()
     } else if side_error {
@@ -1056,14 +1263,27 @@ fn compare_page(s: &Workspace, p: P, w: f32) -> El {
         ("keepDefaults", "Defaults"),
         ("includeUndeclared", "Undeclared"),
     ] {
-        if key == "includeUndeclared"
-            && (c.sides[0]["source"] == "live") == (c.sides[1]["source"] == "live")
-        {
+        if key == "includeUndeclared" && !c.drift() {
             continue;
         }
         let active = c.options.get(key) == Some(&true);
         options = options.child(
-            segment(key, name, active, p).on_press(move |s: &mut Workspace| {
+            segment(
+                c,
+                key,
+                name,
+                active,
+                p,
+                match key {
+                    "includeStatus" => "Include .status",
+                    "includeMetadata" => {
+                        "Include server-managed metadata (uid, resourceVersion, managedFields, …)"
+                    }
+                    "keepDefaults" => "Include server defaults and cluster-assigned fields",
+                    _ => "Include live fields the declared version never set",
+                },
+            )
+            .on_press(move |s: &mut Workspace| {
                 s.panel.comparison.options.insert(key, !active);
                 s.compare_load();
             }),
@@ -1071,27 +1291,35 @@ fn compare_page(s: &Workspace, p: P, w: f32) -> El {
     }
     let mode = segment_bar(p)
         .child(
-            segment("changes-only", "Changes only", !c.unchanged, p).on_press(
-                |s: &mut Workspace| {
-                    let c = &mut s.panel.comparison;
-                    c.unchanged = !c.unchanged;
-                    c.diff.set_gaps_expanded(c.unchanged)
-                },
-            ),
+            segment(
+                c,
+                "changes-only",
+                "Changes only",
+                !c.unchanged,
+                p,
+                "Collapse unchanged regions",
+            )
+            .on_press(|s: &mut Workspace| {
+                let c = &mut s.panel.comparison;
+                c.unchanged = !c.unchanged;
+                c.diff.set_gaps_expanded(c.unchanged)
+            }),
         )
         .child(
-            segment("inline", "Inline", c.inline, p).on_press(|s: &mut Workspace| {
-                let c = &mut s.panel.comparison;
-                c.inline = !c.inline;
-                c.diff.set_mode(if c.inline {
-                    DiffMode::Unified
-                } else {
-                    DiffMode::Split
-                })
-            }),
+            segment(c, "inline", "Inline", c.inline, p, "Inline diff").on_press(
+                |s: &mut Workspace| {
+                    let c = &mut s.panel.comparison;
+                    c.inline = !c.inline;
+                    c.diff.set_mode(if c.inline {
+                        DiffMode::Unified
+                    } else {
+                        DiffMode::Split
+                    })
+                },
+            ),
         );
     let mut tools = row().center_y().gap(8.);
-    if w > 900. {
+    if w > 700. {
         tools = tools.child(label("Include", 11.5, 400., p.dim));
     }
     tools = tools.child(options).child(mode).child(
@@ -1106,15 +1334,23 @@ fn compare_page(s: &Workspace, p: P, w: f32) -> El {
     if !side_error && v["identical"] == false && stats.is_object() {
         for (key, text, reconcile) in [
             ("explain-diff", "Explain differences", false),
-            ("reconcile", "Reconcile", true),
+            (
+                "reconcile",
+                if c.drift() {
+                    "Reconcile drift"
+                } else {
+                    "Reconcile"
+                },
+                true,
+            ),
         ] {
             let ink = rgb(if p.dark { 0xc26ee8 } else { 0x8835bc });
             ai = ai.child(
                 area(key, text, p)
                     .h(24.)
-                    .px(9.)
+                    .px(10.)
                     .fill(p.card)
-                    .border(1., p.line)
+                    .border(1., p.ctrl)
                     .gap(5.)
                     .child(pic(&i::AI, 13., ink))
                     .child(label(text, 11.5, 500., ink))
@@ -1131,7 +1367,7 @@ fn compare_page(s: &Workspace, p: P, w: f32) -> El {
         .fill(p.bar)
         .child(title)
         .child(space());
-    if w >= 940. {
+    if !separate_toolbar(s, w) {
         body = body.child(head.child(tools).child(ai))
     } else {
         body = body.child(head.child(ai)).child(
@@ -1141,32 +1377,76 @@ fn compare_page(s: &Workspace, p: P, w: f32) -> El {
                 .px(12.)
                 .fill(p.bar)
                 .center_y()
-                .child(tools),
+                .child(row().scroll_x().min_w(0.).w_full().child(tools)),
         )
     }
-    let pickers = row()
-        .h(picker_height((w - 76.) / 2., side_error) + 24.)
-        .w_full()
-        .px(14.)
-        .fill(p.win)
-        .center_y()
-        .gap(10.)
-        .child(card(s, 0, p, (w - 76.) / 2.))
-        .child(
-            area("swap", "Swap A and B", p)
-                .size(28., 28.)
-                .center()
-                .child(pic(&SWAP, 15., p.sub))
-                .on_press(|s: &mut Workspace| {
-                    let c = &mut s.panel.comparison;
-                    c.sides.swap(0, 1);
-                    c.queries = Default::default();
-                    c.namespace_filters.swap(0, 1);
-                    s.compare_load();
-                }),
-        )
-        .child(card(s, 1, p, (w - 76.) / 2.));
+    let card_width = picker_width(w);
+    let swap = area("swap", "Swap A and B", p)
+        .disabled(!c.sides.iter().any(selection::Comparison::complete))
+        .size(28., 28.)
+        .center()
+        .child(pic(&SWAP, 15., p.sub))
+        .on_press(|s: &mut Workspace| {
+            let c = &mut s.panel.comparison;
+            c.sides.swap(0, 1);
+            c.queries = Default::default();
+            c.namespace_filters.swap(0, 1);
+            s.compare_load();
+        });
+    let pickers = if w < 520. {
+        let slot = |i, key: &str| {
+            row()
+                .w_full()
+                .h(picker_height(card_width, !val(&v[key], "error").is_empty()))
+                .child(card(s, i, p, card_width))
+        };
+        col()
+            .w_full()
+            .px(14.)
+            .py(12.)
+            .gap(10.)
+            .fill(p.win)
+            .child(slot(0, "a"))
+            .child(row().w_full().h(28.).center().child(swap))
+            .child(slot(1, "b"))
+    } else {
+        row()
+            .h(picker_height(card_width, side_error) + 24.)
+            .w_full()
+            .px(14.)
+            .fill(p.win)
+            .center_y()
+            .gap(10.)
+            .child(card(s, 0, p, card_width))
+            .child(swap)
+            .child(card(s, 1, p, card_width))
+    };
     body = body.child(hline(p)).child(pickers).child(hline(p));
+    if v.is_null() && f.pending.is_none() && f.error.is_empty() {
+        let title = "Pick two resources to compare";
+        let explanation = "Any two objects, the same object in another cluster or namespace, or an object against its last-applied configuration or Helm manifest. Start from an inspector with Compare, or select two rows in a list.";
+        let copy = |t: &str| {
+            text(t.to_owned())
+                .wrap()
+                .align(rune::Align::Center)
+                .font(TextStyle::new(16., 400.).lh(24.))
+                .color(p.fg)
+                .w((w - 28.).clamp(1., 560.))
+        };
+        return body.child(
+            fill()
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(
+                    col()
+                        .w_full()
+                        .center()
+                        .child(copy(title).key("compare-empty"))
+                        .child(copy(explanation)),
+                ),
+        );
+    }
     body = body.child(el().h(12.)).px(0.);
     if !f.error.is_empty() {
         return body.child(
@@ -1181,15 +1461,13 @@ fn compare_page(s: &Workspace, p: P, w: f32) -> El {
         );
     }
     if v.is_null() {
-        let mut empty = fill().center().gap(8.).px(28.);
-        if f.pending.is_some() {
-            return body
-                .child(empty.child(label("Comparing…", 13., 400., p.sub).key("compare-loading")));
-        }
-        empty=empty.child(label("Pick two resources to compare",15.,500.,p.sub).key("compare-empty"))
-            .child(text("Any two objects, the same object in another cluster or namespace, or an object against its last-applied configuration or Helm manifest. Start from an inspector with Compare, or select two rows in a list.")
-                .wrap().font(TextStyle::new(13.,400.).lh(19.5)).color(p.dim).w((w-56.).clamp(1.,520.)));
-        return body.child(empty);
+        return body.child(
+            row()
+                .w_full()
+                .pt(12.)
+                .center()
+                .child(label("Comparing…", 13., 400., p.sub).key("compare-loading")),
+        );
     }
     if side_error {
         return body;
@@ -1274,7 +1552,7 @@ fn compare_page(s: &Workspace, p: P, w: f32) -> El {
         .bg(p.bg)
         .header(p.win)
         .text(p.fg)
-        .faint(p.dim)
+        .faint(if p.dark { rgb(0x646468) } else { p.dim })
         .border(p.bg)
         .added(
             add,
@@ -1296,8 +1574,26 @@ fn compare_page(s: &Workspace, p: P, w: f32) -> El {
         )
         .added_number(p.dim)
         .removed_number(p.dim)
-        .added_bar(CLEAR)
-        .removed_bar(CLEAR);
+        .added_bar(p.bg)
+        .removed_bar(p.bg);
+    let diff = DiffView::new(
+        |s: &Workspace| &s.panel.comparison.diff,
+        |s: &mut Workspace| &mut s.panel.comparison.diff,
+    )
+    .key("compare-diff")
+    .focusable(true)
+    .caret_browsing(true)
+    .syntax_theme(syntax)
+    .code_font(TextStyle {
+        size: 12.,
+        line_height: 18.,
+        ..kit.ty.mono
+    });
+    let gutter_width = if c.diff.files().is_empty() {
+        0.
+    } else {
+        diff.annotation_gutter_w(&c.diff, 0)
+    };
     body.child(
         fill().px(14.).pb(14.).pt(12.).child(
             fill()
@@ -1310,30 +1606,17 @@ fn compare_page(s: &Workspace, p: P, w: f32) -> El {
                         .w_full()
                         .grow(1.)
                         .min_h(0.)
-                        .pl(6.)
+                        .pl(if c.inline { 0. } else { 10.5 })
                         .items_stretch()
                         .child(
-                            fill().min_w(0.).child(
-                                DiffView::new(
-                                    |s: &Workspace| &s.panel.comparison.diff,
-                                    |s: &mut Workspace| &mut s.panel.comparison.diff,
-                                )
-                                .key("compare-diff")
-                                .focusable(true)
-                                .caret_browsing(true)
-                                .syntax_theme(syntax)
-                                .decorate_row(move |s: &Workspace, meta, line| {
-                                    gutter(&s.panel.comparison, meta, line, w, p)
+                            fill().min_w(0.).pr(if c.inline { 0. } else { 24.5 }).child(
+                                diff.decorate_row(move |s: &Workspace, meta, line| {
+                                    gutter(&s.panel.comparison, meta, line, gutter_width, w, p)
                                 })
                                 .header_height(0.)
                                 .sticky_headers(false)
                                 .scroll_bar(true)
                                 .look(look)
-                                .code_font(TextStyle {
-                                    size: 12.,
-                                    line_height: 18.,
-                                    ..kit.ty.mono
-                                })
                                 .build(s, &kit),
                             ),
                         )

@@ -388,6 +388,10 @@ async function play(route) {
         row.status !== 'passed' ||
         [
           'compare.open',
+          'baseline.choose',
+          'compare.inline',
+          'compare.drift-A',
+          'compare.drift-B',
           'selection.remove',
           'cloud.open',
           'chat.review',

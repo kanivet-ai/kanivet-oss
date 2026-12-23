@@ -1,19 +1,16 @@
 //! Resource history and read-only revision comparisons.
 use super::*;
-use actions::changes_state::{CHUNK, RANGES, SEVERITIES, api_version, day, link, snapshot, source};
+use actions::changes_state::{
+    CHUNK, Clock, RANGES, SEVERITIES, api_version,
+    feed::{FeedFilter, WINDOWS},
+    link, snapshot, source,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "changes_incidents.rs"]
 mod incidents;
 
-fn caption(v: &Value) -> String {
-    let title = if !val(v, "revision").is_empty() {
-        format!("rev {}", val(v, "revision"))
-    } else {
-        val(v, "title").to_owned()
-    };
-    format!("{title} · {}", val(v, "time"))
-}
+use crate::view::inspector_view::inspector_history_view::{day_card, timeline_entry};
 
 fn pick(key: &str, title: &str, selected: bool, p: P) -> El {
     button(key, title, p)
@@ -50,8 +47,9 @@ fn revision_diff(s: &Workspace, p: P) -> El {
         return el();
     };
     let base = r.base.and_then(|n| entries.get(n));
+    let clock = Clock::new(s);
     let name = base
-        .map(caption)
+        .map(|e| clock.caption(e))
         .unwrap_or_else(|| "Nothing (show revision)".into());
     let with = if val(target, "revision").is_empty() {
         "with this entry".to_string()
@@ -129,7 +127,7 @@ fn revision_diff(s: &Workspace, p: P) -> El {
             menu = menu.child(
                 pick(
                     &format!("revision-choose-{i}"),
-                    &caption(v),
+                    &clock.caption(v),
                     Some(i) == r.base,
                     p,
                 )
@@ -232,123 +230,157 @@ fn revision_diff(s: &Workspace, p: P) -> El {
     body
 }
 
-fn history_row(f: &Panel, n: usize, v: &Value, p: P) -> El {
-    let subject = &v["subject"];
-    let detail = !f.target.is_null();
-    let revision = detail && snapshot(v);
-    let r = &f.changes.revision;
-    let token = format!("entries-{n}");
-    let open = f.second.text == token;
-    let title = if !val(v, "revision").is_empty() {
-        format!("rev {}   {}", val(v, "revision"), val(v, "title"))
-    } else {
-        val(v, "title").to_owned()
-    };
-    let mut subtitle = [
-        resource(subject),
-        val(v, "summary").to_owned(),
-        val(v, "actor").to_owned(),
-    ]
-    .into_iter()
-    .filter(|s| !s.is_empty())
-    .collect::<Vec<_>>()
-    .join(" · ");
-    if subtitle.is_empty() {
-        subtitle = val(v, "time").to_owned()
+fn feed_controls(s: &Workspace, mut body: El, clock: Clock, p: P) -> El {
+    let f = &s.panel;
+    let feed = &f.changes.feed;
+    if f.data["truncated"] == true {
+        body = body.child(label(
+            "Newest 1,000 changes · narrow the time range for more detail",
+            12.,
+            500.,
+            p.sub,
+        ));
     }
-    let mut item = area(format!("report-row-{n}"), &title, p)
-        .w_full()
-        .h(53.)
-        .gap(8.)
-        .px(9.)
-        .child(dot(
-            7.,
-            if v["warning"] == true {
-                p.orange
-            } else {
-                p.blue
-            },
-        ))
-        .child(
-            col()
-                .grow(1.)
-                .min_w(0.)
-                .gap(4.)
-                .child(label(&title, 13., 550., p.fg).help(title.clone()))
-                .child(label(&subtitle, 12., 400., p.sub).help(subtitle.clone())),
+    let subtitle = "Rollouts, Helm upgrades and GitOps syncs, read from the cluster";
+    let mut ranges = row().gap(2.).padding(2.).radius(7.).fill(p.ctrl);
+    for (index, (name, _)) in WINDOWS.iter().enumerate() {
+        let active = feed.range == index;
+        ranges = ranges.child(
+            area(format!("changes-range-{name}"), name, p)
+                .h(24.)
+                .px(8.)
+                .fill(if active { p.card } else { p.ctrl })
+                .child(label(*name, 12., 500., if active { p.fg } else { p.sub }))
+                .on_press(move |s: &mut Workspace| {
+                    if s.panel.changes.feed.range != index {
+                        s.filter_changes(|f| f.range = index);
+                    }
+                }),
         );
-    for (on, label_text) in [
-        (v["current"] == true, "Current"),
-        (r.base == Some(n), "Baseline"),
-        (r.target == Some(n), "Selected"),
+    }
+    let freeze = feed.frozen.map_or_else(
+        || "Freeze".into(),
+        |at| format!("Resume · through {}", clock.seconds(at)),
+    );
+    body = body.child(
+        bar()
+            .child(
+                label(subtitle, 12.5, 400., p.sub)
+                    .min_w(0.)
+                    .grow(1.)
+                    .help(subtitle),
+            )
+            .child(ranges)
+            .child(button("changes-freeze", &freeze, p).on_press(Workspace::freeze_changes)),
+    );
+    let mut selectors = row().w_full().gap(8.).center_y().flex_wrap();
+    for field in [
+        FeedFilter::Namespace,
+        FeedFilter::Kind,
+        FeedFilter::Category,
+        FeedFilter::Source,
     ] {
-        if on {
-            item = item.child(label(label_text, 11., 600., p.blue))
-        }
-    }
-    item = item
-        .child(label(source(val(v, "source")), 12., 500., p.sub))
-        .child(
-            label(
-                val(v, "time").get(11..16).unwrap_or_default(),
-                12.,
-                400.,
-                p.sub,
-            )
-            .help(val(v, "time").to_owned()),
+        let name = field.label(field.value(feed));
+        selectors = selectors.child(
+            area(format!("changes-{}", field.key()), name, p)
+                .grow(1.)
+                .min_w(90.)
+                .px(8.)
+                .h(28.)
+                .gap(5.)
+                .fill(p.ctrl)
+                .child(
+                    label(name, 12., 500., p.fg)
+                        .grow(1.)
+                        .min_w(0.)
+                        .help(name.to_owned()),
+                )
+                .child(pic(&i::DOWN, 11., p.sub))
+                .on_press(move |s: &mut Workspace| {
+                    let menu = &mut s.panel.changes.feed.menu;
+                    *menu = (*menu != Some(field)).then_some(field);
+                }),
         );
-    if revision {
-        return item
-            .child(label("Diff", 12., 600., p.blue))
-            .on_press(move |s: &mut Workspace| s.revision_select(n));
     }
-    item = item
-        .child(label(if open { "⌄" } else { "›" }, 12., 500., p.sub))
-        .on_press(move |s: &mut Workspace| {
-            s.panel.second = if open {
-                TextEdit::default()
-            } else {
-                TextEdit::new(&token)
-            };
-        });
-    let mut row = col().w_full().child(item);
-    if open {
-        let mut actions = bar();
-        if !detail
-            && !val(subject, "name").is_empty()
-            && !val(subject, "kind").is_empty()
-            && (val(subject, "cluster").is_empty() || subject["cluster"] == f.cluster)
-        {
-            let mut target = subject.clone();
-            target["apiVersion"] = Value::String(api_version(subject));
-            let cluster = f.cluster.clone();
-            actions = actions.child(
-                button(&format!("changes-history-{n}"), "View history", p).on_press(
-                    move |s: &mut Workspace| {
-                        if s.desk.current().cluster == cluster {
-                            s.open_target(Changes, target.clone())
-                        }
-                    },
-                ),
-            )
-        }
-        for (field, key) in [("subject", "resource"), ("origin", "origin")] {
-            if v[field].is_object() {
-                actions = actions.child(resource_link(
-                    &format!("changes-{key}-{n}"),
-                    &resource(&v[field]),
-                    &v[field],
-                    f,
+    body = body.child(selectors);
+    if let Some(field) = feed.menu {
+        let values = field.options(s);
+        let mut menu = col().w_full().gap(2.);
+        let height = (values.len() as f32 * 31.).min(155.);
+        for (index, value) in values.iter().enumerate() {
+            let selected = *value == field.value(feed);
+            let name = field.label(value);
+            let option = value.to_string();
+            menu = menu.child(
+                pick(
+                    &format!("changes-{}-option-{index}", field.key()),
+                    name,
+                    selected,
                     p,
-                ))
-            }
+                )
+                .w_full()
+                .on_press(move |s: &mut Workspace| {
+                    if selected {
+                        s.panel.changes.feed.menu = None;
+                    } else {
+                        s.filter_changes(|feed| field.set(feed, option.clone()));
+                    }
+                }),
+            );
         }
-        row = row.child(actions).child(description(v, p));
-        for field in list(v, "fields").iter().filter_map(Value::as_str) {
-            row = row.child(mono(field, 11.5, 400., p.sub).help(field.to_owned()))
-        }
+        body = body.child(
+            col()
+                .w_full()
+                .key("changes-options")
+                .h(height)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(menu),
+        );
     }
-    row
+    body
+}
+
+fn statusbar(s: &Workspace, clock: Clock, p: P) -> El {
+    let f = &s.panel;
+    let count = list(&f.data, "entries").len();
+    let at = inventory::timestamp(val(&f.data, "collected"));
+    let mut status = if at > 0 {
+        format!("Collected {} · ", clock.seconds(at))
+    } else {
+        String::new()
+    };
+    status.push_str(&format!(
+        "{count} change{}",
+        if count == 1 { "" } else { "s" }
+    ));
+    if f.pending.is_some() {
+        status.push_str(" · refreshing");
+    }
+    row()
+        .w_full()
+        .h(24.)
+        .px(12.)
+        .fill(p.side)
+        .center_y()
+        .child(label(status, 11.5, 400., p.sub))
+}
+
+fn open_history(f: &Panel, e: &Value, n: usize, p: P) -> El {
+    let mut target = e["subject"].clone();
+    target["apiVersion"] = Value::String(api_version(&target));
+    let cluster = f.cluster.clone();
+    row().w_full().pl(34.).pb(8.).child(
+        button(&format!("changes-history-{n}"), "View history", p).on_press(
+            move |s: &mut Workspace| {
+                if s.desk.current().cluster == cluster && link(&target, &cluster).is_some() {
+                    s.panel_close();
+                    s.open_target(Changes, target.clone())
+                }
+            },
+        ),
+    )
 }
 
 pub(super) fn render(s: &Workspace, p: P, mut body: El) -> El {
@@ -357,7 +389,11 @@ pub(super) fn render(s: &Workspace, p: P, mut body: El) -> El {
         return incidents::render(s, p, body);
     }
     let entries = list(&f.data, "entries");
-    if !f.target.is_null() {
+    let feed = f.target.is_null();
+    let clock = Clock::new(s);
+    if feed {
+        body = feed_controls(s, body, clock, p);
+    } else {
         let names = list(&f.data, "sources")
             .iter()
             .filter_map(Value::as_str)
@@ -387,17 +423,31 @@ pub(super) fn render(s: &Workspace, p: P, mut body: El) -> El {
             ),
         );
     }
-    body = body.child(searchbar(f, p));
-    let mut warnings = list(&f.data, "warnings")
+    if !feed {
+        body = body.child(searchbar(f, p));
+    }
+    let warnings = list(&f.data, "warnings")
         .iter()
         .filter_map(Value::as_str)
         .collect::<Vec<_>>();
-    if f.data["truncated"] == true {
-        warnings.push("Partial results")
-    }
     if !warnings.is_empty() {
-        let msg = warnings.join(" · ");
-        body = body.child(label(&msg, 12., 500., p.orange).help(msg.clone()))
+        let label_text = if feed {
+            "Some sources could not be read"
+        } else {
+            "Partial history"
+        };
+        let msg = format!("{label_text}: {}", warnings.join("; "));
+        body = body.child(
+            text(msg)
+                .w_full()
+                .wrap()
+                .px(10.)
+                .py(6.)
+                .radius(7.)
+                .fill(p.orange.alpha(0.11))
+                .color(p.orange)
+                .font(TextStyle::new(12., 400.).lh(17.)),
+        )
     }
     if f.changes.revision.target.is_some() {
         body = body.child(revision_diff(s, p))
@@ -411,66 +461,104 @@ pub(super) fn render(s: &Workspace, p: P, mut body: El) -> El {
     }
     let query = f.filter.text.trim().to_lowercase();
     let mut group = String::new();
-    let mut results = col().w_full().gap(3.);
+    let mut results = col().w_full().gap(12.);
+    let mut card = col();
     let mut count = 0;
-    let now = crate::fixture::clock(s);
-    for (n, v) in entries.iter().enumerate() {
-        let matches = match f.section.as_str() {
-            "revisions" => snapshot(v),
-            "edits" => matches!(val(v, "source"), "managedfields" | "creation"),
-            "events" => v["source"] == "event",
-            _ => true,
-        };
-        if !matches
-            || (!query.is_empty()
-                && ![
-                    resource(&v["subject"]),
-                    val(v, "title").into(),
-                    val(v, "summary").into(),
-                    val(v, "source").into(),
-                    val(v, "actor").into(),
-                    val(v, "time").into(),
-                    val(v, "revision").into(),
-                ]
-                .join(" ")
-                .to_lowercase()
-                .contains(&query))
-        {
-            continue;
-        }
-        count += 1;
-        if count > CHUNK + f.changes.extra {
-            results = results.child(more(p));
-            break;
-        }
-        let current = day(v, now);
-        if current != group {
-            group = current;
-            results = results.child(label(&group, 12., 600., p.sub).h(23.))
-        }
-        results = results.child(history_row(f, n, v, p))
-    }
+    let limit = CHUNK + f.changes.extra;
     if !f.error.is_empty() {
         results = results
-            .child(button("changes-retry", "Try again", p).on_press(Workspace::panel_refresh))
-    } else if count == 0 {
-        results = results.child(
-            label(
-                if f.target.is_null() {
-                    "No changes match the current filters."
-                } else if entries.is_empty() {
-                    "The cluster keeps no history for this resource."
-                } else {
-                    "Nothing of this kind in the history."
-                },
-                13.,
-                500.,
-                p.sub,
-            )
-            .key("changes-empty"),
-        )
+            .child(button("changes-retry", "Try again", p).on_press(Workspace::panel_refresh));
+    } else if f.data.is_null() && f.pending.is_some() {
+        let name = if feed {
+            "Reading rollouts and releases…"
+        } else {
+            "Reading history from the cluster…"
+        };
+        results = results.child(label(name, 13., 400., p.sub).py(28.));
+    } else {
+        for (n, v) in entries.iter().enumerate() {
+            let matches = match f.section.as_str() {
+                "revisions" => snapshot(v),
+                "edits" => matches!(val(v, "source"), "managedfields" | "creation"),
+                "events" => v["source"] == "event",
+                _ => true,
+            };
+            if !matches
+                || (!query.is_empty()
+                    && ![
+                        resource(&v["subject"]),
+                        val(v, "title").into(),
+                        val(v, "summary").into(),
+                        val(v, "source").into(),
+                        val(v, "actor").into(),
+                        val(v, "time").into(),
+                        val(v, "revision").into(),
+                    ]
+                    .join(" ")
+                    .to_lowercase()
+                    .contains(&query))
+            {
+                continue;
+            }
+            count += 1;
+            if count > limit {
+                break;
+            }
+            let current = clock.day(v);
+            if current != group {
+                if !group.is_empty() {
+                    results = results.child(card);
+                }
+                group = current;
+                card = day_card(&group, p);
+            } else {
+                card = card.child(thin_line(hair(p)));
+            }
+            card = card.child(timeline_entry(s, clock, None, n, v, p));
+            if feed && f.second.text == format!("entries-{n}") {
+                card = card.child(open_history(f, v, n, p));
+            }
+        }
+        if count == 0 {
+            results = results.child(
+                label(
+                    if feed && !warnings.is_empty() {
+                        "No matches in available sources. Coverage incomplete."
+                    } else if feed {
+                        "No changes reported for these filters."
+                    } else if entries.is_empty() && matches!(f.section.as_str(), "" | "all") {
+                        "The cluster keeps no history for this resource."
+                    } else {
+                        "Nothing of this kind in the history."
+                    },
+                    13.,
+                    400.,
+                    p.sub,
+                )
+                .key("changes-empty")
+                .py(28.),
+            );
+        } else {
+            results = results.child(card);
+            if count > limit {
+                results = results.child(
+                    el().key(format!("changes-tail-{limit}"))
+                        .w_full()
+                        .h(1.)
+                        .on_visible(|s: &mut Workspace, visible, _| {
+                            if visible && s.panel.page == Changes {
+                                s.panel.changes.extra += CHUNK;
+                            }
+                        }),
+                );
+            }
+        }
     }
-    body.child(scroll_list(results))
+    body = body.child(scroll_list(results));
+    if feed {
+        body = body.child(statusbar(s, clock, p));
+    }
+    body
 }
 
 fn more(p: P) -> El {
@@ -483,6 +571,137 @@ mod tests {
     use super::*;
     use crate::tests::{click, settle, setup};
     use serde_json::json;
+
+    #[test]
+    fn feed_supersedes_stale_filters_and_rejects_mismatched_results() {
+        use crate::engine::Request;
+        let mut rt = setup("pods");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let read = || match rx.try_recv().expect("expected feed read") {
+            Request::Operation(id, path, None) => {
+                assert!(path.starts_with("changes/feed?cluster=demo%2Dwest&since="));
+                assert!(path.contains("&limit=1000"));
+                (id, path)
+            }
+            _ => panic!("expected GET"),
+        };
+        rt.update(|s, _| {
+            s.demo = false;
+            s.desk.tx = Some(tx.clone());
+            s.open_panel(Changes);
+            let (old, _) = read();
+            s.filter_changes(|feed| feed.source = "helm".into());
+            let (new, path) = read();
+            assert!(new != old && path.ends_with("&sources=helm"));
+            s.panel_response(old, Err("stale".into()));
+            assert!(s.panel.error.is_empty() && s.panel.data.is_null());
+            s.panel_response(
+                new,
+                Ok(json!({"cluster":"demo-west","entries":[],"warnings":["partial"]})),
+            );
+            assert_eq!(s.panel.data["warnings"][0], "partial");
+            s.panel_refresh();
+            let (refresh, _) = read();
+            assert_eq!(s.panel.data["warnings"][0], "partial");
+            s.panel_response(
+                refresh,
+                Ok(json!({"cluster":"demo-west","entries":[{"subject":{"cluster":"demo-east"}}]})),
+            );
+            assert!(!s.panel.error.is_empty() && list(&s.panel.data, "entries").is_empty());
+            s.freeze_changes();
+            let (frozen, path) = read();
+            assert!(path.contains("&until="));
+            s.panel_close();
+            s.panel_response(frozen, Ok(json!({"cluster":"demo-west","entries":[]})));
+            assert!(s.panel.page == Closed && s.panel.data.is_null());
+            assert!(rx.try_recv().is_err());
+        });
+    }
+
+    #[test]
+    fn feed_combines_filters_and_preserves_partial_coverage() {
+        let mut rt = setup("pods");
+        rt.update(|s, _| s.open_panel(Changes));
+        settle(&mut rt);
+        click(&mut rt, "changes-freeze");
+        let frozen = rt.state.panel.changes.feed.frozen;
+        assert!(frozen.is_some());
+        click(&mut rt, "changes-range-7d");
+        assert_eq!(list(&rt.state.panel.data, "entries").len(), 3);
+        for (field, n) in [
+            ("kind", 1),
+            ("category", 2),
+            ("source", 1),
+            ("namespace", 5),
+        ] {
+            click(&mut rt, &format!("changes-{field}"));
+            let option = format!("changes-{field}-option-{n}");
+            rt.update(|_, tx| tx.scroll_into_view(option.clone()));
+            settle(&mut rt);
+            click(&mut rt, &option);
+        }
+        let f = &rt.state.panel.changes.feed;
+        assert!(
+            f.frozen == frozen
+                && f.kind == "Deployment"
+                && f.category == "image"
+                && f.source == "replicaset"
+                && f.namespace == "shop"
+        );
+        assert_eq!(list(&rt.state.panel.data, "entries").len(), 1);
+        click(&mut rt, "changes-source");
+        click(&mut rt, "changes-source-option-3");
+        assert!(rt.find("changes-empty").is_some());
+        rt.update(|s, _| {
+            s.panel.data["warnings"] = json!(["Events unavailable"]);
+            s.panel.data["truncated"] = json!(true);
+        });
+        settle(&mut rt);
+        for expected in [
+            "Some sources could not be read: Events unavailable",
+            "Newest 1,000 changes · narrow the time range for more detail",
+            "No matches in available sources. Coverage incomplete.",
+        ] {
+            assert!(
+                rt.elements()
+                    .iter()
+                    .any(|e| !e.exiting && e.text.as_deref() == Some(expected)),
+                "{expected}"
+            );
+        }
+        click(&mut rt, "changes-freeze");
+        assert!(rt.state.panel.changes.feed.frozen.is_none());
+        assert_eq!(rt.state.panel.changes.feed.source, "helm");
+        assert!(rt.state.panel.pending.is_none() && rt.state.desk.tx.is_none());
+    }
+
+    #[test]
+    fn feed_scroll_reveals_remaining_rows() {
+        let mut rt = setup("pods");
+        rt.update(|s, _| {
+            s.open_panel(Changes);
+            let e = &s.panel.data["entries"][0];
+            s.panel.data["entries"] = Value::Array(
+                (0..CHUNK + 2)
+                    .map(|i| {
+                        let mut row = e.clone();
+                        row["id"] = json!(i.to_string());
+                        row
+                    })
+                    .collect(),
+            );
+        });
+        settle(&mut rt);
+        let tail = format!("changes-tail-{CHUNK}");
+        let last = format!("report-row-{}", CHUNK + 1);
+        assert!(rt.find(&last).is_none());
+        rt.update(|_, tx| tx.scroll_into_view(tail.clone()));
+        settle(&mut rt);
+        assert_eq!(rt.state.panel.changes.extra, CHUNK);
+        assert!(rt.find(&last).is_some());
+        assert!(rt.state.desk.tx.is_none());
+    }
+
     #[test]
     fn revision_controls_choose_base_layout_and_history_filters() {
         let mut rt = setup("pods");

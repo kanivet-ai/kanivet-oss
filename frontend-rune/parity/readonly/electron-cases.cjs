@@ -203,16 +203,27 @@ route('pods', 'compare', 'compare/ComparePage.tsx', (s) => {
     s(key + '-reset', sel, press(sel, start), key);
   }
   for (const side of ['A', 'B']) {
-    for (const src of ['Last applied', 'Live']) {
+    for (const src of ['Last applied', 'Helm', 'Live']) {
       const sel = '[aria-label="Source for ' + side + '"] button|' + src;
       s(
         'source-' + side + '-' + src.split(' ')[0],
         sel,
         press(sel, true),
-        'compare-' + (side === 'A' ? 0 : 1) + '-' + (src === 'Live' ? 'live' : 'last-applied'),
+        'compare-' + (side === 'A' ? 0 : 1) + '-' + (src === 'Last applied' ? 'last-applied' : src.toLowerCase()),
       );
+      if (src === 'Helm') {
+        const toggle = '.compare-toolbar button|Undeclared';
+        s('drift-' + side, toggle, press(toggle, true), 'includeUndeclared');
+        s('drift-' + side + '-reset', toggle, press(toggle, false), 'includeUndeclared');
+      }
     }
   }
+});
+
+route('detail', 'baseline', 'compare/CompareActions.tsx', (s) => {
+  s('open', 'button[title="More actions"]', exists('.header-overflow-menu:not([hidden])'), 'more');
+  s('choose', '.header-overflow-menu button[aria-label="Compare"]', exists('.ap-menu-item|Compare with…'), 'compare-resource');
+  s('other', '.ap-menu-item|Compare with…', n('.compare-picker-placeholder'), 'compare-with');
 });
 
 route('detail', 'inspector', 'detailView/shared/PropertyGroup.tsx', (s) => {
@@ -364,10 +375,11 @@ const sources = {
   'TabBar.tsx': ['shortcuts.show', 'shortcuts.open'],
   'common/ResourceControlsBar.tsx': ['filter.checkout', 'filter.clear'],
   'ResourceTable.tsx': ['compare.first', 'compare.second'],
+  'compare/CompareResourcePicker.tsx': plan.flatMap((r) => r.actions.map((a) => a.id)).filter((id) => id.startsWith('compare.source-')),
   'common/BulkActionsDropdown.tsx': ['compare.menu', 'compare.open'],
   'changes/ResourceHistory.tsx': ['inspector.timeline-Revisions', 'inspector.timeline-Edits', 'inspector.timeline-Events', 'inspector.timeline-All'],
   'changes/InspectorViewSwitch.tsx': ['inspector.History', 'inspector.Overview'],
-  'detailView/HeaderOverflow.tsx': ['inspector.more', 'inspector.hide', 'draft-explain.open', 'draft-optimize.open', 'draft-fix.open'],
+  'detailView/HeaderOverflow.tsx': ['baseline.open', 'inspector.more', 'inspector.hide', 'draft-explain.open', 'draft-optimize.open', 'draft-fix.open'],
   'common/TabContent.tsx': ['dock.logs', 'topology.open'],
   'ai/FixChooser.tsx': ['draft-fix.review', 'draft-fix.hide', 'draft-fix.ask', 'draft-fix.code', 'draft-fix.cancel'],
   'ai/ChatThread.tsx': ['chat.review', 'chat.hide', 'chat.detach'],

@@ -555,6 +555,8 @@
     ],
     "checks": {
       "compare-A": "+compare-cancel",
+      "compare-inspect-0": "inspected-name=auth-685b47d9-dlfch",
+      "compare-inspect-1": "inspected-name=cart-747d9755-rfrvk",
       "compare-B": "+compare-cancel",
       "swap": "firstSide=cart-747d9755-rfrvk",
       "includeStatus": "diff={\"includeStatus\": true}",
@@ -565,7 +567,79 @@
       "compare-0-last-applied": "+includeUndeclared",
       "compare-1-last-applied": "+includeUndeclared",
       "compare-0-helm": "sourceA=helm",
-      "compare-1-helm": "sourceB=helm"
+      "compare-1-helm": "sourceB=helm",
+      "compare-0-cluster": "+compare-choices",
+      "compare-0-namespace": "+compare-choices",
+      "compare-1-cluster": "+compare-choices",
+      "compare-1-namespace": "+compare-choices"
+    }
+  },
+  {
+    "name": "compare-namespace-1",
+    "scene": "pods",
+    "via": [
+      "check-0",
+      "check-1",
+      "bulk-actions",
+      "option-3",
+      "compare-1-namespace"
+    ],
+    "checks": {
+      "compare-match-0": "-compare-choices",
+      "compare-match-1": "-compare-choices",
+      "compare-match-2": "-compare-choices",
+      "compare-match-3": "-compare-choices",
+      "compare-match-4": "-compare-choices"
+    }
+  },
+  {
+    "name": "compare-cluster-1",
+    "scene": "pods",
+    "via": [
+      "check-0",
+      "check-1",
+      "bulk-actions",
+      "option-3",
+      "compare-1-cluster"
+    ],
+    "checks": {
+      "compare-match-0": "-compare-choices",
+      "compare-match-1": "-compare-choices",
+      "compare-match-2": "-compare-choices"
+    }
+  },
+  {
+    "name": "compare-namespace-0",
+    "scene": "pods",
+    "via": [
+      "check-0",
+      "check-1",
+      "bulk-actions",
+      "option-3",
+      "compare-0-namespace"
+    ],
+    "checks": {
+      "compare-match-0": "-compare-choices",
+      "compare-match-1": "-compare-choices",
+      "compare-match-2": "-compare-choices",
+      "compare-match-3": "-compare-choices",
+      "compare-match-4": "-compare-choices"
+    }
+  },
+  {
+    "name": "compare-cluster-0",
+    "scene": "pods",
+    "via": [
+      "check-0",
+      "check-1",
+      "bulk-actions",
+      "option-3",
+      "compare-0-cluster"
+    ],
+    "checks": {
+      "compare-match-0": "-compare-choices",
+      "compare-match-1": "-compare-choices",
+      "compare-match-2": "-compare-choices"
     }
   },
   {
@@ -719,11 +793,60 @@
       "more"
     ],
     "checks": {
-      "compare-resource": "page=Compare",
+      "compare-resource": "+compare-with",
       "draft-explain": "draft=Explain the YAML of Pod shop/checkout-api-756bc8fc45-qw6vz section by section, in plain language, and point out anything unusual or risky.",
       "draft-optimize": "draft=Review the CPU and memory requests/limits of Pod shop/checkout-api-756bc8fc45-qw6vz against its actual usage and recommend better values.",
       "draft-fix": "draft=Fix what is wrong with Pod shop/checkout-api-756bc8fc45-qw6vz.",
       "panel-close": "page=Closed"
+    }
+  },
+  {
+    "name": "compare-launch",
+    "scene": "detail",
+    "via": [
+      "more",
+      "compare-resource"
+    ],
+    "checks": {
+      "compare-with": "+compare-empty",
+      "compare-across": "contextB=demo-east"
+    }
+  },
+  {
+    "name": "compare-with",
+    "scene": "detail",
+    "via": [
+      "more",
+      "compare-resource",
+      "compare-with"
+    ],
+    "checks": {
+      "compare-1-live": "disabled",
+      "compare-1-helm": "disabled",
+      "compare-1-last-applied": "disabled",
+      "panel-refresh": "disabled",
+      "compare-0-cluster": "+compare-choices",
+      "compare-0-namespace": "+compare-choices",
+      "compare-1-cluster": "+compare-choices",
+      "compare-1-namespace": "+compare-choices"
+    }
+  },
+  {
+    "name": "compare-unscoped",
+    "scene": "detail",
+    "via": [
+      "more",
+      "compare-resource",
+      "compare-with",
+      "compare-1-namespace"
+    ],
+    "checks": {
+      "compare-match-0": "-compare-choices",
+      "compare-match-1": "-compare-choices",
+      "compare-match-2": "-compare-choices",
+      "compare-match-3": "-compare-choices",
+      "compare-match-4": "-compare-choices",
+      "compare-match-5": "-compare-choices"
     }
   },
   {
@@ -765,6 +888,20 @@
     "checks": {
       "fix-code": "fixMode=Some(Code)",
       "fix-draft": "+question"
+    }
+  },
+  {
+    "name": "fix-unsent",
+    "scene": "detail",
+    "via": [
+      "more",
+      "draft-fix",
+      "fix-proposal",
+      "fix-draft"
+    ],
+    "checks": {
+      "proposal-cancel": "has-proposal=false",
+      "proposal-reset": "disabled"
     }
   },
   {
@@ -870,7 +1007,8 @@
       "node-2": "graphSelection=Pod/shop/checkout-api-756bc8fc45-qw6vz",
       "neighbors-2": "graphCollapse=true",
       "zoom-out": "zoom=0.85",
-      "zoom-in": "zoom=1.18"
+      "zoom-in": "zoom=1.18",
+      "topo-search": "+topo-results"
     },
     "compact": {
       "scope-cluster": {
@@ -1033,13 +1171,302 @@
     }
   },
   {
-    "name": "close-Changes",
+    "name": "changes-feed",
     "scene": "pods",
     "via": [
       "Changes"
     ],
     "checks": {
-      "panel-close": "page=Closed"
+      "panel-close": "page=Closed",
+      "changes-freeze": "feed-frozen=true",
+      "changes-range-1h": "feed-range=0",
+      "changes-range-6h": "feed-range=1",
+      "changes-range-7d": "feed-range=3",
+      "changes-range-14d": "feed-range=4",
+      "changes-namespace": "feed-menu=Some(Namespace)",
+      "changes-kind": "feed-menu=Some(Kind)",
+      "changes-category": "feed-menu=Some(Category)",
+      "changes-source": "feed-menu=Some(Source)",
+      "report-row-0": "+changes-history-0",
+      "changes-resource-0": "feed-subject=checkout-api",
+      "changes-origin-0": "feed-subject=checkout-api-756bc8fc45",
+      "changes-ask-0": "page=Chat",
+      "changes-ask-1": "page=Chat"
+    }
+  },
+  {
+    "name": "changes-frozen",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "changes-freeze",
+      "changes-range-7d"
+    ],
+    "checks": {
+      "changes-range-24h": "feed-range=2",
+      "changes-freeze": "feed-frozen=false",
+      "report-row-2": "+changes-history-2",
+      "changes-resource-2": "feed-subject=checkout-api",
+      "changes-ask-2": "page=Chat"
+    }
+  },
+  {
+    "name": "changes-older",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "changes-range-7d",
+      "report-row-2"
+    ],
+    "checks": {
+      "changes-history-2": "context=true"
+    }
+  },
+  {
+    "name": "changes-retry",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "@stale-feed"
+    ],
+    "checks": {
+      "changes-retry": "error=",
+      "panel-refresh": "error=",
+      "changes-freeze": "feed-frozen=true"
+    }
+  },
+  {
+    "name": "changes-namespace",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "changes-namespace"
+    ],
+    "checks": {
+      "changes-namespace-option-1": "feed-namespace=default",
+      "changes-namespace-option-2": "feed-namespace=kube-system",
+      "changes-namespace-option-3": "feed-namespace=monitoring",
+      "changes-namespace-option-4": "feed-namespace=platform",
+      "changes-namespace-option-5": "feed-namespace=shop"
+    }
+  },
+  {
+    "name": "changes-reset-namespace",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "changes-namespace",
+      "changes-namespace-option-1",
+      "changes-namespace"
+    ],
+    "checks": {
+      "changes-namespace-option-0": "feed-namespace=",
+      "changes-namespace": "feed-menu=None"
+    }
+  },
+  {
+    "name": "changes-kind",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "changes-kind"
+    ],
+    "checks": {
+      "changes-kind-option-1": "feed-kind=Deployment",
+      "changes-kind-option-2": "feed-kind=HelmRelease"
+    }
+  },
+  {
+    "name": "changes-reset-kind",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "changes-kind",
+      "changes-kind-option-1",
+      "changes-kind"
+    ],
+    "checks": {
+      "changes-kind-option-0": "feed-kind=",
+      "changes-kind": "feed-menu=None"
+    }
+  },
+  {
+    "name": "changes-category",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "changes-category"
+    ],
+    "checks": {
+      "changes-category-option-1": "feed-category=rollout",
+      "changes-category-option-2": "feed-category=image",
+      "changes-category-option-3": "feed-category=env",
+      "changes-category-option-4": "feed-category=config",
+      "changes-category-option-5": "feed-category=resources",
+      "changes-category-option-6": "feed-category=restart",
+      "changes-category-option-7": "feed-category=sync",
+      "changes-category-option-8": "feed-category=created"
+    }
+  },
+  {
+    "name": "changes-reset-category",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "changes-category",
+      "changes-category-option-1",
+      "changes-category"
+    ],
+    "checks": {
+      "changes-category-option-0": "feed-category=",
+      "changes-category": "feed-menu=None"
+    }
+  },
+  {
+    "name": "changes-source",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "changes-source"
+    ],
+    "checks": {
+      "changes-source-option-1": "feed-source=replicaset",
+      "changes-source-option-2": "feed-source=controllerrevision",
+      "changes-source-option-3": "feed-source=helm",
+      "changes-source-option-4": "feed-source=argocd",
+      "changes-source-option-5": "feed-source=flux"
+    }
+  },
+  {
+    "name": "changes-reset-source",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "changes-source",
+      "changes-source-option-1",
+      "changes-source"
+    ],
+    "checks": {
+      "changes-source-option-0": "feed-source=",
+      "changes-source": "feed-menu=None"
+    }
+  },
+  {
+    "name": "changes-expanded",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "report-row-0"
+    ],
+    "checks": {
+      "changes-history-0": "context=true",
+      "report-row-0": "-changes-history-0"
+    }
+  },
+  {
+    "name": "changes-history",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "report-row-0",
+      "changes-history-0"
+    ],
+    "checks": {
+      "changes-feed": "context=false",
+      "report-revisions": "section=revisions",
+      "report-edits": "section=edits",
+      "report-events": "section=events",
+      "report-row-0": "feed-target=Some(0)",
+      "report-row-1": "feed-target=Some(1)",
+      "changes-ask-2": "page=Chat",
+      "changes-ask-4": "page=Chat"
+    }
+  },
+  {
+    "name": "changes-reset-history",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "report-row-0",
+      "changes-history-0",
+      "report-revisions"
+    ],
+    "checks": {
+      "report-all": "section=all"
+    }
+  },
+  {
+    "name": "changes-revision",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "report-row-0",
+      "changes-history-0",
+      "report-row-0"
+    ],
+    "checks": {
+      "revision-close": "-revision-diff",
+      "revision-unified": "feed-unified=true",
+      "revision-baseline": "+revision-none"
+    }
+  },
+  {
+    "name": "changes-unified",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "report-row-0",
+      "changes-history-0",
+      "report-row-0",
+      "revision-unified"
+    ],
+    "checks": {
+      "revision-split": "feed-unified=false"
+    }
+  },
+  {
+    "name": "changes-baseline",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "report-row-0",
+      "changes-history-0",
+      "report-row-0",
+      "revision-baseline"
+    ],
+    "checks": {
+      "revision-none": "feed-base=None",
+      "revision-baseline": "-revision-none"
+    }
+  },
+  {
+    "name": "changes-revision-only",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "report-row-0",
+      "changes-history-0",
+      "report-row-0",
+      "revision-baseline",
+      "revision-none",
+      "revision-baseline"
+    ],
+    "checks": {
+      "revision-choose-1": "feed-base=Some(1)"
+    }
+  },
+  {
+    "name": "changes-older-base",
+    "scene": "pods",
+    "via": [
+      "Changes",
+      "report-row-0",
+      "changes-history-0",
+      "report-row-1",
+      "revision-baseline"
+    ],
+    "checks": {
+      "revision-choose-0": "feed-base=Some(0)"
     }
   },
   {

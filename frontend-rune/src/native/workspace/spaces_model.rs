@@ -2,6 +2,15 @@
 use super::{Page, Stage, TextEdit, Value, Workspace, json, val};
 use rune_kit::diff::{DiffMode, DiffState, FileDiff, LineKind, LineRef, Side};
 use std::collections::{BTreeMap, BTreeSet};
+#[path = "spaces_preview.rs"]
+pub mod files;
+
+#[derive(Default)]
+pub struct SessionState {
+    // Editing the field must not move the selection before Enter.
+    pub draft: TextEdit,
+    pub menu: bool,
+}
 
 #[derive(Default, Copy, Clone, PartialEq, Eq, Debug)]
 pub enum View {
@@ -121,6 +130,7 @@ pub struct Review {
     pub previous_filter: Option<TextEdit>,
     pub list_width: f32,
     pub comparison_width: f32,
+    pub files_width: f32,
     pub manual_layout: bool,
     pub title: String,
     pub commit: String,
@@ -128,6 +138,7 @@ pub struct Review {
     pub cursor: usize,
     pub revisions: Vec<[String; 4]>,
     pub preview: Preview,
+    pub wrap_override: Option<bool>,
     pub unified: bool,
     pub suggestions: Vec<Value>,
     pub dismissed: BTreeSet<String>,
@@ -136,6 +147,8 @@ pub struct Review {
 
 #[derive(Default)]
 pub struct Preview {
+    pub image: Option<rune::Image>,
+    pub size: Option<u64>,
     pub notice: String,
     pub partial_patch: bool,
     pub text: String,
@@ -164,9 +177,8 @@ impl Preview {
             .collect()
     }
     pub fn markdown(&self, path: &str) -> bool {
-        let path = path.to_ascii_lowercase();
-        (path.ends_with(".md") || path.ends_with(".markdown") || path.ends_with(".mdx"))
-            && self.text.len() < 200_000
+        files::language(path) == "Markdown"
+            && self.text.encode_utf16().take(200_000).count() < 200_000
     }
     pub fn mode(&mut self, unified: bool) {
         self.diff.set_mode(if unified {
@@ -176,6 +188,7 @@ impl Preview {
         });
     }
     pub(super) fn load(&mut self, view: View, path: &str, v: &Value, unified: bool) {
+        self.size = v["size"].as_u64();
         self.notice = val(v, "notice").to_owned();
         if !self.notice.is_empty() {
             return;
@@ -195,7 +208,7 @@ impl Preview {
             return;
         };
         if view == View::Files {
-            self.wrap = self.markdown(path) || path.ends_with(".txt");
+            self.wrap = matches!(files::language(path), "Markdown" | "Plain text");
             self.text = new;
             return;
         }
@@ -730,9 +743,24 @@ impl Workspace {
             }
             return;
         }
+        if value.get("image").is_some() {
+            if r.view == View::Files
+                && let Some(entry) = r.selected_entry()
+            {
+                let path = entry.path.clone();
+                r.preview
+                    .load_image(self.space_images.as_ref(), &r.address, &path, &value);
+            }
+            return;
+        }
         if let Some(entry) = r.selected_entry() {
             let path = entry.path.clone();
             r.preview.load(r.view, &path, &value, r.unified);
+            if r.view == View::Files
+                && let Some(wrap) = r.wrap_override
+            {
+                r.preview.wrap = wrap;
+            }
         } else {
             r.list(&value);
             if matches!(r.view, View::Working | View::Commit)

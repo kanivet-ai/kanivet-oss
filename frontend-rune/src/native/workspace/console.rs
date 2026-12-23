@@ -18,6 +18,23 @@ pub struct Terminal {
     pub find: Option<search::Find>,
 }
 impl Terminal {
+    #[cfg(test)]
+    pub(super) fn space_fixture(address: &str) -> (Self, std::sync::mpsc::Receiver<Input>) {
+        let (input, rx) = sync_channel(32);
+        (
+            Self {
+                id: 7,
+                parser: Self::buffer(Page::Spaces),
+                status: "Connected".into(),
+                ready: true,
+                container: address.to_owned(),
+                input,
+                find: None,
+            },
+            rx,
+        )
+    }
+
     // Match the history searchable in TerminalManager and in Spaces' defaults.
     fn buffer(page: Page) -> vt100::Parser {
         let history = if page == Page::Spaces { 20_000 } else { 10_000 };
@@ -89,6 +106,11 @@ impl Terminal {
             }
             return true;
         }
+        self.screen_key(e)
+    }
+
+    // Spaces reserves Ctrl+Shift+F for search and leaves Ctrl+F to the program.
+    pub(super) fn screen_key(&mut self, e: &rune::KeyEvent) -> bool {
         if !self.ready {
             return false;
         }

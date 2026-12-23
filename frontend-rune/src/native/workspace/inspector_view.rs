@@ -7,7 +7,7 @@ mod container_env;
 #[path = "inspector_charts.rs"]
 mod inspector_charts;
 #[path = "inspector_history_view.rs"]
-mod inspector_history_view;
+pub(super) mod inspector_history_view;
 #[path = "inspector_images.rs"]
 mod inspector_images;
 #[path = "inspector_network_view.rs"]

@@ -101,6 +101,9 @@ mod node_actions_view;
 fn actions_menu(s: &Workspace, p: P, w: f32, h: f32) -> El {
     use actions::ResourcePrompt;
     let f = &s.panel;
+    if f.comparison.baselines.open {
+        return selection_view::launch_menu(s, p, w, h);
+    }
     let kind = f.kind();
     let workload = matches!(
         kind,
@@ -117,8 +120,9 @@ fn actions_menu(s: &Workspace, p: P, w: f32, h: f32) -> El {
         area(key, title, p)
             .role("menuitem")
             .w_full()
-            .h(26.)
-            .border(0.5, p.line)
+            .h(27.)
+            .hover_fill(if p.dark { rgb(0x38383a) } else { rgb(0xf4f4f4) })
+            .border(0.5, if p.dark { rgb(0x4a4a4c) } else { p.line })
             .px(8.)
             .gap(6.)
             .child(pic(icon, 13., if danger { p.red } else { p.blue }))
@@ -126,13 +130,14 @@ fn actions_menu(s: &Workspace, p: P, w: f32, h: f32) -> El {
     };
     let mut list = col()
         .w_full()
-        .gap(2.)
+        .gap(1.)
         .child(
             entry("delete", "Delete", &i::BULK_DELETE, true)
                 .on_press(|s: &mut Workspace| s.open_panel(Delete)),
         )
         .child(
             entry("compare-resource", "Compare", &i::BULK_COMPARE, false)
+                .on_layout(|s: &mut Workspace, rect| s.panel.comparison.baselines.anchor = rect)
                 .on_press(|s: &mut Workspace| s.compare_inspected()),
         );
     let mut count = 2;
@@ -224,7 +229,7 @@ fn actions_menu(s: &Workspace, p: P, w: f32, h: f32) -> El {
         .padding(4.)
         .radius(8.)
         .fill(p.card)
-        .border(1., p.line)
+        .border(1., if p.dark { rgb(0x424244) } else { p.line })
         .box_shadow(rune::Shadow {
             y: 8.,
             blur: 24.,
@@ -239,11 +244,14 @@ fn actions_menu(s: &Workspace, p: P, w: f32, h: f32) -> El {
                 .child(list),
         );
     // Keep the trigger clickable inside the modal. Outside clicks and Escape dismiss it too.
+    let hover = if p.dark { rgb(0x38383a) } else { rgb(0xf4f4f4) };
     let close = area("panel-close", "More actions", p)
         .size(bw, bh)
         .px(8.)
         .gap(6.)
-        .fill(p.hover)
+        .fill(hover)
+        .hover(hover)
+        .border(0.5, if p.dark { rgb(0x424244) } else { p.line })
         .child(pic(&i::MORE, 13., p.blue))
         .child(label("More", 12., 500., p.fg))
         .on_press(|s: &mut Workspace| {
@@ -1010,8 +1018,10 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
             .is_some_and(|(_, stage)| stage == actions::Stage::Read)
     {
         chat_view::body(s, p)
-    } else if matches!(f.page, FinOps | Rightsizing | Upgrade | Certificates)
-        || (matches!(f.page, Changes | Incidents) && !f.data.is_null())
+    } else if matches!(
+        f.page,
+        FinOps | Rightsizing | Upgrade | Certificates | Changes
+    ) || (f.page == Incidents && !f.data.is_null())
     {
         reports::render(s, p)
     } else if f.page == Argo && f.argo.preview && f.argo.review.is_none() {

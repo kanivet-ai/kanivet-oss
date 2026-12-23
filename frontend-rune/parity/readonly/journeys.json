@@ -137,9 +137,20 @@
     ["compare.inline", "inline", "inline=true"],
     ["compare.inline-reset", "inline", "inline=false"],
     ["compare.source-A-Last", "compare-0-last-applied", "sourceA=last-applied"],
+    ["compare.source-A-Helm", "compare-0-helm", "sourceA=helm"],
+    ["compare.drift-A", "includeUndeclared", "option-includeUndeclared=true"],
+    ["compare.drift-A-reset", "includeUndeclared", "option-includeUndeclared=false"],
     ["compare.source-A-Live", "compare-0-live", "sourceA=live"],
     ["compare.source-B-Last", "compare-1-last-applied", "sourceB=last-applied"],
+    ["compare.source-B-Helm", "compare-1-helm", "sourceB=helm"],
+    ["compare.drift-B", "includeUndeclared", "option-includeUndeclared=true"],
+    ["compare.drift-B-reset", "includeUndeclared", "option-includeUndeclared=false"],
     ["compare.source-B-Live", "compare-1-live", "sourceB=live"]
+  ]},
+  {"name": "baseline", "scene": "detail", "steps": [
+    ["baseline.open", "more", "page=Actions"],
+    ["baseline.choose", "compare-resource", "+compare-with"],
+    ["baseline.other", "compare-with", "+compare-empty"]
   ]},
   {"name": "inspector", "scene": "detail", "steps": [
     ["inspector.Labels-toggle", "labels", "fold-labels=true"],

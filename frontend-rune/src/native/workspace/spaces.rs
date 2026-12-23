@@ -4,6 +4,8 @@ use super::*;
 use serde_json::json;
 #[path = "spaces_review.rs"]
 mod review;
+#[path = "spaces_session.rs"]
+mod session;
 use actions::spaces_model::View;
 
 fn choose_machine(s: &mut Workspace, machine: &str) {
@@ -28,15 +30,8 @@ pub(super) fn render(s: &Workspace, p: P, mut body: El) -> El {
     if f.space.review.is_open() {
         return review::repository(s, p, body);
     }
-    if f.console.is_some() {
-        return body
-            .child(
-                button("detach-space", "Detach", p).on_press(|s: &mut Workspace| {
-                    s.panel.console = None;
-                    s.panel_load()
-                }),
-            )
-            .child(terminal_view::render(s, p));
+    if let Some(t) = &f.console {
+        return body.child(session::pane(s, t, p));
     }
     if !f.first.text.is_empty() {
         let title = if f.kind().is_empty() {
@@ -137,14 +132,16 @@ pub(super) fn render(s: &Workspace, p: P, mut body: El) -> El {
                         .on_edit(|s: &mut Workspace| &mut s.panel.doc),
                 )
                 .child(
-                    button("space-program", program, p).on_press(|s: &mut Workspace| {
-                        s.panel.space.select_machine = false;
-                        if s.panel.space.programs["programs"].is_array() {
-                            s.panel.space.chooser = !s.panel.space.chooser;
-                        } else {
-                            s.space_programs()
-                        }
-                    }),
+                    session::program_button("space-program", &form.program, program, p).on_press(
+                        |s: &mut Workspace| {
+                            s.panel.space.select_machine = false;
+                            if s.panel.space.programs["programs"].is_array() {
+                                s.panel.space.chooser = !s.panel.space.chooser;
+                            } else {
+                                s.space_programs()
+                            }
+                        },
+                    ),
                 )
                 .child(button("space-agents", "Find agents", p).on_press(Workspace::space_programs))
                 .child(
@@ -187,22 +184,18 @@ pub(super) fn render(s: &Workspace, p: P, mut body: El) -> El {
     }
     if form.chooser {
         let agents = list(&form.programs, "programs");
-        let mut options =
-            col()
+        let mut options = col().w_full().gap(4.).child(
+            session::program_button("space-shell", "shell", "Shell", p)
                 .w_full()
-                .gap(4.)
-                .child(
-                    button("space-shell", "Shell", p)
-                        .w_full()
-                        .on_press(|s: &mut Workspace| {
-                            s.panel.space.program.clear();
-                            s.panel.space.chooser = false;
-                        }),
-                );
+                .on_press(|s: &mut Workspace| {
+                    s.panel.space.program.clear();
+                    s.panel.space.chooser = false;
+                }),
+        );
         for a in agents {
             let id = val(a, "id").to_owned();
             options = options.child(
-                button(&format!("space-agent-{id}"), val(a, "name"), p)
+                session::program_button(&format!("space-agent-{id}"), &id, val(a, "name"), p)
                     .w_full()
                     .on_press(move |s: &mut Workspace| {
                         s.panel.space.program = id.clone();
@@ -334,13 +327,14 @@ pub(super) fn render(s: &Workspace, p: P, mut body: El) -> El {
                         .h(46.)
                         .px(8.)
                         .gap(10.)
+                        .child(session::program_icon(val(t, "program"), p))
                         .child(
                             col()
                                 .min_w(0.)
                                 .grow(1.)
                                 .child(label(&title, 13., 500., p.fg).help(title.clone()))
                                 .child(
-                                    label(val(t, "cwd"), 12., 400., p.sub)
+                                    label(session::short_path(val(t, "cwd")), 12., 400., p.sub)
                                         .help(val(t, "cwd").to_owned()),
                                 ),
                         )

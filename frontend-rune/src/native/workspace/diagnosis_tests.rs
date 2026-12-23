@@ -130,6 +130,27 @@ fn sheet_fix_review_and_compact_return() {
 }
 
 #[test]
+fn sheet_cancel_edited_proposal_recovers_unsent_reply() {
+    let mut rt = fixture_chat();
+    rt.set_viewport((900., 560.), 1.);
+    settle(&mut rt);
+    input(&mut rt, "question", "Keep this reply");
+    let id = rt.state.operation_id;
+    reveal(&mut rt, "diagnosis-fix");
+    click(&mut rt, "fix-proposal");
+    reveal(&mut rt, "fix-draft");
+    assert!(rt.state.panel.proposal_draft.is_some());
+    click(&mut rt, "detach");
+    assert!(rt.state.panel.target.is_null() && draft_error(&rt.state).is_none());
+    input(&mut rt, "question", " More detail");
+    click(&mut rt, "proposal-cancel");
+    assert!(rt.state.panel.diagnosis);
+    assert_eq!(rt.state.panel.first.text, "Keep this reply");
+    assert!(rt.state.panel.pending.is_none() && rt.state.desk.tx.is_none());
+    assert_eq!(rt.state.operation_id, id);
+}
+
+#[test]
 fn sheet_running_and_stale_links() {
     let mut rt = fixture_chat();
     rt.update(|s, _| {

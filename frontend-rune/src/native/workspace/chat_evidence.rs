@@ -1,7 +1,8 @@
 //! Render structured chat responses from the existing Ask engine. All response
 //! fields are untrusted text. A proposal preview never runs a patch.
 use super::*;
-use rune_kit::diff::{DiffMode, DiffState, DiffView, FileDiff};
+use actions::chat_proposals as proposals;
+use rune_kit::diff::DiffView;
 
 fn paragraph(value: impl Into<String>, ink: Color) -> El {
     text(value.into())
@@ -19,6 +20,16 @@ fn color(severity: &str, p: P) -> Color {
     }
 }
 pub(super) fn reference(f: &Panel, key: &str, v: &Value, p: P) -> El {
+    resource_chip(f, key, v, p, None)
+}
+
+fn resource_chip(
+    f: &Panel,
+    key: &str,
+    v: &Value,
+    p: P,
+    review: Option<((usize, usize), Rc<()>)>,
+) -> El {
     let ns = val(v, "namespace");
     let title = format!(
         "{} {}{}{}",
@@ -36,9 +47,15 @@ pub(super) fn reference(f: &Panel, key: &str, v: &Value, p: P) -> El {
     } else {
         actions::health_state::resource_link(v).filter(|_| same)
     };
-    let Some(link) = resource else {
-        return paragraph(title, p.sub);
+    let Some(mut link) = resource else {
+        return paragraph(inline::display(&title), p.sub);
     };
+    if review.is_some() && !val(v, "reviewedUid").is_empty() {
+        link.uid = val(v, "reviewedUid").into();
+        if !link.valid() {
+            return paragraph(inline::display(&title), p.sub);
+        }
+    }
     let cluster = f.cluster.clone();
     let focus = f.focus.clone();
     area(key, &title, p)
@@ -47,6 +64,11 @@ pub(super) fn reference(f: &Panel, key: &str, v: &Value, p: P) -> El {
         .fill(p.ctrl)
         .child(label(&title, 12., 500., p.blue).help(title.clone()))
         .on_press(move |s: &mut Workspace| {
+            if let Some((pos, token)) = &review
+                && !proposals::current(s, *pos, token)
+            {
+                return;
+            }
             inline::open(s, &cluster, &focus, link.clone());
         })
         .disabled(
@@ -203,133 +225,218 @@ fn status(state: &str, p: P) -> (&'static str, Color) {
         _ => ("Unknown", p.dim),
     }
 }
+fn proposal_message(key: &str, message: &str, p: P) -> El {
+    paragraph(message, p.red)
+        .key(format!("{key}-error"))
+        .radius(8.)
+        .px(10.)
+        .py(8.)
+        .fill(p.red.alpha(0.10))
+}
+
 pub(super) fn proposal(s: &Workspace, idx: usize, i: usize, v: &Value, p: P) -> El {
     let f = &s.panel;
+    let pos = (idx, i);
     let key = format!("chat-proposal-{idx}-{i}");
-    let (caption, ink) = status(val(v, "status"), p);
+    let Some(card) = proposals::card(s, pos) else {
+        return proposal_message(
+            &key,
+            "Review unavailable for this conversation or cluster.",
+            p,
+        );
+    };
+    if let Some(error) = card.identity_error(s) {
+        return proposal_message(&key, error, p);
+    }
+    let state = val(v, "status");
+    let (caption, ink) = status(state, p);
+    let accent = if state == "applied" {
+        p.green
+    } else {
+        rgb(if p.dark { 0xbf5af2 } else { 0xaf52de })
+    };
+    let badge = row()
+        .key(format!("{key}-status"))
+        .h(18.)
+        .px(7.)
+        .center()
+        .radius(5.)
+        .fill(
+            if matches!(
+                state,
+                "proposed" | "dry-run-ok" | "dry-run-failed" | "apply-failed" | "applied"
+            ) {
+                ink.alpha(if p.dark { 0.16 } else { 0.12 })
+            } else {
+                p.ctrl
+            },
+        )
+        .child(label(caption, 11., 600., ink));
+
     let mut body = col()
-        .key(key.clone())
-        .w_full()
-        .gap(7.)
-        .padding(10.)
-        .radius(9.)
-        .border(1., p.line)
-        .fill(p.card)
+        .min_w(0.)
+        .grow(1.)
+        .gap(8.)
+        .pl(9.)
+        .pr(12.)
+        .py(10.)
         .child(
             row()
                 .w_full()
-                .gap(6.)
-                .child(label("Change to the live cluster", 12., 600., p.fg))
+                .center_y()
+                .gap(8.)
+                .child(
+                    label("Change to the live cluster", 12.5, 600., p.fg).help(f.cluster.clone()),
+                )
                 .child(space())
-                .child(label(caption, 12., 600., ink)),
-        )
-        .child(paragraph(&f.cluster, p.sub));
-    if !val(v, "reviewedCluster").is_empty() && v["reviewedCluster"] != f.cluster {
-        return body.child(paragraph("The reviewed cluster has changed.", p.red));
+                .child(badge),
+        );
+    let hidden = proposals::secret(v);
+    let mut target = row().w_full().center_y().gap(6.).child(resource_chip(
+        f,
+        &format!("{key}-target"),
+        v,
+        p,
+        Some((pos, card.token.clone())),
+    ));
+    if !hidden && !val(v, "summary").is_empty() {
+        target = target.child(
+            text(inline::display(val(v, "summary")))
+                .wrap()
+                .min_w(0.)
+                .grow(1.)
+                .font(TextStyle::new(12., 400.).lh(18.))
+                .color(p.sub),
+        );
     }
-    body = body.child(reference(f, &format!("{key}-target"), v, p));
-    if !val(v, "summary").is_empty() {
-        body = body.child(paragraph(val(v, "summary"), p.fg))
-    }
+    body = body.child(target);
     if !val(v, "reviewedUid").is_empty() {
-        let id = format!("{key}-identity");
-        let open = f.chat_expanded.contains(&id);
-        let caption = format!("Reviewed identity · version {}", val(v, "reviewedVersion"));
+        let open = card.expanded;
+        let token = card.token.clone();
+        let caption = format!(
+            "Reviewed identity · version {}",
+            inline::display(val(v, "reviewedVersion"))
+        );
         body = body.child(
-            area(id.clone(), &caption, p)
-                .h(23.)
+            area(format!("{key}-identity"), &caption, p)
+                .w_full()
+                .h(17.25)
                 .gap(4.)
-                .child(pic(if open { &i::DOWN } else { &i::RIGHT }, 12., p.sub))
-                .child(label(caption, 11.5, 500., p.sub))
-                .on_press(move |s: &mut Workspace| {
-                    let set = &mut s.panel.chat_expanded;
-                    if !set.remove(&id) {
-                        set.insert(id.clone());
-                    }
-                }),
+                .child(pic(if open { &EXPANDED } else { &DISCLOSURE }, 10., p.fg))
+                .child(label(caption, 11.5, 400., p.fg))
+                .on_press(move |s: &mut Workspace| proposals::toggle(s, pos, &token, true)),
         );
         if open {
             body = body.child(
                 paragraph(
-                    format!("{} · UID {}", f.cluster, val(v, "reviewedUid")),
+                    format!(
+                        "{} · UID {}",
+                        f.cluster,
+                        inline::display(val(v, "reviewedUid"))
+                    ),
                     p.sub,
                 )
                 .key(format!("{key}-uid")),
-            )
-        }
-    }
-    if v["kind"] == "Secret" {
-        body = body.child(paragraph("Secret values are hidden.", p.sub))
-    } else {
-        let patch = serde_json::to_string_pretty(&v["patch"]).unwrap_or_default();
-        let kind = v["patchType"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("merge");
-        let before = val(v, "before");
-        let after = val(v, "after");
-        if !after.is_empty() && v["before"].is_string() {
-            let identity = (f.focus.clone(), idx, i, val(v, "id").to_owned());
-            let opened = f.chat_diff_key.as_ref() == Some(&identity);
-            let name = if opened {
-                "Show patch"
-            } else {
-                "Show YAML diff"
-            };
-            let original = before.to_owned();
-            let modified = after.to_owned();
-            body = body.child(button(&format!("{key}-diff"), name, p).on_press(
-                move |s: &mut Workspace| {
-                    let f = &mut s.panel;
-                    f.chat_diff_key = None;
-                    f.chat_diff = DiffState::default();
-                    if !opened && f.focus == identity.0 {
-                        f.chat_diff = DiffState::new(vec![FileDiff::from_texts(
-                            "proposal.yaml",
-                            &original,
-                            &modified,
-                        )]);
-                        f.chat_diff.set_mode(DiffMode::Unified);
-                        f.chat_diff_key = Some(identity.clone());
-                    }
-                },
-            ));
-            if opened {
-                let diff = DiffView::new(
-                    |s: &Workspace| &s.panel.chat_diff,
-                    |s: &mut Workspace| &mut s.panel.chat_diff,
-                )
-                .key("chat-proposal-yaml")
-                .scroll_bar(true)
-                .header_height(0.)
-                .sticky_headers(false)
-                .build(s, &Kit::neutral(p.dark));
-                body = body.child(col().w_full().h(210.).fill(p.bg).child(diff));
-            }
-        }
-        if !f.chat_diff_key.as_ref().is_some_and(|(focus, a, b, id)| {
-            focus == &f.focus && *a == idx && *b == i && id == val(v, "id")
-        }) {
-            body = body.child(
-                col()
-                    .w_full()
-                    .max_h(190.)
-                    .scroll(ScrollSpec::default())
-                    .child(paragraph(format!("{kind} patch\n{patch}"), p.sub)),
             );
         }
     }
-    if !val(v, "error").is_empty() {
-        body = body.child(paragraph(
-            "The proposed change could not be validated.",
-            p.red,
-        ))
+
+    if hidden {
+        body = body.child(paragraph("Secret values are hidden.", p.sub));
+    } else {
+        if card.has_diff() && !card.show_patch {
+            let read = card.token.clone();
+            let edit = card.token.clone();
+            let diff = DiffView::new(
+                move |s: &Workspace| s.panel.proposals.diff(pos, &read),
+                move |s: &mut Workspace| s.panel.proposals.diff_mut(pos, &edit),
+            )
+            .key(format!("{key}-yaml"))
+            .scroll_bar(true)
+            .code_font(TextStyle::new(11.5, 400.).mono().lh(17.))
+            .header_height(0.)
+            .sticky_headers(false)
+            .build(s, &Kit::neutral(p.dark));
+            body = body.child(
+                col()
+                    .w_full()
+                    .h(220.)
+                    .fill(p.bg)
+                    .clip_rounded(8.)
+                    .box_shadow(hairline(p, 0.12))
+                    .child(diff),
+            );
+        } else {
+            let kind = v["patchType"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("merge");
+            let patch = serde_json::to_string_pretty(&v["patch"]).unwrap_or_default();
+            let code = inline::display(&format!("{kind} patch:\n{patch}"));
+            body = body.child(
+                col()
+                    .w_full()
+                    .max_h(180.)
+                    .scroll(ScrollSpec::default())
+                    .fill(p.ctrl)
+                    .radius(8.)
+                    .px(10.)
+                    .py(8.)
+                    .child(
+                        text(code)
+                            .key(format!("{key}-patch"))
+                            .w_full()
+                            .wrap()
+                            .selectable(true)
+                            .font(TextStyle::new(11., 400.).mono().lh(17.6))
+                            .color(p.fg),
+                    ),
+            );
+        }
+        if card.has_diff() {
+            let name = if card.show_patch {
+                "Show YAML diff"
+            } else {
+                "Show patch"
+            };
+            let token = card.token.clone();
+            body = body.child(
+                area(format!("{key}-diff"), name, p)
+                    .center()
+                    .px(9.)
+                    .h(24.)
+                    .fill(p.ctrl)
+                    .child(label(name, 11.5, 500., p.fg))
+                    .on_press(move |s: &mut Workspace| proposals::toggle(s, pos, &token, false)),
+            );
+        }
     }
-    body.child(paragraph(
-        "Review only. This preview cannot run or apply a patch.",
-        p.dim,
-    ))
+    if !val(v, "error").is_empty() || matches!(state, "dry-run-failed" | "apply-failed") {
+        let message = if state == "apply-failed" {
+            "The cluster change could not be applied."
+        } else {
+            "The proposed change could not be validated."
+        };
+        body = body.child(proposal_message(&key, message, p));
+    }
+    if !matches!(state, "applied" | "rejected") {
+        body = body.child(paragraph(
+            "Review only. This preview cannot run or apply a patch.",
+            p.dim,
+        ));
+    }
+    row()
+        .key(key)
+        .w_full()
+        .radius(10.)
+        .fill(p.card)
+        .box_shadow(tab_shadow(true, p))
+        .clip_rounded(10.)
+        .opacity(if state == "rejected" { 0.6 } else { 1. })
+        .child(el().w(3.).fill(accent))
+        .child(body)
 }
+
 pub(super) fn render(s: &Workspace, mut turn: El, m: &Value, idx: usize, p: P) -> El {
     if m["role"] != "assistant" {
         return turn;
@@ -393,23 +500,45 @@ mod tests {
         m["role"] = json!("user");
         assert_eq!(clean(&m), text);
     }
+    fn reviewed() -> Value {
+        json!({"id":"one","kind":"Deployment","name":"api","namespace":"shop",
+            "status":"dry-run-ok","reviewedCluster":"demo-west","reviewedUid":"uid-01",
+            "reviewedVersion":"4","before":"replicas: 2","after":"replicas: 3",
+            "patch":{"spec":{"replicas":3}}})
+    }
+
+    fn load(rt: &mut rune::Runtime<Workspace>, proposals: Value) {
+        rt.update(|s, _| {
+            assert!(s.demo && s.desk.tx.is_none() && s.panel.pending.is_none());
+            s.panel.focus = "thread".into();
+            s.panel.first = TextEdit::default();
+            s.panel.pending = Some((11, actions::Stage::Read));
+            s.panel_response(
+                11,
+                Ok(json!({"chat":{"id":"thread","cluster":"demo-west",
+                "mode":"ask","noMcp":true,"messages":[{"role":"assistant","id":"a1",
+                "status":"done","proposals":proposals}]}})),
+            );
+        });
+        settle(rt);
+    }
+
     #[test]
     fn review_identity_and_diff_without_dispatch() {
         let mut rt = setup("detail");
         click(&mut rt, "ask");
-        rt.update(|s,_|{
-            let f=&mut s.panel;
-            f.focus="thread".into();f.first=TextEdit::default();
-            f.data["chat"]=json!({"id":"thread","messages":[{"role":"assistant","status":"done","proposals":[{"id":"one","kind":"Deployment","name":"api","namespace":"shop","status":"dry-run-ok","reviewedUid":"uid-01","reviewedVersion":"4","before":"replicas: 2","after":"replicas: 3","patch":{"spec":{"replicas":3}}}]}]});
-        });
-        settle(&mut rt);
+        load(&mut rt, json!([reviewed()]));
         let id = rt.state.operation_id;
+        assert!(rt.find("chat-proposal-0-0-yaml").is_some());
+        assert!(rt.find("chat-proposal-0-0-target").is_some());
+        assert!(rt.find("chat-proposal-0-0-patch").is_none());
         click(&mut rt, "chat-proposal-0-0-identity");
         assert!(rt.find("chat-proposal-0-0-uid").is_some());
         click(&mut rt, "chat-proposal-0-0-diff");
-        assert!(rt.find("chat-proposal-yaml").is_some());
+        assert!(rt.find("chat-proposal-0-0-patch").is_some());
+        assert!(rt.find("chat-proposal-0-0-yaml").is_none());
         click(&mut rt, "chat-proposal-0-0-diff");
-        assert!(rt.state.panel.chat_diff_key.is_none());
+        assert!(rt.find("chat-proposal-0-0-yaml").is_some());
         rt.update(|s,_|{
             let m=&mut s.panel.data["chat"]["messages"][0];
             m["findings"]=json!({"summary":"Observe","resources":[{"cluster":"elsewhere","kind":"Pod","name":"cart","namespace":"shop"},{"kind":"Pod","name":"web","namespace":"shop"}]});
@@ -422,5 +551,90 @@ mod tests {
         );
         assert_eq!(rt.state.operation_id, id);
         assert!(rt.state.panel.pending.is_none() && rt.state.desk.tx.is_none());
+    }
+
+    #[test]
+    fn independent_cards_drop_stale_callbacks_after_refresh() {
+        let mut rt = setup("detail");
+        click(&mut rt, "ask");
+        let id = rt.state.operation_id;
+        let mut second = reviewed();
+        second["id"] = json!("two");
+        second["name"] = json!("other");
+        load(&mut rt, json!([reviewed(), second]));
+        let old = proposals::card(&rt.state, (0, 1)).unwrap().token.clone();
+        rt.update(|s, _| {
+            proposals::toggle(s, (0, 1), &old, true);
+            proposals::toggle(s, (0, 1), &old, false);
+        });
+        assert!(!proposals::card(&rt.state, (0, 0)).unwrap().expanded);
+        assert!(!proposals::card(&rt.state, (0, 0)).unwrap().show_patch);
+        load(&mut rt, json!([reviewed(), second]));
+        assert!(proposals::card(&rt.state, (0, 1)).unwrap().expanded);
+        assert!(proposals::card(&rt.state, (0, 1)).unwrap().show_patch);
+        second["reviewedVersion"] = json!("5");
+        second["after"] = json!("replicas: 9");
+        load(&mut rt, json!([reviewed(), second]));
+        rt.update(|s, _| {
+            proposals::toggle(s, (0, 1), &old, true);
+            proposals::toggle(s, (0, 1), &old, false);
+        });
+        let card = proposals::card(&rt.state, (0, 1)).unwrap();
+        assert!(!card.expanded && !card.show_patch && card.has_diff());
+        rt.update(|s, _| s.panel.data["chat"]["messages"][0]["id"] = json!("new"));
+        settle(&mut rt);
+        assert!(rt.find("chat-proposal-0-1-yaml").is_none());
+        assert!(rt.find("chat-proposal-0-1-error").is_some());
+        assert!(rt.state.panel.pending.is_none());
+        assert_eq!(rt.state.operation_id, id);
+    }
+
+    #[test]
+    fn failed_foreign_secret_and_replaced_reviews_stay_inert() {
+        let mut rt = setup("detail");
+        click(&mut rt, "ask");
+        let id = rt.state.operation_id;
+        let mut p = reviewed();
+        p["status"] = json!("dry-run-failed");
+        p["error"] = json!("untrusted withheld-marker");
+        p["patch"]["metadata"] = json!({"token":"withheld-marker"});
+        load(&mut rt, json!([p]));
+        assert!(rt.find("chat-proposal-0-0-error").is_some());
+        assert!(rt.find("chat-proposal-0-0-patch").is_some());
+        assert!(rt.find("chat-proposal-0-0-yaml").is_none());
+        assert!(
+            rt.elements().iter().all(|e| !e
+                .text
+                .as_deref()
+                .unwrap_or("")
+                .contains("withheld-marker"))
+        );
+        p["status"] = json!("dry-run-ok");
+        p["kind"] = json!("seCREt");
+        p["error"] = json!("");
+        load(&mut rt, json!([p]));
+        assert!(rt.find("chat-proposal-0-0-patch").is_none());
+        assert!(rt.find("chat-proposal-0-0-yaml").is_none());
+        p = reviewed();
+        p["reviewedCluster"] = json!("foreign");
+        load(&mut rt, json!([p]));
+        assert!(rt.find("chat-proposal-0-0-target").is_none());
+        assert!(rt.find("chat-proposal-0-0-yaml").is_none());
+        p = reviewed();
+        p["reviewedVersion"] = json!("");
+        load(&mut rt, json!([p]));
+        assert!(rt.find("chat-proposal-0-0-error").is_some());
+        assert!(rt.find("chat-proposal-0-0-yaml").is_none());
+        p = reviewed();
+        let item = rt.state.inspected().item().unwrap();
+        p["kind"] = json!("Pod");
+        p["namespace"] = json!(item.ns);
+        p["name"] = json!(item.name);
+        p["reviewedUid"] = json!("replaced");
+        load(&mut rt, json!([p]));
+        assert!(rt.find("chat-proposal-0-0-error").is_some());
+        assert!(rt.find("chat-proposal-0-0-yaml").is_none());
+        assert!(rt.state.panel.pending.is_none());
+        assert_eq!(rt.state.operation_id, id);
     }
 }

@@ -4,8 +4,10 @@ package main
 // detaches the viewer. It must not kill the terminal or replay user input.
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -742,7 +744,10 @@ func (r spaceReview) read(ctx context.Context, machine any) (gin.H, error) {
 				return nil, errors.New("File unavailable. Refresh Files.")
 			}
 			if machine == nil {
-				return reviewLocalFile(cwd, r.File, out)
+				if r.View == "file" {
+					out["address"], out["file"] = r.Address, r.File
+				}
+				return reviewLocalFile(cwd, r.File, r.View == "file", out)
 			}
 			text, err = run(true, "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "-U1000000", "--", "/dev/null", r.File)
 		} else {
@@ -768,7 +773,7 @@ func (r spaceReview) read(ctx context.Context, machine any) (gin.H, error) {
 
 // Resolve the whole name beneath the checkout, reject symlinks in every
 // component, then verify the opened file still has the identity we inspected.
-func reviewLocalFile(cwd, path string, out gin.H) (gin.H, error) {
+func reviewLocalFile(cwd, path string, allowImage bool, out gin.H) (gin.H, error) {
 	root, err := os.OpenRoot(cwd)
 	if err != nil {
 		return nil, errors.New("The checkout is unavailable.")
@@ -789,7 +794,12 @@ func reviewLocalFile(cwd, path string, out gin.H) (gin.H, error) {
 	if info == nil || !info.Mode().IsRegular() {
 		return nil, bad
 	}
-	if info.Size() > 1500000 {
+	out["size"] = info.Size()
+	limit := int64(1500000)
+	if allowImage {
+		limit = 5 << 20
+	}
+	if info.Size() > limit {
 		out["notice"] = "This file is too large to preview."
 		return out, nil
 	}
@@ -802,14 +812,37 @@ func reviewLocalFile(cwd, path string, out gin.H) (gin.H, error) {
 	if err != nil || !os.SameFile(info, st) {
 		return nil, errors.New("File changed. Refresh Files.")
 	}
-	buf, err := io.ReadAll(io.LimitReader(f, 1500001))
+	buf, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil || int64(len(buf)) != info.Size() {
 		return nil, errors.New("File changed. Refresh Files.")
 	}
-	if !utf8.Valid(buf) || strings.ContainsRune(string(buf), 0) {
+	reviewFileBytes(buf, allowImage, out)
+	return out, nil
+}
+
+// Match frontend/public/review.js localPreview. No MIME guess from filenames,
+// active content, external URL, image decoder or second file open on the server.
+func reviewFileBytes(buf []byte, allowImage bool, out gin.H) {
+	kind := ""
+	if allowImage && len(buf) <= 5<<20 {
+		switch {
+		case bytes.HasPrefix(buf, []byte("\x89PNG\r\n\x1a\n")):
+			kind = "png"
+		case bytes.HasPrefix(buf, []byte("\xff\xd8\xff")):
+			kind = "jpeg"
+		case bytes.HasPrefix(buf, []byte("GIF87a")), bytes.HasPrefix(buf, []byte("GIF89a")):
+			kind = "gif"
+		case len(buf) >= 12 && string(buf[:4]) == "RIFF" && string(buf[8:12]) == "WEBP":
+			kind = "webp"
+		}
+	}
+	if kind != "" {
+		out["image"] = "data:image/" + kind + ";base64," + base64.StdEncoding.EncodeToString(buf)
+	} else if len(buf) > 1500000 {
+		out["notice"] = "This file is too large to preview."
+	} else if !utf8.Valid(buf) || bytes.IndexByte(buf, 0) != -1 {
 		out["notice"] = "Binary file or unsupported encoding"
 	} else {
 		out["text"] = string(buf)
 	}
-	return out, nil
 }

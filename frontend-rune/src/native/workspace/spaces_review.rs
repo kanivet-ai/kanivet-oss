@@ -5,7 +5,7 @@ use super::*;
 mod comparison;
 #[path = "spaces_github.rs"]
 mod github;
-use actions::spaces_model::{Review, valid_offer};
+use actions::spaces_model::{Preview, Review, files, valid_offer};
 use rune_kit::diff::DiffView;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -59,6 +59,8 @@ fn search_review(r: &Review, p: P) -> El {
                 },
             ),
         )
+    } else if r.view == View::Files {
+        bar = bar.child(label(r.entries.len().to_string(), 11., 400., p.sub).key("file-count"));
     }
     bar
 }
@@ -140,17 +142,46 @@ pub(super) fn repository(s: &Workspace, p: P, body: El) -> El {
                 )),
         );
     }
-    if r.view == View::Files && r.selected.is_some() {
-        return out.child(file_preview(r, p));
-    }
     if r.view == View::Files {
-        out.child(
-            fill()
+        // FileBrowser.css switches the preview from an overlay to a permanent
+        // second column based on the review container, not the host window.
+        let wide = r.files_width >= 760.;
+        let mut files = row()
+            .key("file-browser")
+            .w_full()
+            .grow(1.)
+            .min_h(0.)
+            .on_layout(|s: &mut Workspace, [_, _, w, _]| s.panel.space.review.files_width = w);
+        if wide || r.selected.is_none() {
+            let tree = fill()
+                .key("file-tree")
                 .min_w(0.)
-                .gap(6.)
+                .gap(8.)
                 .child(search_review(r, p))
-                .child(file_list(r, p)),
-        )
+                .child(file_list(r, p));
+            files = if wide {
+                files
+                    .child(
+                        tree.w((r.files_width * 0.26).clamp(235., 340.))
+                            .grow(0.)
+                            .h_full(),
+                    )
+                    .child(el().w(1.).h_full().fill(p.line))
+            } else {
+                files.child(tree)
+            };
+        }
+        if r.selected.is_some() {
+            files = files.child(file_preview(r, p, wide).w(0.).min_w(0.).grow(1.).h_full());
+        } else if wide {
+            files = files.child(
+                empty("Select a file to preview", p)
+                    .key("file-placeholder")
+                    .w(0.)
+                    .h_full(),
+            );
+        }
+        out.child(files)
     } else {
         out.child(comparison::render(s, p))
     }
@@ -428,25 +459,82 @@ fn find_next(s: &mut Workspace, tx: &mut rune::Tx, back: bool) {
             .unwrap_or(hits[0])
     };
     preview.line = line;
-    tx.scroll_to_y("repository-source", line as f32 * 19.);
+    tx.scroll_to_y("repository-source", line as f32 * 20.);
     tx.scroll_into_view(format!("repository-line-{line}"));
 }
-fn file_preview(r: &Review, p: P) -> El {
+fn file_status(v: &Preview, kind: &str, p: P) -> El {
+    let mut footer = row()
+        .key("file-status")
+        .w_full()
+        .h(25.)
+        .px(12.)
+        .gap(7.)
+        .center_y()
+        .fill(p.card)
+        .child(label(kind, 11., 400., p.sub).key("file-language").grow(1.));
+    if let Some(size) = v.size {
+        footer = footer
+            .child(label(files::size_label(size), 11., 400., p.sub).key("file-size"))
+            .child(vert(p, 14.));
+    }
+    footer.child(label("Read only", 11., 400., p.sub))
+}
+
+fn raster_image(path: &str, image: &rune::Image, p: P) -> El {
+    static CHECKS: std::sync::LazyLock<rune::Pixels> = std::sync::LazyLock::new(|| {
+        rune::Pixels::from_rgba(
+            2,
+            2,
+            vec![
+                0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0,
+            ],
+        )
+    });
+    let Some([w, h]) = image.intrinsic_size() else {
+        return empty("Loading preview…", p);
+    };
+    fill().fill(p.bg).padding(24.).center().child(
+        el().aspect_fit(w / h)
+            .max_w(w)
+            .max_h(h)
+            .pixels_tile(&CHECKS, [16., 16.])
+            .pixels_tint(p.hover)
+            .image_filter(rune::ImageFilter::Nearest)
+            .child(
+                el().key("file-image")
+                    .role("image")
+                    .label(path.to_owned())
+                    .w_full()
+                    .h_full()
+                    .pixels_fit(image.pixels(), rune::SurfaceFit::Fit),
+            ),
+    )
+}
+
+fn file_preview(r: &Review, p: P, wide: bool) -> El {
     let Some(f) = r.selected_entry() else {
         return empty("Choose a file", p);
     };
     let v = &r.preview;
     let path = f.path.clone();
     let reading = v.markdown(&path) && !v.source;
-    let mut head = bar()
-        .child(
+    let (parent, name) = path.split_at(path.rfind('/').map_or(0, |i| i + 1));
+    let mut head = bar().h(39.).px(9.).gap(2.).fill(p.card);
+    if !wide {
+        head = head.child(
             icon_button("file-back", "Back to files", &i::BACK, p).on_press(|s: &mut Workspace| {
                 s.panel.space.review.reset_selection();
                 s.panel.error.clear();
             }),
-        )
+        );
+    }
+    head = head
         .child(
-            label(&path, 13., 500., p.fg)
+            row()
+                .center_y()
+                .px(5.)
+                .child(label(parent, 12., 400., p.sub))
+                .child(label(name, 12.5, 600., p.fg))
                 .help(path.clone())
                 .min_w(0.)
                 .grow(1.),
@@ -455,9 +543,26 @@ fn file_preview(r: &Review, p: P) -> El {
             icon_button("file-copy", "Copy relative path", &i::COPY, p)
                 .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| tx.copy(path.clone())),
         );
-    if !v.notice.is_empty() {
-        return fill().child(head).child(empty(&v.notice, p));
+    let notice = if r.accepts_result() {
+        "Loading preview…"
+    } else if v.image.as_ref().is_some_and(|im| im.error().is_some()) {
+        "Unable to decode this image."
+    } else {
+        &v.notice
+    };
+    if !notice.is_empty() {
+        return fill()
+            .child(head)
+            .child(empty(notice, p))
+            .child(file_status(v, "File", p));
     }
+    if let Some(image) = &v.image {
+        return fill()
+            .child(head)
+            .child(raster_image(&f.path, image, p))
+            .child(file_status(v, "Image", p));
+    }
+    let footer = file_status(v, files::language(&f.path), p);
     if v.markdown(&f.path) {
         head = head.child(
             button(
@@ -477,12 +582,15 @@ fn file_preview(r: &Review, p: P) -> El {
         )
     }
     if reading {
-        return fill().child(head).child(
-            fill()
-                .scroll(Default::default())
-                .fill(p.bg)
-                .child(markdown(&v.text, p)),
-        );
+        return fill()
+            .child(head)
+            .child(
+                fill()
+                    .scroll(Default::default())
+                    .fill(p.bg)
+                    .child(markdown(&v.text, p)),
+            )
+            .child(footer);
     }
     head = head
         .child(
@@ -500,8 +608,9 @@ fn file_preview(r: &Review, p: P) -> El {
             icon_button("file-wrap", "Wrap lines", &i::WRAP, p)
                 .fill(if v.wrap { p.ctrl } else { CLEAR })
                 .on_press(|s: &mut Workspace| {
-                    let v = &mut s.panel.space.review.preview;
-                    v.wrap = !v.wrap
+                    let r = &mut s.panel.space.review;
+                    r.preview.wrap = !r.preview.wrap;
+                    r.wrap_override = Some(r.preview.wrap);
                 }),
         );
     let mut body = fill().child(head);
@@ -523,7 +632,19 @@ fn file_preview(r: &Review, p: P) -> El {
                             v.line = usize::MAX;
                             &mut v.query
                         })
-                        .on_submit(|s: &mut Workspace, tx: &mut rune::Tx| find_next(s, tx, false)),
+                        .on_key_preview(
+                            |s: &mut Workspace, e: &rune::KeyEvent, tx: &mut rune::Tx| {
+                                match e.key {
+                                    Key::Enter => find_next(s, tx, e.mods.shift),
+                                    Key::Escape => {
+                                        s.panel.space.review.preview.find = false;
+                                        tx.focus("file-find", false);
+                                    }
+                                    _ => return false,
+                                }
+                                true
+                            },
+                        ),
                 )
                 .child(label(format!("{n} / {count}"), 12., 500., p.sub))
                 .child(
@@ -551,7 +672,7 @@ fn file_preview(r: &Review, p: P) -> El {
         .growth(rune::GrowthSpec::default())
         .virtual_rows(
             lines,
-            19.,
+            20.,
             |_: &Workspace, n| format!("repository-line-{n}").into(),
             move |s: &Workspace, n| {
                 let v = &s.panel.space.review.preview;
@@ -572,12 +693,12 @@ fn file_preview(r: &Review, p: P) -> El {
                     CLEAR
                 };
                 let text = rune::text(data.to_string())
-                    .font(TextStyle::new(12., 400.).mono().lh(19.))
+                    .font(TextStyle::new(13., 400.).mono().lh(20.))
                     .color(p.fg)
                     .selectable(true);
                 row()
                     .key(format!("repository-line-{n}"))
-                    .min_h(19.)
+                    .min_h(20.)
                     .w_full()
                     .fill(bg)
                     .child(mono((n + 1).to_string(), 11., 400., p.dim).w(55.).pl(8.))
@@ -593,15 +714,7 @@ fn file_preview(r: &Review, p: P) -> El {
         .fill(p.bg)
         .scroll(Default::default());
     body.child(if v.wrap { scroll } else { scroll.scroll_x() }.child(content))
-        .child(
-            label(
-                format!("{lines} lines  ·  {} bytes   ·   UTF-8", v.text.len()),
-                11.,
-                400.,
-                p.sub,
-            )
-            .h(22.),
-        )
+        .child(footer)
 }
 
 fn jump(s: &mut Workspace, tx: &mut rune::Tx, previous: bool) {
@@ -728,9 +841,67 @@ mod tests {
     }
 
     #[test]
+    fn image_preview_is_scoped_read_only_and_responsive() {
+        use base64::prelude::*;
+        let mut rt = fixture();
+        let png = rune::encode_png_rgba8(32, 16, &vec![128; 32 * 16 * 4]).unwrap();
+        let image = format!("data:image/png;base64,{}", BASE64_STANDARD.encode(&png));
+        rt.update(move |s, _| {
+            s.space_images = Some(rune::ImageCache::new(std::sync::Arc::new(||{})));
+            let d = &mut s.panel.data["reviewFixture"];
+            d["files"] = json!({"root":"/project", "tracked":"a.png\0wrong.png\0notes.txt\0"});
+            d["file"] = json!({
+                "a.png":{"root":"/project", "address":"t1", "file":"a.png", "size":png.len(), "image":image},
+                "wrong.png":{"root":"/other", "address":"t1", "file":"wrong.png", "size":png.len(), "image":image},
+                "notes.txt":{"root":"/project","text":"line\nline","size":9}
+            });
+        });
+        settle(&mut rt);
+        click(&mut rt, "space-files-t1");
+        click(&mut rt, "repository-entry-0");
+        let im = rt.state.panel.space.review.preview.image.as_ref().unwrap();
+        assert_eq!(im.wait().unwrap(), [32, 16]);
+        rt.update(|_, _| {});
+        settle(&mut rt);
+        let elems = rt.elements();
+        let get = |key| {
+            elems
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap()
+        };
+        assert_eq!(&get("file-image").rect[2..], &[32., 16.]);
+        assert_eq!(get("file-language").text.as_deref(), Some("Image"));
+        assert!(rt.find("file-copy").is_some() && rt.find("file-tree").is_some());
+        for key in ["file-find", "file-wrap", "file-markdown", "file-back"] {
+            assert!(rt.find(key).is_none());
+        }
+        rt.set_viewport((820., 650.), 1.);
+        settle(&mut rt);
+        assert!(rt.find("file-tree").is_none());
+        click(&mut rt, "file-back");
+        assert!(rt.state.panel.space.review.preview.image.is_none());
+        click(&mut rt, "repository-entry-1");
+        assert!(rt.state.panel.space.review.preview.wrap);
+        click(&mut rt, "file-wrap");
+        click(&mut rt, "file-back");
+        click(&mut rt, "repository-entry-1");
+        assert!(!rt.state.panel.space.review.preview.wrap);
+        click(&mut rt, "file-back");
+        click(&mut rt, "repository-entry-2");
+        assert!(rt.state.panel.error.contains("checkout changed"));
+        assert!(rt.state.panel.space.review.preview.image.is_none());
+        assert_eq!(rt.state.operation_id, 0);
+    }
+
+    #[test]
     fn repository_tree_filter_markdown_search_and_back() {
         let mut rt = fixture();
         click(&mut rt, "space-files-t1");
+        assert!(rt.find("file-placeholder").is_some());
+        rt.set_viewport((820., 650.), 1.);
+        settle(&mut rt);
+        assert!(rt.find("file-placeholder").is_none());
         assert_eq!(visible(&rt.state.panel.space.review)[0].path, "src");
         click(&mut rt, "repository-entry-0");
         assert_eq!(visible(&rt.state.panel.space.review)[1].path, "src/a.rs");
