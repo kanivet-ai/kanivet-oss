@@ -1,6 +1,6 @@
 {
   "revision": "dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45",
-  "nativeRevision": "24d6842db70206e8db05e27973a6feaf6bd5d12c",
+  "nativeRevision": "27b0121723246ebee7598470025cfe570990ed2a",
   "nativeBlobs": {
     "backend/actions.go": "eb928eda85f5bad973bcf79092733a2697bec392",
     "backend/argo.go": "29d1d150db6cb2e7cf41b2a38c7e458b69bd609d",
@@ -91,9 +91,9 @@
     "src/native/workspace/feature_tour.rs": "df0663783f584781e1ec2fb8526eee1ef51a96e5",
     "src/native/workspace/feature_tour_view.rs": "09585277d5c7178d26a4d233dc4b185c22af6614",
     "src/native/workspace/fixture.rs": "5bb9d12183e17d927ce9c32655926088c701b1c8",
-    "src/native/workspace/forward_form.rs": "f7988b5c37562cbda8ded573a1deaf64e4163fa3",
-    "src/native/workspace/forward_form_view.rs": "38fbe22670575364d66a7f905c85fcd07482588e",
-    "src/native/workspace/forward_list_view.rs": "d2a348b06f8d0844601b79d9bdce223923206be8",
+    "src/native/workspace/forward_form.rs": "10835fd9553c687991b7fc5bc7305f14ffa7c079",
+    "src/native/workspace/forward_form_view.rs": "720be9ace464dabd295ec26757041f5ca8a1d8ce",
+    "src/native/workspace/forward_list_view.rs": "622fd408d70891409b430754c834ffe022ec2285",
     "src/native/workspace/forward_manager.rs": "fe266ea1f8155f8f903b8f8c028cf8625d2f4b3a",
     "src/native/workspace/gitops.rs": "99f751e8dbd8f93512d663d884bafe45664bcbe4",
     "src/native/workspace/gitops_view.rs": "1e37e9d2e7f0bb1ebc857486bbec7e4a58661bea",
@@ -150,7 +150,7 @@
     "src/native/workspace/panels.rs": "bb1da1df7de0362c39635f4b6340f3a4ee802c0c",
     "src/native/workspace/panes.rs": "dc7348d86fe1a1b6887fb73f3e82711de8d0bb97",
     "src/native/workspace/picker.rs": "276873511679b951c4b6e5d59048534b972a0832",
-    "src/native/workspace/readonly.rs": "18cc9991aa0829c1902ce69f453beafd35e05d0c",
+    "src/native/workspace/readonly.rs": "9730e330ccfd80afe583c653d16f224a2ca444af",
     "src/native/workspace/reconnect.rs": "ec1a4a9f68f70016196920986086e0ae33d7ffbd",
     "src/native/workspace/report_links.rs": "64a0463931de0b81c758d8d203f06fea1188a0e0",
     "src/native/workspace/reports.rs": "38389270794f5dc066e7d224bbb5ad9b855c5a92",
@@ -5342,9 +5342,17 @@
         [
           "src/native/workspace/forward_form_view.rs",
           "fn destination("
+        ],
+        [
+          "src/native/workspace/forward_form_view.rs",
+          "fn with_menu("
+        ],
+        [
+          "src/native/workspace/readonly.rs",
+          "fn forward_destination_menu_follows_input_without_moving_the_form("
         ]
       ],
-      "finding": "The forward picker restricts choices to Pod and Service destinations, excludes typed IPs, selects the first suggested port, supports keyboard choice and discards a cleared target. The path checker permits IP destinations. Compare anchored popover placement and focus behavior on every platform.",
+      "finding": "The forward picker restricts choices to Pod and Service destinations, excludes typed IPs, selects the first suggested port, supports keyboard choice and discards a cleared target. The path checker permits IP destinations. The open list follows the input at both test widths. The form keeps its height across reopening, Escape and selection. Check initial focus in a foreground window, scaling and long lists on every platform.",
       "check": "Try an IP destination and confirm the forwarding picker restricts choices to Services and pods."
     },
     "components/network/TrafficView.tsx": {

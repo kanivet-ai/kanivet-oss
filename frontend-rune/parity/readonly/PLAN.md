@@ -1,6 +1,6 @@
 # Read-only desktop transition plan
 
-The [current review](forwards-0162.md) compares Electron 0.9.2 at `dd6e982` with the Rune workspace at `24d6842`. The initial baseline used Electron 0.9.1 at `8c80f71` and native `d4068de`. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
+The [current review](forwards-0163.md) compares Electron 0.9.2 at `dd6e982` with the Rune workspace at `27b0121`. The initial baseline used Electron 0.9.1 at `8c80f71` and native `d4068de`. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
 
 ## Scope and isolation
 
@@ -25,6 +25,10 @@ The [current review](forwards-0162.md) compares Electron 0.9.2 at `dd6e982` with
 | Reference | Electron desktop | Isolated interactions with a reviewed action list and observed postconditions |
 | Inspectors | Resource drilldowns | Read-only details and regression tests |
 | Terminal | Search within captured output | Search and navigation with a synthetic buffer only |
+
+## 0.16.3 work and evidence
+
+[Forward picker placement](forwards-0163.md) adds an image after selecting the cart Service and reopening the destination. Check both choices, the gap below the input, form height, Escape and cancel. Record the initial empty form separately so an initial focus difference cannot be hidden by reopening the menu.
 
 ## 0.16.2 work and evidence
 

@@ -1,8 +1,12 @@
 # Kanivet Workspace
 
-Local Apple silicon preview 0.16.2 for the native port of Kanivet OSS at `dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
+Local Apple silicon preview 0.16.3 for the native port of Kanivet OSS at `dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
 
 **Use a disposable context.** The standalone live app can create, update and delete resources. It runs terminals with your local or pod permissions. Cloud Discovery can use installed credentials, start sign-in helpers, change saved portal settings and write kubeconfig entries on import. Use the offline launch below for a walkthrough without kubeconfig, terminal sessions, agent CLIs, or cluster requests.
+
+## Review changes in 0.16.3
+
+- [Destination menu comparison](parity/readonly/forwards-0163.md). Follow the read-only example below in the offline demo. Reopen the Service choice. The menu should sit over the results, aligned to the input. Press Escape to return to the same selection. Reopen it and select the Pod. Cancel without starting a tunnel.
 
 ## Review changes in 0.16.2
 

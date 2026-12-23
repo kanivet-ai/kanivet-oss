@@ -296,7 +296,7 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 {trend}
 <h2>Corrections and follow-up</h2>
 <ol>
-<li><strong>Port forwards.</strong> Search for <code>network.service</code> in the file view to inspect a Service draft with port 80. The comparison covers selecting and clearing a destination. Tests use synthetic registry rows. A real port listener, address launch and clipboard remain untested.</li>
+<li><strong>Port forwards.</strong> Search for <code>network.reopen</code> in the file view to inspect the open destination menu. Compare <code>network.service</code> to check that the form keeps its height after reopening the Service with port 80. The comparison covers selecting and clearing a destination. Tests use synthetic registry rows. A real port listener, address launch and clipboard remain untested.</li>
 <li><strong>Pane controls.</strong> Split, close, try to close the remaining pane, then split again and close the original side. Both orientations have a five-step journey. Click a captured step under ResourceList.tsx to inspect the controls and sidebar.</li>
 <li><strong>Compare.</strong> The inspector chooser opens an empty second reference or the same object in another available fixture context. Test the live availability of Last applied and Helm in a disposable lab. Paired captures include drift on both sides, Inline and the empty selector.</li>
 <li><strong>Changes.</strong> The offline cases cover five ranges, four filters, pausing and opening resource history. Check localization, real service timing, focus order and list scrolling with long groups.</li>
