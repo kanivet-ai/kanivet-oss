@@ -1,8 +1,16 @@
 # Kanivet Workspace
 
-Local Apple silicon preview 0.14.0 for the native port of Kanivet OSS at `dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
+Local Apple silicon preview 0.16.0 for the native port of Kanivet OSS at `dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
 
 **Use a disposable context.** The standalone live app can create, update and delete resources. It runs terminals with your local or pod permissions. Cloud Discovery can use installed credentials, start sign-in helpers, change saved portal settings and write kubeconfig entries on import. Use the offline launch below for a walkthrough without kubeconfig, terminal sessions, agent CLIs, or cluster requests.
+
+## Review changes in 0.16
+
+- Start with the [offline results](parity/readonly/status-016.md) and [test plan](parity/readonly/PLAN.md). The previous [0.15 review](parity/readonly/status-015.md) covers the empty workspace, Shift selection, pod status, History and shortcut changes.
+- In the offline fixture, select two Pods and open Compare. Change either source to Helm, toggle Undeclared and switch between Inline and side by side. Click a name to inspect it. Click the A or B badge to edit a reference.
+- From the checkout Pod, open More and Compare. Choose **Compare with…** and search for cart. The other option compares with the first other available fixture context. Live availability checks for declared baselines require an isolated lab.
+- In Changes, freeze the feed, combine filters and review a resource history. The [feed notes](parity/readonly/history16b.md) describe scope and timing.
+- The [Spaces notes](parity/readonly/spaces16b.md) cover session search and image previews. [AI proposal notes](parity/readonly/proposal16b.md) explain the boundary between editing a draft and running an operation.
 
 ## Review changes in 0.14
 

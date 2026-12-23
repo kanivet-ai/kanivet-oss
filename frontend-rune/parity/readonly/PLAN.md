@@ -1,6 +1,6 @@
 # Read-only desktop transition plan
 
-The [current review](status-015.md) compares Electron 0.9.2 at `dd6e982` with the Rune workspace at `459df4c`. The initial baseline used Electron 0.9.1 at `8c80f71` and native `d4068de`. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
+The [current review](status-016.md) compares Electron 0.9.2 at `dd6e982` with the Rune workspace at `667047a`. The initial baseline used Electron 0.9.1 at `8c80f71` and native `d4068de`. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
 
 ## Scope and isolation
 
@@ -25,6 +25,15 @@ The [current review](status-015.md) compares Electron 0.9.2 at `dd6e982` with th
 | Reference | Electron desktop | Isolated interactions with a reviewed action list and observed postconditions |
 | Inspectors | Resource drilldowns | Read-only details and regression tests |
 | Terminal | Search within captured output | Search and navigation with a synthetic buffer only |
+
+## 0.16 work and evidence
+
+[The work order](continuation16b.md) covers the gaps selected after the [0.15 review](status-015.md). The [current report](status-016.md) records the source revision, results and unresolved checks. Read the focused notes for [Changes and History](history16b.md), [AI proposal review](proposal16b.md) and [Spaces](spaces16b.md).
+
+- Start from the checkout Pod. Open More, select Compare and inspect both choices. Verify the blank B side, disabled source selectors, the namespace menus and the source retained after selecting a result. Test stale replies with in-memory operations. Keep live requests out of the replay.
+- Start from a two-row selection. Swap the two targets, toggle normalizations, compare both layouts, select Helm and toggle Undeclared on each side. Check that the drift control disappears when both sides return to Live.
+- The mounted inventory includes links and combo boxes. A verified key means one or more successful routes. Inspect disabled, compact and repeated instances independently. A disabled-state assertion for Send does not authorize or verify sending.
+- Keep each screenshot tied to its passing activation. Rerun the same package and compare hashes independently. Re-run Electron with all reviewed scopes through the subset runner, and compare the two sets of observations and decoded bitmaps.
 
 ## 0.12 work and evidence
 

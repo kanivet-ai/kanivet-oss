@@ -1,6 +1,6 @@
 {
   "revision": "dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45",
-  "nativeRevision": "459df4cc5f697151ae9c5ad235bb0c624bef473e",
+  "nativeRevision": "667047a5a380a79041a20f394be5d3e43c6126ba",
   "nativeBlobs": {
     "backend/actions.go": "eb928eda85f5bad973bcf79092733a2697bec392",
     "backend/argo.go": "29d1d150db6cb2e7cf41b2a38c7e458b69bd609d",
@@ -25,9 +25,10 @@
     "backend/node_actions_test.go": "27f8bedfd338278859e2fadd9bbc8cb12a961f7a",
     "backend/node_session_test.go": "4f88a0d3fe32ca8104a5d63d3536cd2adbbc22f3",
     "backend/reports.go": "7d1c81c1c2717261c698aa2b0cab400a73608c7f",
-    "backend/spaces.go": "f64e98ee53969c18222c4c225d967a48b334a2e5",
+    "backend/spaces.go": "e26bb6367acac91e343628642171ecd8db68d5d6",
     "backend/spaces_github.go": "d3b0f70054caf1166a34252d10a9b96b584028c7",
     "backend/spaces_github_test.go": "19422559d3d7b59f4c904724b97bae06050b1526",
+    "backend/spaces_preview_test.go": "bc1111c6202b6f3b7a28f8060ee0bdc2053b1549",
     "backend/updates.go": "241891a1344df44b6c0f8c08d1118e991fe5ff1d",
     "backend/updates_test.go": "0dbdbcce410689877e3eae16646000ccf9652d68",
     "backend/vclusters.go": "fe659c378df17d727bb804d16bf992d73f7e32f8",
@@ -36,9 +37,9 @@
     "src/native/engine.rs": "792d0313925fbe857f3b8b2a3f0c726f1191290e",
     "src/native/inventory.rs": "59047eedea088415d1bd7af2c8c757423c4f622b",
     "src/native/state.rs": "b20d07512ee6a1974751b74148e30b0913e0a426",
-    "src/native/workspace.rs": "1e855fcef1eaec50b8582bf20a0dd639f6005128",
+    "src/native/workspace.rs": "6a4eed7d6bb6ecf0824ced57911ba22fcfe88dcb",
     "src/native/workspace/accounts.rs": "501ac18c0bc9d26c0a4f2ba4d5274489d0b84e23",
-    "src/native/workspace/actions.rs": "443c4751d7a87e35826a94861222db2b17c8ca65",
+    "src/native/workspace/actions.rs": "c21d2418040e329352b408e9e981d0719f7c9457",
     "src/native/workspace/application.rs": "d2acca6b875c150ca0b267c3fa01288ad88084bd",
     "src/native/workspace/argo.rs": "32cc9ae4c7e8d9eb0e76bcfc76cb5a6a91e9a1ab",
     "src/native/workspace/argo_navigation.rs": "ceb03e6d7696b3610685f8601c421264a7ed72f6",
@@ -50,16 +51,19 @@
     "src/native/workspace/argo_widget.rs": "1ebbe284fde0c8741be674afb8963cb32b6321c5",
     "src/native/workspace/benchmark.rs": "45c6fbf079b58243e3fabd1ad89587b2df216b18",
     "src/native/workspace/bindings.rs": "89e009147f534c32ea0ea759571be01aba0021a0",
-    "src/native/workspace/center.rs": "b6d44bed8ced1cf716969152d48bc9e84573f8aa",
+    "src/native/workspace/center.rs": "f94bf9e26134edebf4098a7a502d6dcfaed62816",
     "src/native/workspace/certificate.rs": "a26976d5c3ab5a31ed76764ca8d2520d1300afdb",
-    "src/native/workspace/changes.rs": "8751466c3c3259bbb39f43b610f94c7d5ef68881",
+    "src/native/workspace/changes.rs": "3f0ab3fb3e740881f6957bee12d254640889bf99",
+    "src/native/workspace/changes_clock.rs": "e1cd7b393985aef96593f56e9dd6c9ad1c04e053",
+    "src/native/workspace/changes_feed.rs": "01b33445f68a6fef9fb5412bd5b884a90fe82600",
     "src/native/workspace/changes_incidents.rs": "946ce2e445ee590a947489af0990dc0807c9a05d",
-    "src/native/workspace/changes_state.rs": "63f54a2bf7726fb3b1aa3d9263175e833cdc336d",
-    "src/native/workspace/chat_evidence.rs": "d5c6e26cd68e66d67be10badd55b1a70bb2dabca",
-    "src/native/workspace/chat_inline.rs": "0d080c8801dac145c62440c6abd33011c6f360c7",
+    "src/native/workspace/changes_state.rs": "c78e945f0ffab274bf2679f5461ad014bf470533",
+    "src/native/workspace/chat_evidence.rs": "470af382ab733f86c7f649f0a452bd7b42a70934",
+    "src/native/workspace/chat_inline.rs": "2d2459d51965069d82c1062f8b35e88b4396b9a8",
     "src/native/workspace/chat_inline_tests.rs": "11554042e73a8923d3eda2c0c6ecc33433317d0d",
+    "src/native/workspace/chat_proposals.rs": "b14b27511afcd8e130ea758ccba7a9ae818bf4c2",
     "src/native/workspace/chat_steps.rs": "67cafcda00493438ce92494657e4acc4e351d8c7",
-    "src/native/workspace/chat_view.rs": "c1a51acc326da859398908ab842732b33169e8df",
+    "src/native/workspace/chat_view.rs": "e8cbf1a79247407fb629758fb4e3f9d981151264",
     "src/native/workspace/chrome.rs": "b06b9cb6e6125624a0471418db9b9640a0ef4386",
     "src/native/workspace/client_install.rs": "bfff2c4795e5dc7c5aa8b8f50c278a0c6ce6401d",
     "src/native/workspace/cluster_prompt.rs": "447eaf856415c3956d1188ba0ff91120da18ecde",
@@ -68,7 +72,7 @@
     "src/native/workspace/code.rs": "e4df698db13fd15925bb0d5193e44ae25aa0c4ff",
     "src/native/workspace/code_view.rs": "5b94c22e894b79f1434d79c4bf8cf4097b92f4a0",
     "src/native/workspace/commands.rs": "c22ac3f989b2e505fb337941c4be35418fe9db6a",
-    "src/native/workspace/console.rs": "50b85d7ee3b864f8b27d138310f0067152da7a0a",
+    "src/native/workspace/console.rs": "7a2a75e1c6f839173c55d22ba603911df858f259",
     "src/native/workspace/container_env.rs": "d51d7ab22d250c4473dd66c847ee7182bcc809f3",
     "src/native/workspace/cost.rs": "a8365dc97835df053501abd2cbd9218e0ae7dea8",
     "src/native/workspace/cost_evidence.rs": "25973a734a667b1a1b32062558507c0b98c48095",
@@ -80,8 +84,8 @@
     "src/native/workspace/cost_visuals.rs": "ed68faf9dd309bd5de66cfc0f8d4bb3f3bc34db4",
     "src/native/workspace/counts.rs": "dae2e337148225489c7b8350c629c0f0344e4da2",
     "src/native/workspace/diagnosis.rs": "f9627dad645b860b2ca1b7785bb2f6baf93350d3",
-    "src/native/workspace/diagnosis_tests.rs": "f545b0642b4b40cb03a4c34798f5eddcd309c7a0",
-    "src/native/workspace/diagnosis_view.rs": "b3f77f5aa2f9cc2674c4c397ff2e4e2f99cf0de6",
+    "src/native/workspace/diagnosis_tests.rs": "0582436b108e5972b23a54a2f912fde149ec78a5",
+    "src/native/workspace/diagnosis_view.rs": "6cb4fab9dab5391ae5090e71f23d5802bb3d82b3",
     "src/native/workspace/editor.rs": "a01d6d1dfa5cd1b6c4c4a74ccec5eff130e0ab99",
     "src/native/workspace/external_mcp.rs": "53793219c46b243acfa7ec3f0f1d52f52c36cefc",
     "src/native/workspace/feature_tour.rs": "df0663783f584781e1ec2fb8526eee1ef51a96e5",
@@ -104,13 +108,13 @@
     "src/native/workspace/image_view.rs": "b71423208b411a527e8ff4a6480030d0ae39a0bb",
     "src/native/workspace/images.rs": "ce99fd5bc52b2f9c7b91a5ccfdf4bee2a05ddefe",
     "src/native/workspace/inline_forwards.rs": "5933916084a1c29aa4ac5f8837b0040c4fc5e095",
-    "src/native/workspace/inspection.rs": "e8a3286a1ad1cb9cfa1a4a831d64c300ea7762c2",
+    "src/native/workspace/inspection.rs": "c791d72c1d56ddd60e1a90a41991156e0954e3b0",
     "src/native/workspace/inspector_charts.rs": "0a10b9dd6601033406277bd26306331fc6a9718c",
     "src/native/workspace/inspector_helm.rs": "6fbcf1898386a78a98b1c1562e9c5d8137b1eb80",
     "src/native/workspace/inspector_helm_tests.rs": "2cd1592d9aa13f6867bba8e3959d6118e42fc408",
-    "src/native/workspace/inspector_history.rs": "8382566e75f088d4fc9af35bd1e79cbd3965281c",
-    "src/native/workspace/inspector_history_tests.rs": "564753a8a3b9778cf56c32ba3a688cc5e92d684b",
-    "src/native/workspace/inspector_history_view.rs": "4a2a1462dc479951d639d486a5e8406e24e1ebff",
+    "src/native/workspace/inspector_history.rs": "1a4194d8c74b7c4d1b03eb4e440e213a557c9d2b",
+    "src/native/workspace/inspector_history_tests.rs": "f24fae7b2407107d0ebad02e083294147dcefba7",
+    "src/native/workspace/inspector_history_view.rs": "868cf625e843ef824ca6cc55d56af66258d7b840",
     "src/native/workspace/inspector_host.rs": "cfa3815ed8f1dd3c9e09429f5f71183614459a49",
     "src/native/workspace/inspector_image_tests.rs": "6fe48abc38cb4c4a86d282a48e50a112ccd4fa6b",
     "src/native/workspace/inspector_images.rs": "8f6a148c06856ee5b07c3d0b74979ad535335ed0",
@@ -124,9 +128,9 @@
     "src/native/workspace/inspector_smart.rs": "8a5e8d33cd7f5f29423ec65e3e8effe9d6f5c7e1",
     "src/native/workspace/inspector_smart_tests.rs": "6e5b14ad07c4ac158ef103ee7f3b51ee44de28b6",
     "src/native/workspace/inspector_templates.rs": "f9d406e4e59f86eb347d2294076513eb3e79546c",
-    "src/native/workspace/inspector_view.rs": "bdb29e3af90f19a4792d02790c5529e2da173b9e",
+    "src/native/workspace/inspector_view.rs": "3c08d7d98da64fa47984052726f824cd5ae4617e",
     "src/native/workspace/integration.rs": "f57e065e67fc2d6b5ffe67f3034a2d807eff671a",
-    "src/native/workspace/journeys.rs": "8c5f0315b6a6b142bbf3c61b898e7d31c518017e",
+    "src/native/workspace/journeys.rs": "5aec8bf5a4f7f19909af29b251c3a78048025e01",
     "src/native/workspace/kube_icons.rs": "bc00ebd00d25de6d632763e0b1c21351fd865cd7",
     "src/native/workspace/layout.rs": "a3f502f436cce4e72191cafc39e0b931c622f47d",
     "src/native/workspace/log_review.rs": "01dfdcff39c5875d44a8527d90ae5bd9af9cbadf",
@@ -139,10 +143,10 @@
     "src/native/workspace/node_actions_tests.rs": "2fd64571b8409ebc56a8b9f92a5003f1f0396f3c",
     "src/native/workspace/node_actions_view.rs": "02ad41241d4f0ab903aa6a3398268eba39cb30e2",
     "src/native/workspace/node_load.rs": "2c0fc90a71a74a20121d088e0fdeb299a7dcf60c",
-    "src/native/workspace/panels.rs": "8ca90d7b360ef0557a903ec8335001fa5f300b0d",
+    "src/native/workspace/panels.rs": "2dc636a866137ee573b79f035027fdbad6e3c112",
     "src/native/workspace/panes.rs": "4af01c9ffbcb0355722a39043a72c937010b21fa",
     "src/native/workspace/picker.rs": "276873511679b951c4b6e5d59048534b972a0832",
-    "src/native/workspace/readonly.rs": "7a9a14e4144dd50e1c5454c9d199971aca70a285",
+    "src/native/workspace/readonly.rs": "efda1d1352b918727de5b0dc4a7a7e470a5787f2",
     "src/native/workspace/reconnect.rs": "ec1a4a9f68f70016196920986086e0ae33d7ffbd",
     "src/native/workspace/report_links.rs": "64a0463931de0b81c758d8d203f06fea1188a0e0",
     "src/native/workspace/reports.rs": "38389270794f5dc066e7d224bbb5ad9b855c5a92",
@@ -152,20 +156,23 @@
     "src/native/workspace/resource_columns.rs": "17fe9e829e782615eebfd2c80ae72b3b64029add",
     "src/native/workspace/resources.rs": "c9e936672f86532735e75f69f0ebbd6a84725add",
     "src/native/workspace/restore_review.rs": "44aa7e85460f509702988e22a55cd02eb3468d82",
-    "src/native/workspace/selection.rs": "e480b66ebbb21dd1ebafc6172ada487410c80d3b",
-    "src/native/workspace/selection_view.rs": "c581002cba008b50f45532fdb4d8afa9db8dcea4",
+    "src/native/workspace/selection.rs": "a15bae1b78a2779e32848a1750bedef59f9f32b2",
+    "src/native/workspace/selection_view.rs": "1c4cf365c7c79aadf7b47028d866454a756dd169",
     "src/native/workspace/session.rs": "8aa02947ebebe32af40171455cebdb20e3a13a91",
     "src/native/workspace/sidebar.json": "5776e72f64215478b80dea0c6652cbcbd27a0077",
-    "src/native/workspace/spaces.rs": "1556bc354e8f635ce1dc55bdc235c585abbfbaa7",
+    "src/native/workspace/spaces.rs": "24961b390dbc734ef7382391e7548d806360b7a1",
     "src/native/workspace/spaces_comparison.rs": "64749323862228bb92c72ae2de684560f72bb632",
     "src/native/workspace/spaces_github.rs": "1e49950a7aa01ca7f853603bc25442a6892a7137",
-    "src/native/workspace/spaces_model.rs": "4b0bc926d2077ab5e8025260aa59f12aa5272a22",
-    "src/native/workspace/spaces_review.rs": "fd6de26db07866ce4a6bf2e58bf7b291345fdaaf",
+    "src/native/workspace/spaces_model.rs": "ac52f917bb5df3d2ecc50445e389da0ca17e98db",
+    "src/native/workspace/spaces_preview.rs": "3ab9983cb929dd47a5cbab74cfcfdb5783ae252a",
+    "src/native/workspace/spaces_review.rs": "4b2ec46f8f91f9beb1380b074b978732b2266cdf",
+    "src/native/workspace/spaces_search.rs": "b0f8cef6bb8bc16a50380f802fa6b40a4d8d19a0",
+    "src/native/workspace/spaces_session.rs": "5a37df7c10af1f6b4abb84fd9d953a0c47c8d9a1",
     "src/native/workspace/table_view.rs": "9ae957b2f683bd441c40362a8e13a64bdb700a3f",
-    "src/native/workspace/terminal_search.rs": "761bbbaa5c5bd622af88d730c8b82452c7278d3e",
+    "src/native/workspace/terminal_search.rs": "faac0696423c0af5c501525b0363d4e859ec1ffd",
     "src/native/workspace/terminal_split.rs": "f93dc248663b301ef493e334e5cc86b216585760",
     "src/native/workspace/terminal_split_view.rs": "4f51dedbbf83788a6c8c28cf19fe3dd990815fbc",
-    "src/native/workspace/terminal_view.rs": "a4058cec89acd71b6e89022afb493465aa484fad",
+    "src/native/workspace/terminal_view.rs": "872c9566dee6cb7397b904f5a2801a6df31f6476",
     "src/native/workspace/tests.rs": "1506164eedf182dff13ee9e69371283fbd18a542",
     "src/native/workspace/topology.rs": "a49b81f0dd3db2b457ace915e383d8ccea14213b",
     "src/native/workspace/topology_layout.rs": "4403225997e24cd5eed6c446cd6670804a1a9054",
@@ -175,7 +182,7 @@
     "src/native/workspace/updates.rs": "cd7be1f961292cc54eaa645d500187da5898bd1c",
     "src/native/workspace/upgrade.rs": "3e44da35f0231201fb77e9947d087ae352edecf1",
     "src/native/workspace/vclusters.rs": "928fc654b2cb488e81e97ef1f1721130d856238a",
-    "src/native/workspace/view.rs": "a2afd87aaaf9e308f5c59b4e89b4c6e4691fa94e",
+    "src/native/workspace/view.rs": "1321fc5e966fdb8b5a46a5d12995cf703138eddf",
     "src/native/workspace/yaml.rs": "181c3b4fc4952af64a4061800ba9d8328db09fea"
   },
   "files": {
@@ -2184,9 +2191,17 @@
         [
           "src/native/workspace/code.rs",
           "fn code_prepare("
+        ],
+        [
+          "src/native/workspace/chat_view.rs",
+          "fn proposal_composer_reset_cancel_validation_and_stale_target("
+        ],
+        [
+          "src/native/workspace/chat_view.rs",
+          "fn cancelled_fix_has_no_cluster_attachment_and_ignores_blank_questions("
         ]
       ],
-      "finding": "Fix supports reviewing attachments, proposal drafts and selecting a local Spaces location. Agent file editing, branch creation and approvals remain unavailable.",
+      "finding": "The reversible proposal question supports editing, validation, reset, attachment removal and return to diagnosis. Cancelling clears attachments unless resuming a diagnosis. The final Rune model request still requires explicit Send.",
       "check": "Compare detached HEAD, dirty repository and no-location states before starting a fix."
     },
     "components/ai/InspectorAI.tsx": {
@@ -2258,18 +2273,26 @@
         [
           "src/native/workspace/chat_evidence.rs",
           "fn proposal("
+        ],
+        [
+          "src/native/workspace/chat_proposals.rs",
+          "fn sync_proposals("
+        ],
+        [
+          "src/native/workspace/chat_evidence.rs",
+          "fn independent_cards_drop_stale_callbacks_after_refresh("
         ]
       ],
-      "finding": "Chat shows structured proposed patches, reviewed identities and a toggleable unified diff for existing before and after documents. Dry-run, approval, rejection and apply are unavailable.",
+      "finding": "Independent review cards open a unified YAML comparison and switch to patch view. Identity checks reject stale state and mask Secret content. Dry-run, approval, rejection, apply and recovery remain open.",
       "check": "Use a failed mock dry-run and verify Apply stays unavailable through retry.",
       "owners": {
         "YamlDiff": [
           "Partial",
-          "Chat shows structured proposed patches, reviewed identities and a toggleable unified diff for existing before and after documents. Dry-run, approval, rejection and apply are unavailable."
+          "Independent review cards open a unified YAML comparison and switch to patch view. Identity checks reject stale state and mask Secret content. Dry-run, approval, rejection, apply and recovery remain open."
         ],
         "ProposalCard": [
           "Partial",
-          "Chat shows structured proposed patches, reviewed identities and a toggleable unified diff for existing before and after documents. Dry-run, approval, rejection and apply are unavailable."
+          "Independent review cards open a unified YAML comparison and switch to patch view. Identity checks reject stale state and mask Secret content. Dry-run, approval, rejection, apply and recovery remain open."
         ]
       }
     },
@@ -2348,9 +2371,13 @@
         [
           "src/native/workspace/inspector_history_tests.rs",
           "fn inspector_linked_origin_and_secret_projection("
+        ],
+        [
+          "src/native/workspace/changes_state.rs",
+          "fn change_origins_only_open_namespaced_reads_on_the_active_cluster("
         ]
       ],
-      "finding": "Rows expose source, metadata, snapshot availability, revision selection, origin and draft handoff. Check wrapping, timestamps and keyboard behavior against real data.",
+      "finding": "The timeline row includes source, metadata and draft context. Supported namespaced origins include Application, Kustomization and ControllerRevision. Verify row wrapping and actual authorization errors.",
       "check": "Use Enter on a revision with a snapshot and check the linked subject opens independently."
     },
     "components/changes/ChangesFeedPage.tsx": {
@@ -2360,9 +2387,21 @@
         [
           "src/native/workspace/changes.rs",
           "fn render("
+        ],
+        [
+          "src/native/workspace/changes.rs",
+          "fn feed_controls("
+        ],
+        [
+          "src/native/workspace/changes.rs",
+          "fn feed_combines_filters_and_preserves_partial_coverage("
+        ],
+        [
+          "src/native/workspace/changes_feed.rs",
+          "fn feed_paths_bound_all_filters_and_wait_for_completion("
         ]
       ],
-      "finding": "A scoped history feed links entries and comparisons. Check real paging and loading.",
+      "finding": "The feed supports five ranges, four filters, freeze and resume, timed refresh, partial coverage and grouped drill-down. Confirm focus, locale, service timing and feed layout in an isolated lab.",
       "check": "Freeze a time window and combine source and category filters while one source is unavailable."
     },
     "components/changes/IncidentRelatedChanges.tsx": {
@@ -2408,9 +2447,13 @@
         [
           "src/native/workspace/inspector_history_view.rs",
           "fn timeline("
+        ],
+        [
+          "src/native/workspace/changes_clock.rs",
+          "fn day_label("
         ]
       ],
-      "finding": "An inspector-scoped timeline groups and filters revisions, edits and events, supports retry and refresh, and rejects stale replies. UTC day boundaries and the bounded page need review.",
+      "finding": "Revisions, edits and events use local calendar days. Scrolling reveals further groups of 60 entries. The reference clock is frozen for offline tests. Check localization, keyboard focus and the service limit.",
       "check": "Inspect a non-v1 resource and compare source reporting, empty history and retry after failure."
     },
     "components/changes/RevisionDiff.tsx": {
@@ -2949,9 +2992,21 @@
         [
           "src/native/workspace/selection.rs",
           "fn compare_inspected("
+        ],
+        [
+          "src/native/workspace/selection.rs",
+          "fn launch_comparison("
+        ],
+        [
+          "src/native/workspace/selection_view.rs",
+          "fn launch_menu("
+        ],
+        [
+          "src/native/workspace/selection.rs",
+          "fn inspector_baselines_defer_reads_until_a_declared_source_exists("
         ]
       ],
-      "finding": "The inspector compares live against last applied directly and skips the baseline probe and cross-cluster menu.",
+      "finding": "The inspector opens a separate menu. A read checks Last applied and Helm availability. Compare with starts with an empty B side. Across clusters preserves kind and namespace. Verify actual service responses in a disposable lab.",
       "check": "Test a single-cluster resource and a Helm-managed one while the baselines probe is pending or unavailable."
     },
     "components/compare/ComparePage.tsx": {
@@ -2969,9 +3024,17 @@
         [
           "src/native/workspace/readonly.rs",
           "fn comparison_errors_and_equality_do_not_expose_false_differences("
+        ],
+        [
+          "src/native/workspace/selection_view.rs",
+          "fn gutter("
+        ],
+        [
+          "src/native/workspace/selection.rs",
+          "fn comparison_drift_review_includes_summary_and_limited_changes_without_dispatch("
         ]
       ],
-      "finding": "Loading, one or two errors, equality, insight cards and diff jumps have separate states. Reconcile still prepares a bounded prompt. Check long cards, text layout and the provider workflow.",
+      "finding": "The toolbar handles inline changes, Helm and declared drift. Hunk markers and focused lines now paint alongside the native diff. Check long-line scrolling, line numbers, change boundaries and AI attachment parity.",
       "check": "Compare live versus last applied and inspect Reconcile drift with a diff containing more than 80 changes."
     },
     "components/compare/CompareResourcePicker.tsx": {
@@ -2985,10 +3048,22 @@
         [
           "src/native/workspace/selection_view.rs",
           "fn picker_key("
+        ],
+        [
+          "src/native/workspace/selection.rs",
+          "fn inspect_comparison_side("
+        ],
+        [
+          "src/native/workspace/selection.rs",
+          "fn poll_comparison("
+        ],
+        [
+          "src/native/workspace/selection.rs",
+          "fn comparison_remote_namespaces_search_and_invalidation_use_one_read_per_context("
         ]
       ],
-      "finding": "The picker supports keyboard selection and three sources but remote namespace options depend on previously loaded data.",
-      "check": "Switch side B to a second cluster and select a namespace absent from the current inventory."
+      "finding": "The resource label opens the matching inspector. The badge edits manual references. Narrow layouts stack the cards. Other contexts have scoped namespace reads, and remote searches wait 150 ms. Verify live indexing and unsupported linked kinds.",
+      "check": "Check both namespace selectors, incomplete B sources, swapped references and late search results after a context change."
     },
     "components/detailView/HeaderOverflow.tsx": {
       "oid": "0116143f064b94bc61ec8927c4bebcaa411072bb",
@@ -3005,9 +3080,13 @@
         [
           "src/native/workspace/readonly.rs",
           "fn inspector_overflow_only_contains_the_secondary_pod_actions("
+        ],
+        [
+          "src/native/workspace/selection.rs",
+          "fn inspector_compare_rejects_replacements_and_ignores_dismissed_reads("
         ]
       ],
-      "finding": "The Pod overflow now checks five secondary actions in order. Ports offers the forward form. Selection and Escape dismiss the menu. Check remaining kinds, focus and visual alignment.",
+      "finding": "The Pod menu has five actions. Compare opens a second menu at the trigger. Escape, selection and outside dismissal have distinct handlers. Verify every kind, positioning at window edges and keyboard traversal.",
       "check": "Check More actions with Escape, outside click and a child dialog still open."
     },
     "components/detailView/ResourceDetailView.tsx": {
@@ -5469,22 +5548,26 @@
         [
           "src/native/workspace/spaces_review.rs",
           "fn file_list("
+        ],
+        [
+          "src/native/workspace/spaces_review.rs",
+          "fn repository_tree_filter_markdown_search_and_back("
         ]
       ],
-      "finding": "The file tree supports search and keyboard navigation. Compare drag and drop, file icons and large repositories.",
+      "finding": "The tree retains a side-by-side file preview at larger widths, with Back on narrow screens. Compare drag and drop, file icons and large repositories.",
       "check": "Search nested paths, expand and collapse with arrows and confirm Escape clears the filter.",
       "owners": {
         "Icon": [
           "Partial",
-          "The file tree supports search and keyboard navigation. Compare drag and drop, file icons and large repositories."
+          "The tree retains a side-by-side file preview at larger widths, with Back on narrow screens. Compare drag and drop, file icons and large repositories."
         ],
         "FileList": [
           "Partial",
-          "The file tree supports search and keyboard navigation. Compare drag and drop, file icons and large repositories."
+          "The tree retains a side-by-side file preview at larger widths, with Back on narrow screens. Compare drag and drop, file icons and large repositories."
         ],
         "FileBrowser": [
           "Partial",
-          "The file tree supports search and keyboard navigation. Compare drag and drop, file icons and large repositories."
+          "The tree retains a side-by-side file preview at larger widths, with Back on narrow screens. Compare drag and drop, file icons and large repositories."
         ]
       }
     },
@@ -5495,9 +5578,17 @@
         [
           "src/native/workspace/spaces_review.rs",
           "fn file_preview("
+        ],
+        [
+          "src/native/workspace/spaces_preview.rs",
+          "fn load_image("
+        ],
+        [
+          "src/native/workspace/spaces_review.rs",
+          "fn image_preview_is_scoped_read_only_and_responsive("
         ]
       ],
-      "finding": "Text and Markdown previews support literal search. Raster image previews still need work.",
+      "finding": "File previews have responsive layouts, source search and local PNG, JPEG, GIF and WebP support with size and memory limits. Remote images, full Markdown rendering and Monaco behavior need separate verification.",
       "check": "Exercise Copy relative path, Find in file, Wrap lines and the invalid-image fallback."
     },
     "components/spaces/LaunchMenu.tsx": {
@@ -5535,9 +5626,17 @@
         [
           "src/native/workspace/spaces.rs",
           "label(val(t, \"program\")"
+        ],
+        [
+          "src/native/workspace/spaces_session.rs",
+          "fn program_icon("
+        ],
+        [
+          "src/native/workspace/spaces_session.rs",
+          "fn session_program_assets_and_home_prefixes("
         ]
       ],
-      "finding": "The native session row identifies its program with text and omits the Codex, Claude and shell glyphs.",
+      "finding": "The Spaces session and program controls include program-specific icons. Verify fallback rendering and icon geometry across platforms.",
       "check": "Compare program icons and home-directory abbreviation in the launch menu and session header."
     },
     "components/spaces/Repository.tsx": {
@@ -5645,19 +5744,27 @@
       "state": "Partial",
       "anchors": [
         [
-          "src/native/workspace/spaces.rs",
-          "detach-space"
-        ],
-        [
           "src/native/workspace/terminal_view.rs",
           "fn surface("
         ],
         [
           "src/native/workspace/console.rs",
           "\"/space?terminal={}"
+        ],
+        [
+          "src/native/workspace/spaces_session.rs",
+          "fn finder("
+        ],
+        [
+          "src/native/workspace/spaces_session.rs",
+          "fn session_search_navigation_is_submit_only_and_local("
+        ],
+        [
+          "src/native/workspace/spaces_search.rs",
+          "fn spaces_soft_wraps_select_once_across_rows_and_viewports("
         ]
       ],
-      "finding": "Spaces attaches a terminal with reconnect but lacks session search and image or file drop handling.",
+      "finding": "Search starts on submission and navigates matches across soft wraps. The header includes the program and shorter home path. Check remote reconnect, splitting, input methods, drag and drop and image protocols.",
       "check": "Drop a synthetic image before connection, dismiss the error and retry after attachment."
     },
     "components/spaces/SpaceSettings.tsx": {
