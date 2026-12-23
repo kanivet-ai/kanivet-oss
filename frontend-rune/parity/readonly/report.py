@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import sys
 from run import ROOT, OUT
+from network_reports import verify as verify_network
 from badges import verify as verify_badges, interruptions
 from remaining import write_remaining
 
@@ -61,9 +62,9 @@ def table(file, header, rows):
 def actual(r):
     return r.get('alternate',{}).get('key', r['key'])
 
-table('native.csv',['Scene','Route','Width','Preconditions','Key','Hit','Expected','Status','Reason'],
+table('native.csv',['Scene','Route','Width','Preconditions','Key','Hit','Gesture','Expected','Status','Reason'],
       ((r['scene'], r['scope'], r['width'], ' → '.join(routes[r['scope']]['via'] + r.get('alternate',{}).get('via',[])),
-        r['key'],actual(r),r['expected'],r['status'],r.get('reason','')) for r in rr))
+        r['key'],actual(r),r.get('gesture',''),r['expected'],r['status'],r.get('reason','')) for r in rr))
 passes = defaultdict(set)
 for r in rr:
     if r['status']=='passed':
@@ -79,6 +80,8 @@ if expected_ids != [(r['width'],r['scene'],r['id']) for r in journeys]:
     raise SystemExit('Reference journeys changed. Recheck the ordered mapping.')
 badges = verify_badges(electron['results'], journeys, read(ROOT/'parity/fixture.json'))
 failures = interruptions(electron['results'], journeys)
+network = verify_network(electron['results'], journeys)
+table('network.csv', ['Step', 'Rune width', 'View', 'Namespace', 'Electron report', 'Rune report'], network)
 table('list-states.csv', ['Step', 'Rune width', 'Title', 'Description', 'Status banner', 'Rows retained', 'Header'], failures)
 table('badges.csv', ['Step', 'Rune width', 'Visible Pods', 'Number of badges', 'Matched resource counts'], badges)
 for left,right in zip(electron['results']*2, journeys, strict=True):
@@ -300,11 +303,12 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 </div>
 <h2>How to read the counts</h2>
 <p>Rune replayed {len(rr)//2} cases at 1440 × 900 in dark mode and 900 × 560 in light mode. {len(passes)} distinct keys passed in at least one route. The starting views contain {len(mounted_keys)} distinct keys. Of those, {len(verified_mounted)} have a verified transition. An additional {len(other_hits)} successful keys appear outside the starting inventory. Fixtures, widths and repeated rows contribute separate checks. Keys can repeat on different screens. Each transition starts from a fresh workspace, uses actual pointer events and verifies the state change.</p>
-<p>Electron replayed {ref['confirmedClicks']} clicks, {ref['confirmedPointerDownOnly']} pointer-down activations and {ref['confirmedSecondary']} context menus at 1440 × 900. Its isolated renderer blocked {safety['blockedReads']} reads, {safety['blockedContextSync']} MCP context updates and {safety['blockedStatusQueries']} batch health requests before transport. Rune ran without networking or subprocesses. No production or lab cluster was contacted.</p>
+<p>Electron replayed {ref['confirmedClicks']} clicks, {ref['confirmedPointerDownOnly']} pointer-down activations, {ref['confirmedSecondary']} context menus and {ref['confirmedTypeahead']} keyboard selections at 1440 × 900. Its isolated renderer blocked {safety['blockedReads']} reads, {safety['blockedContextSync']} MCP context updates and {safety['blockedStatusQueries']} batch health requests before transport. Rune ran without networking or subprocesses. No production or lab cluster was contacted.</p>
 <p>The independent button suites have different scopes. The continuous replay pairs the same tasks across both clients. Each captured reference frame has a corresponding Rune screenshot. Many individual steps have state assertions only. Neither covers every workflow, platform or data source.</p>
 <h2>Continuous journeys</h2>
 <p>Rune replayed {ref['journeys']} reference journeys twice, once in each layout. Each starts from fresh synthetic data. Later steps inherit state from every earlier step in that journey. Both clients passed their own assertions on {sequence_ok} of {len(paired)} paired rows. The compact run reuses the 1440-pixel Electron reference. These checks are separate from the independent button count.</p>
 <p>The comparison uses the same tasks and input strings. Controls and measurements can differ. Both use History and Overview inside the inspector. Shift-click is recorded with the key in Rune and the modifier flag in Electron. Rune uses an outside click to close topology filters and an extra menu step for the narrow minimap. <a href="journeys.csv">Compare both assertions and observed values</a></p>
+<p>The Network comparison matched {len(network)} report states across both layouts. It checks isolation filters, policies, traffic windows, values and Path check handoffs. Namespace changes use keyboard selection in Electron and a menu click in Rune. Path results come from a local snapshot. <a href="network.csv">Compare both reports</a></p>
 <details><summary>Inspect all paired steps</summary><div style="overflow:auto;max-height:560px">
 <table style="min-width:880px;overflow-wrap:anywhere"><thead><tr><th>Width</th><th>Step</th><th>Electron observation</th><th>Rune actions</th><th>Rune check</th><th>Result</th></tr></thead><tbody>{table_rows}</tbody></table>
 </div></details>
@@ -323,7 +327,7 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <li><strong>Terminal.</strong> Search, match navigation, highlights and keyboard controls run against synthetic output. Review soft wrapping, regex differences, text selection, tabs, splits and sustained throughput.</li>
 <li><strong>Reconnect.</strong> The sign-in prompt and disabled contexts have synthetic tests. Real login, disabling and watch release still need a disposable lab. No credential helper ran.</li>
 <li><strong>Inspector drafts.</strong> Fix opens a chooser. Cancel returns to an unseeded message, or to the previous diagnosis. Offline tests exercise draft editing, reset, independent comparison cards, Secret masking and stale replies. Proposal submission, dry-run, approval, rejection and recovery still require work.</li>
-<li><strong>Network.</strong> Compare the path checker and its verdict for checkout to cart. Check scope, protocol, policy drilldown and traffic handoff. The review, label toggle and cancellation are local. No active probe or tunnel ran.</li>
+<li><strong>Network.</strong> Compare the path checker and its verdict for checkout to cart. Check scope, protocol, policy drilldown, traffic handoff, named ports, swaps, pinning and both split directions. Review or detach a path attachment without sending it. The probe review, label toggle and cancellation are local. No active probe or tunnel ran.</li>
 <li><strong>Workflows.</strong> Test the cost, sizing, certificate, upgrade and health views against synthetic data. Review Markdown, suggestions and repository diffs. The tests cover selected in-memory results, including grouped topology search, viewing renamed files and navigating multiple patch hunks. Live account access and persistence remain outside the audit.</li>
 <li><strong>Desktop recovery.</strong> The additional isolated tests cover failed-pane recovery, node action dialogs, code review, diagnosis navigation, local client setup review and terminal splits. These tests run against in-memory state and disconnected channels.</li>
 <li><strong>Visual follow-up.</strong> Review the largest differences first. The Pod More menu now has five secondary actions. The menu no longer duplicates actions from the inspector. Closing it suppresses the tooltip until the pointer leaves the trigger. Check attachment previews, the fix chooser, composer spacing and Compare.</li>

@@ -23,19 +23,27 @@ var nativeChats = sync.OnceValues(func() (*investigate.ChatManager, error) {
 	return investigate.NewChatManager(filepath.Join(home, ".kanivet-workspace-actions", "ai"), func() (string, string, bool) { return "", "", false }, nil)
 })
 
+type chatRequest struct {
+	Cluster, Op, ID, Agent, Text, Title string
+	IncludeCluster                      bool
+	Target                              reference
+	LogAttachment                       *investigate.ContextChip
+	NetworkAttachment                   *investigate.ContextChip
+}
+
 func chatRoutes(v *gin.RouterGroup) {
 	v.POST("/workspace/code", codeLocations)
 	v.POST("/workspace/log-review", previewLogSelection)
 	v.POST("/workspace/chat", func(c *gin.Context) {
-		var req struct {
-			Cluster, Op, ID, Agent, Text, Title string
-			IncludeCluster                      bool
-			Target                              reference
-			LogAttachment                       *investigate.ContextChip
-		}
+		var req chatRequest
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
 		if c.ShouldBindJSON(&req) != nil || req.Cluster == "" {
 			c.JSON(400, gin.H{"error": "Select a cluster."})
+			return
+		}
+		network, err := checkedNetworkChip(req)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
 		m, err := nativeChats()
@@ -105,6 +113,9 @@ func chatRoutes(v *gin.RouterGroup) {
 				if req.Agent != "codex" && req.Agent != "claude" {
 					c.JSON(400, gin.H{"error": "Choose a CLI."})
 					return
+				}
+				if network != nil {
+					chips = append(chips, *network)
 				}
 				chat, err = m.Create(investigate.NewChatInput{Mode: investigate.ModeAsk, Cluster: req.Cluster, NoMCP: true, Agent: req.Agent, Text: text, Context: chips, Source: "native"})
 			} else {

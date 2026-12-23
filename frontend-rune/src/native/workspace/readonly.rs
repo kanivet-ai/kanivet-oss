@@ -245,7 +245,6 @@ fn enter(rt: &mut Rt, step: &str) -> Result<(), String> {
                 | "topo-search"
                 | "shortcut-search"
                 | "command-input"
-                | "net-filter"
                 | "panel-filter"
                 | "repository-filter"
                 | "pf-filter"
@@ -306,7 +305,7 @@ fn facts(rt: &Rt) -> Map {
         "scenarioChoice":sheet.map_or("",|x|x.container.as_str()),"evidenceWhy":sheet.is_some_and(|x|x.details),
         "sizingFilters":format!("{:?}",f.cost.values),
         "upgradeTarget":inventory::val(&f.data,"targetVersion"),
-        "netTab":format!("{:?}",net.tab),"netWindow":net.window,"netPolicies":net.policies,
+        "netTab":format!("{:?}",net.tab),"netWindow":net.window,"netIsolation":net.isolation,"netPort":net.port.text,"netChoices":if net.picker.is_some(){net.choices().len()}else{0},
         "netProtocol":net.protocol,"netPicker":format!("{:?}",net.picker),
         "netSrc":inventory::val(&net.source,"name"),"netDst":inventory::val(&net.dest,"name"),
         "probePlain":net.plain_probe,"netResult":inventory::val(&net.result,"verdict"),"netHop":format!("{:?}",net.hops),
@@ -319,7 +318,7 @@ fn facts(rt: &Rt) -> Map {
         "sources":format!("{:?}",s.manager.selected),"profiles":format!("{:?}",s.manager.folded_profiles),
         "menu":format!("{:?}",s.menu.map(|m|m.0)),"controls":s.controls_open,
         "logs":s.logging(),"timestamps":s.timestamps,"wrap":s.wrap,"section":f.section,"focus":f.focus,
-        "metric":f.metric,"range":f.range,"zoom":f.zoom,"history":f.history,"review":f.chat_preview,
+        "metric":f.metric,"range":f.range,"zoom":f.zoom,"history":f.history,"review":f.chat_preview,"chatExpanded":f.chat_expanded.contains("attachments"),
         "context":!f.target.is_null(),"chatCluster":!f.chat_hide_cluster,
         "graph":f.expand_neighbors,"hidden":format!("{:?}",f.issue_hidden),
         "inline":f.comparison.inline,"diff":format!("{:?}",f.comparison.options),
@@ -462,6 +461,30 @@ fn observe(rt: &mut Rt, key: &str, rule: &str) -> Value {
     };
     let before = snapshot(rt);
     press(rt, (x, y));
+    let gesture = match key {
+        "net-preview" => {
+            assert_eq!(rule, "+network-tab");
+            let Ok(pos) = target(rt, key) else {
+                return json!({"status":"blocked","reason":"preview changed before double click"});
+            };
+            press(rt, pos);
+            "double click"
+        }
+        "net-query" => {
+            assert_eq!(rule, "netChoices=1");
+            if !rt
+                .elements()
+                .iter()
+                .any(|e| e.focused && e.key.as_deref() == Some(key))
+            {
+                return json!({"status":"blocked","reason":"query did not receive focus"});
+            }
+            rt.key(KeyEvent::from(Key::Text("checkout".into())));
+            frame(rt);
+            "click and type checkout"
+        }
+        _ => "click",
+    };
     let after = snapshot(rt);
     let added: Vec<_> = after.keys.difference(&before.keys).take(16).collect();
     let removed: Vec<_> = before.keys.difference(&after.keys).take(16).collect();
@@ -504,7 +527,7 @@ fn observe(rt: &mut Rt, key: &str, rule: &str) -> Value {
     } else {
         "passed"
     };
-    json!({"status":status,"point":[x,y],"changed":changed,"added":added,"removed":removed})
+    json!({"status":status,"gesture":gesture,"point":[x,y],"changed":changed,"added":added,"removed":removed})
 }
 
 #[test]
@@ -1233,6 +1256,135 @@ fn network_uses_snapshot_reads_and_rejects_late_replies() {
     let (_, path, body) = next();
     assert_eq!(path, "cluster/portforwards?cluster=demo%2Dwest");
     assert!(body.is_none() && rx.try_recv().is_err());
+}
+
+#[test]
+fn path_recheck_retains_only_the_matching_result() {
+    use engine::Request;
+    let mut s = Workspace::default();
+    fixture::open(&mut s, "pods", true);
+    s.open_panel(Page::Network);
+    s.network_switch(actions::network::Tab::Traffic);
+    let flow = s.panel.data["flows"][0].clone();
+    s.network_check_flow(&flow);
+    assert_eq!(s.panel.network.result["verdict"], "allowed");
+    // Intercept the request at the channel, with no transport running.
+    let (tx, rx) = std::sync::mpsc::channel();
+    s.desk.tx = Some(tx);
+    s.demo = false;
+    s.desk.ready = true;
+    s.network_check();
+    let Request::Operation(id, path, Some(body)) = rx.try_recv().unwrap() else {
+        panic!("expected snapshot read")
+    };
+    assert_eq!(path, "network/path?cluster=demo%2Dwest");
+    assert_eq!(body["port"], 80);
+    assert_eq!(s.panel.network.result["verdict"], "allowed");
+    assert!(s.panel.network.review.is_none());
+    s.network_check();
+    assert!(rx.try_recv().is_err());
+    let n = &mut s.panel.network;
+    n.clear_result();
+    n.port = TextEdit::new("443");
+    s.panel_response(id, Ok(json!({"data":{"verdict":"allowed","port":80}})));
+    assert_eq!(s.panel.network.port.text, "443");
+    assert!(s.panel.pending.is_none() && s.panel.network.result.is_null());
+}
+
+#[test]
+fn warning_hops_and_multi_object_links_follow_the_selected_resource() {
+    for (key, kind, name) in [
+        ("net-object-0", "Pod", "first"),
+        ("net-ref-1-0", "NetworkPolicy", "deny-external"),
+        ("net-grant-1-0", "NetworkPolicy", "allow-web"),
+    ] {
+        let mut rt = open("pods", false);
+        for k in ["Network", "net-traffic", "net-flow-check-0"] {
+            enter(&mut rt, k).unwrap();
+        }
+        let pod =
+            |name: &str| json!({"kind":"Pod","namespace":"shop","name":name,"apiVersion":"v1"});
+        let policy = |name: &str| json!({"kind":"NetworkPolicy","namespace":"shop","name":name,"apiVersion":"networking.k8s.io/v1"});
+        rt.update(|s,_| {
+            s.panel.section="network/path".into();
+            s.panel.network_result(Ok(json!({"data":{"protocol":"TCP","port":80,"verdict":"partial","summary":"One pair is blocked.","hops":[
+                {"id":"src","kind":"source","status":"pass","title":"Pods","detail":"Two pods","objects":[pod("first"),pod("second")]},
+                {"id":"eg","kind":"egress","status":"warn","title":"Egress","detail":"Selected pods","objects":[pod("first")],
+                 "policies":[policy("deny-external")],"allowedBy":[{"policy":policy("allow-web"),"index":2}],"reasons":["Not every pair is allowed."]},
+                {"id":"in","kind":"ingress","status":"fail","title":"Ingress","detail":"Denied","reasons":["No matching rule"]},
+                {"id":"dst","kind":"destination","status":"skip","title":"Unreached","detail":"No route"}
+            ]}})));
+        });
+        frame(&mut rt);
+        assert!(rt.find("net-object-1").is_none());
+        assert!(rt.find("net-hop-details-1").is_some() && rt.find("net-hop-details-2").is_some());
+        enter(&mut rt, "net-detail-1").unwrap();
+        assert!(rt.find("net-ref-1-0").is_none());
+        enter(&mut rt, "net-hop-1").unwrap();
+        enter(&mut rt, key).unwrap();
+        let link = rt.state.grid.inspection.active.as_ref().unwrap();
+        assert_eq!(
+            (
+                link.kind.as_str(),
+                link.namespace.as_str(),
+                link.name.as_str()
+            ),
+            (kind, "shop", name)
+        );
+        assert!(rt.state.panel.pending.is_none());
+    }
+}
+
+#[test]
+fn path_draft_evidence_can_be_reviewed_and_removed_without_sending() {
+    for compact in [false, true] {
+        let mut rt = open("pods", compact);
+        for id in [
+            "Network",
+            "net-traffic",
+            "net-flow-check-0",
+            "net-explain",
+            "review-context",
+        ] {
+            enter(&mut rt, id).unwrap();
+        }
+        let f = &rt.state.panel;
+        assert_eq!(f.page, actions::Page::Chat);
+        let draft = f.first.text.clone();
+        let chip = f.network_attachment.clone();
+        assert_eq!(
+            chip["label"],
+            "Path check: Deployment shop/checkout → Service shop/cart"
+        );
+        assert_eq!(chip["cluster"], f.cluster);
+        assert!(chip["text"].as_str().unwrap().starts_with(
+            "Verdict: allowed (TCP/80); Checkout can reach cart over TCP port 80.\n- Source [pass]"
+        ));
+        assert!(!draft.contains("Verdict:"));
+        assert!(rt.find("network-path-preview").is_some());
+        enter(&mut rt, "detach-cluster").unwrap();
+        assert_eq!(rt.state.panel.network_attachment, chip);
+        enter(&mut rt, "detach-path").unwrap();
+        let f = &rt.state.panel;
+        assert_eq!(f.first.text, draft);
+        assert!(
+            f.network_attachment.is_null() && f.log_attachment.is_null() && f.chat_hide_cluster
+        );
+        assert!(
+            f.focus.is_empty() && f.pending.is_none() && rt.find("network-path-preview").is_none()
+        );
+        assert!(rt.find("net-draft-backdrop").is_some());
+        enter(&mut rt, "panel-close").unwrap();
+        assert_eq!(rt.state.panel.page, actions::Page::Network);
+        assert!(rt.find("net-verdict").is_some());
+        assert_eq!(rt.state.panel.network.port.text, "80");
+        enter(&mut rt, "net-pin").unwrap();
+        enter(&mut rt, "net-explain").unwrap();
+        assert!(rt.state.panel.network_resume.is_some());
+        enter(&mut rt, "panel-close").unwrap();
+        assert!(rt.state.network_pinned());
+        assert_eq!(rt.state.panel.network.result["verdict"], "allowed");
+    }
 }
 
 #[test]

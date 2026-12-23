@@ -282,6 +282,9 @@ impl Workspace {
         let Some(pane) = self.grid.images.get(&id).map(|t| t.pane) else {
             return;
         };
+        if !self.park_network_in(pane) {
+            return;
+        }
         self.park_comparison();
         self.park_topology();
         self.grid.park_images(pane);

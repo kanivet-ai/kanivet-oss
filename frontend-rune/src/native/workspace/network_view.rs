@@ -3,8 +3,15 @@ use super::*;
 mod forward_form_view;
 #[path = "forward_list_view.rs"]
 mod forward_list_view;
-use actions::network::{PROTOCOLS, Tab, WINDOWS, title};
+#[path = "network_coverage.rs"]
+mod network_coverage;
+#[path = "network_picker.rs"]
+mod network_picker;
+#[path = "network_ports.rs"]
+mod network_ports;
+use actions::network::{PROTOCOLS, Tab, title};
 use inventory::num;
+use network_picker::{picker, target_input, target_text};
 
 fn choice(key: &str, name: &str, active: bool, p: P) -> El {
     area(key, name, p)
@@ -44,23 +51,8 @@ pub(super) fn page(
     window: (f32, f32),
 ) -> El {
     let f = &s.panel;
-    let strip = row().w_full().h(36.).px(8.).center_y().fill(p.win).child(
-        row()
-            .center_y()
-            .gap(7.)
-            .h(26.)
-            .px(9.)
-            .radius(7.)
-            .fill(p.card)
-            .child(pic(&i::NETWORK, 13., p.blue))
-            .child(label("Network", 12., 500., p.fg))
-            .child(
-                tool("panel-close", "Close", &i::X, p)
-                    .size(16., 20.)
-                    .on_press(|s: &mut Workspace| s.panel_close()),
-            ),
-    );
-    let mut panel = col()
+    let strip = preview_strip(s, p);
+    let panel = col()
         .key("workspace-panel")
         .role("dialog")
         .label("Network")
@@ -69,41 +61,370 @@ pub(super) fn page(
         .size(width, height)
         .fill(p.bg)
         .child(strip)
-        .child(hline(p));
-    if f.network.review.is_none() && f.pending.is_some() {
-        panel = panel.child(fill().center().child(label("Loading…", 13., 400., p.sub)));
-    } else {
-        let count = if f.network.tab == Tab::Forwards && f.data["portForwards"].is_array() {
-            f.live_forwards().len()
-        } else {
-            s.forwards.count(&f.cluster)
-        };
-        panel = panel.child(render(f, p, width, count));
-    }
-    if f.network.review.is_some() {
+        .child(hline(p))
+        .child(render(f, p, width, forward_count(s)));
+    if let Some(menu) = overlay(s, p, window) {
         el().size(window.0, window.1)
             .absolute(0., 0.)
             .child(panel)
-            .child(probe_review(s, p, window))
+            .child(menu)
+    } else {
+        attach_picker(panel, f, p, width, window)
+    }
+}
+fn preview_strip(s: &Workspace, p: P) -> El {
+    let split = |key: &str, title: &str, icon: &'static Icon, horizontal: bool| {
+        area(key, title, p)
+            .help(title.to_owned())
+            .size(26., 26.)
+            .center()
+            .child(pic(icon, 15., p.sub))
+            .disabled(s.network_locked())
+            .on_press(move |s: &mut Workspace| s.pin_network(Some(horizontal)))
+    };
+    row()
+        .w_full()
+        .h(35.)
+        .pl(8.)
+        .pr(6.)
+        .center_y()
+        .fill(p.win)
+        .child(
+            row()
+                .key("net-preview")
+                .role("tab")
+                .label("Network")
+                .checked(true)
+                .on_double_press(|s: &mut Workspace| s.pin_network(None))
+                .center_y()
+                .size(124., 27.)
+                .pl(9.5)
+                .pr(5.)
+                .radius(7.)
+                .fill(p.card)
+                .box_shadow(tab_shadow(true, p))
+                .child(pic(&i::NETWORK, 13., p.blue))
+                .child(el().w(7.))
+                .child(row().pt(1.).child(
+                    label("Network", 12., 400., p.fg).font(TextStyle::new(12., 400.).italic()),
+                ))
+                .child(space())
+                .child(
+                    area("net-pin", "Pin preview Network", p)
+                        .help("Pin this tab to keep it open when you select another resource")
+                        .size(20., 20.)
+                        .center()
+                        .child(pic(&i::PIN, 15., p.sub))
+                        .disabled(s.network_locked())
+                        .on_press(|s: &mut Workspace| s.pin_network(None)),
+                )
+                .child(el().w(3.))
+                .child(
+                    area(
+                        if s.panel.page == Chat {
+                            "net-background-close"
+                        } else {
+                            "panel-close"
+                        },
+                        "Close",
+                        p,
+                    )
+                    .size(16., 20.)
+                    .center()
+                    .child(pic(&i::X, 12., p.dim))
+                    .on_press(|s: &mut Workspace| s.panel_close()),
+                ),
+        )
+        .child(space())
+        .child(vert(p, 26.))
+        .child(el().w(6.))
+        .child(split(
+            "net-split-v",
+            "Split Vertical (⌘\\)",
+            &i::SPLIT,
+            false,
+        ))
+        .child(el().w(2.))
+        .child(split(
+            "net-split-h",
+            "Split Horizontal (⌘⇧\\)",
+            &i::HSPLIT,
+            true,
+        ))
+}
+
+pub(super) fn path_backdrop(s: &Workspace, f: &Panel, p: P, center: Bounds, w: f32, h: f32) -> El {
+    let (x, y, width, height) = if center.w >= 610. {
+        (center.x, 44., center.w, h - 44.)
+    } else {
+        let width = (w - 64.).min(1180.);
+        let height = (h - 80.).min(890.);
+        ((w - width) / 2., (h - height) / 2., width, height)
+    };
+    col()
+        .absolute(x, y)
+        .size(width, height)
+        .key("net-draft-backdrop")
+        .fill(p.bg)
+        .inert()
+        .a11y_hidden()
+        .child(preview_strip(s, p))
+        .child(hline(p))
+        .child(render(f, p, width, s.forwards.count(&f.cluster)))
+}
+
+fn forward_count(s: &Workspace) -> usize {
+    let f = &s.panel;
+    if f.network.tab == Tab::Forwards && f.data["portForwards"].is_array() {
+        f.live_forwards().len()
+    } else {
+        s.forwards.count(&f.cluster)
+    }
+}
+fn attach_picker(panel: El, f: &Panel, p: P, width: f32, window: (f32, f32)) -> El {
+    if f.network.tab == Tab::Path && f.network.picker.is_some() && f.pending.is_none() {
+        picker(panel, f, p, width)
+    } else if let Some(menu) = network_ports::popup(f, p, window) {
+        panel.child(menu)
     } else {
         panel
     }
 }
+pub(in crate::view) fn overlay(s: &Workspace, p: P, window: (f32, f32)) -> Option<El> {
+    if s.panel.network.review.is_some() {
+        Some(probe_review(s, p, window))
+    } else if s.panel.network.namespace_menu {
+        Some(namespace_popup(&s.panel, p, window))
+    } else {
+        None
+    }
+}
+pub(in crate::view) fn embedded(s: &Workspace, p: P, width: f32, height: f32, head: El) -> El {
+    let locked = s.network_locked();
+    let mut panel = col()
+        .key("workspace-panel")
+        .size(width, height)
+        .fill(p.bg)
+        .child(if locked { head.inert() } else { head })
+        .child(hline(p))
+        .child(render(&s.panel, p, width, forward_count(s)));
+    if locked {
+        panel = panel.modal(true, |_: &mut Workspace| {});
+    }
+    attach_picker(panel, &s.panel, p, width, (width, height))
+}
+pub(in crate::view) fn tab(s: &Workspace, p: P, pane: Id) -> El {
+    let active = s.network_on(pane);
+    let preview = if active {
+        s.panel.network.preview
+    } else {
+        s.grid.network.as_ref().is_some_and(|f| f.network.preview)
+    };
+    let close = move |s: &mut Workspace| s.close_network(pane);
+    let font = TextStyle::new(12., if active && !preview { 550. } else { 400. });
+    let mut tab = area("network-tab", "Network", p)
+        .h(27.)
+        .w(if preview && active { 124. } else { 99. })
+        .pl(9.5)
+        .pr(5.)
+        .center_y()
+        .fill(if active { p.card } else { CLEAR })
+        .box_shadow(tab_shadow(active, p))
+        .child(pic(&i::NETWORK, 13., if active { p.blue } else { p.dim }))
+        .child(el().w(7.))
+        .child(
+            row().grow(1.).pt(1.).child(
+                text("Network")
+                    .font(if preview { font.italic() } else { font })
+                    .color(if active { p.fg } else { p.sub }),
+            ),
+        );
+    if preview && active {
+        tab = tab
+            .child(
+                area("net-pin", "Pin preview Network", p)
+                    .help("Pin this tab to keep it open when you select another resource")
+                    .size(20., 20.)
+                    .center()
+                    .child(pic(&i::PIN, 15., p.sub))
+                    .on_press(|s: &mut Workspace| s.pin_network(None)),
+            )
+            .child(el().w(3.))
+            .on_double_press(|s: &mut Workspace| s.pin_network(None));
+    }
+    tab.child(
+        area("close-network", "Close Network", p)
+            .size(16., 20.)
+            .center()
+            .child(pic(&i::X, 12., p.dim))
+            .on_press(close),
+    )
+    .on_middle_press(close)
+    .on_press(move |s: &mut Workspace| s.resume_network(pane))
+}
+
+fn namespace_label(name: &str) -> &str {
+    if name.is_empty() {
+        "All namespaces"
+    } else {
+        name
+    }
+}
+
+fn namespace_trigger(f: &Panel, p: P) -> El {
+    static CARET: Icon = Icon {
+        name: "net-namespace-caret",
+        view: 16.,
+        body: r#"<path d="M5 6.5l3-3 3 3M5 9.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>"#,
+    };
+    let name = namespace_label(&f.namespace);
+    let chars = f
+        .network
+        .namespaces()
+        .into_iter()
+        .map(|n| n.len())
+        .max()
+        .unwrap_or_default();
+    let w = (38. + chars as f32 * 7.).clamp(131.5, 220.);
+    area("net-namespace", "Namespace", p)
+        .role("combobox")
+        .help(name.to_owned())
+        .size(w, 28.)
+        .pl(11.)
+        .pr(5.)
+        .gap(5.)
+        .radius(7.)
+        .fill(p.card)
+        .box_shadow(rune::Shadow {
+            spread: 0.5,
+            color: if p.dark {
+                WHITE.alpha(0.14)
+            } else {
+                Color::BLACK.alpha(0.13)
+            },
+            ..Default::default()
+        })
+        .child(label(name, 12.5, 500., p.fg).grow(1.))
+        .child(
+            el().size(16., 16.)
+                .radius(4.)
+                .center()
+                .fill(rgb(0x007aff))
+                .child(pic(&CARET, 16., WHITE)),
+        )
+        .on_press(|s: &mut Workspace| s.network_namespace_menu())
+}
+
+fn close_namespace(s: &mut Workspace) {
+    s.panel.network.namespace_menu = false;
+}
+
+fn namespace_popup(f: &Panel, p: P, window: (f32, f32)) -> El {
+    let names = f.network.namespaces();
+    let selected_key = format!("net-namespace-{}", f.namespace);
+    let height = (10. + names.len() as f32 * 26.).min(300.);
+    let mut rows = col().w_full().padding(5.);
+    for ns in names {
+        let title = namespace_label(ns);
+        let selected = ns == f.namespace;
+        let active = ns == f.network.namespace_cursor;
+        let name = ns.to_owned();
+        let fg = if active { WHITE } else { p.fg };
+        rows = rows.child(
+            area(format!("net-namespace-{name}"), title, p)
+                .role("option")
+                .h(26.)
+                .w_full()
+                .pl(4.)
+                .pr(10.)
+                .gap(5.)
+                .hover(p.blue)
+                .fill(if active { p.blue } else { CLEAR })
+                .child(if selected {
+                    pic(&i::TABLE_CHECK, 14., fg)
+                } else {
+                    el().w(14.)
+                })
+                .child(label(title, 13., 400., fg))
+                .on_press(move |s: &mut Workspace| s.network_namespace(&name)),
+        );
+    }
+    let menu = col()
+        .key("net-namespace-menu")
+        .role("listbox")
+        .label("Namespace")
+        .anchored_fit("net-namespace", rune::Side::Bottom, rune::Align::End, 4.)
+        .w(220.)
+        .h(height)
+        .radius(10.)
+        .fill(if p.dark { rgb(0x323235) } else { rgb(0xf6f6f7) })
+        .box_shadow(rune::Shadow {
+            y: 12.,
+            blur: 36.,
+            spread: -5.,
+            color: Color::BLACK.alpha(if p.dark { 0.65 } else { 0.3 }),
+            ..Default::default()
+        })
+        .scroll(ScrollSpec::default())
+        .child(rows);
+    el().size(window.0, window.1)
+        .absolute(0., 0.)
+        .key("net-namespace-popup")
+        .role("dialog")
+        .modal(true, close_namespace)
+        .on_mount_any(move |tx| {
+            tx.focus(selected_key.clone(), false);
+            tx.scroll_into_view(selected_key.clone());
+        })
+        .on_background_press(close_namespace)
+        .on_key_preview(|s: &mut Workspace, e, tx| s.network_namespace_key(&e.key, Some(tx)))
+        .child(menu)
+}
+
+fn banner(message: &str, p: P) -> El {
+    col()
+        .w_full()
+        .px(12.)
+        .py(8.)
+        .radius(8.)
+        .fill(p.red.alpha(if p.dark { 0.14 } else { 0.09 }))
+        .key("net-error")
+        .role("alert")
+        .child(text_line(message, p).color(p.fg))
+}
 
 fn render(f: &Panel, p: P, width: f32, count: usize) -> El {
     let n = &f.network;
-    let mut tabs = row().gap(1.).padding(2.).radius(7.).fill(p.ctrl);
+    let reports = matches!(n.tab, Tab::Coverage | Tab::Traffic);
+    let available_width = (width - 32.).max(1.);
+    let compact = width < if reports { 690. } else { 536. };
+    let mut segment = p;
+    if p.dark {
+        segment.ctrl = rgb(0x434347);
+        segment.sub = rgb(0xaaaab1);
+    }
+    let mut tabs = row()
+        .key("net-views")
+        .role("tablist")
+        .label("Network views")
+        .gap(1.)
+        .padding(2.)
+        .radius(7.)
+        .fill(segment.ctrl);
     for (id, name, tab) in [
         ("path", "Path check", Tab::Path),
         ("coverage", "Policy coverage", Tab::Coverage),
         ("traffic", "Traffic", Tab::Traffic),
         ("forwards", "Port forwards", Tab::Forwards),
     ] {
-        let mut item = choice(&format!("net-{id}"), name, n.tab == tab, p)
+        let mut item = choice(&format!("net-{id}"), name, n.tab == tab, segment)
             .h(22.)
             .radius(5.)
             .hover(CLEAR)
             .box_shadow(tab_shadow(n.tab == tab, p));
+        if width < 404. {
+            item = item.px(5.).shrink()
+        }
         if tab == Tab::Forwards && count > 0 {
             let description = format!(
                 "{count} active port forward{}",
@@ -114,216 +435,98 @@ fn render(f: &Panel, p: P, width: f32, count: usize) -> El {
                 .gap(5.)
                 .child(label(count.to_string(), 11., 600., p.blue).help(description));
         }
-        tabs = tabs.child(item.role("tab").on_press(move |s: &mut Workspace| {
-            if s.panel.network.tab != tab {
-                s.network_switch(tab);
-            }
-        }));
-    }
-    let mut body = fill()
-        .min_w(0.)
-        .child(
-            row()
-                .w_full()
-                .h(43.)
-                .px(16.)
-                .center_y()
-                .gap(20.)
-                .fill(p.bar)
-                .child(label("Network", 15., 600., p.fg))
-                .child(tabs)
-                .child(space())
-                .child(
-                    tool("panel-refresh", "Refresh", &i::BULK_REFRESH, p)
-                        .on_press(|s: &mut Workspace| s.panel_refresh()),
-                ),
-        )
-        .child(hline(p));
-    if !f.error.is_empty() {
-        body = body.child(text_line(&f.error, p).color(p.red).px(16.));
-    }
-    let mut content = fill().gap(10.).padding(16.);
-    if matches!(n.tab, Tab::Coverage | Tab::Traffic) {
-        let ns = if f.namespace.is_empty() {
-            "All namespaces"
-        } else {
-            &f.namespace
-        };
-        let mut header = bar().child(button("net-namespace", ns, p).on_press(
-            |s: &mut Workspace| {
-                let n = &mut s.panel.network;
-                n.namespace_menu = !n.namespace_menu;
-            },
-        ));
-        if n.tab == Tab::Traffic {
-            header = header.child(space());
-            for (i, key) in ["5m", "15m", "1h"].into_iter().enumerate() {
-                header = header.child(
-                    choice(&format!("net-{key}"), key, i == n.window, p).on_press(
-                        move |s: &mut Workspace| {
-                            if s.panel.network.window != i {
-                                s.panel.network.window = i;
-                                s.network_load()
-                            }
-                        },
-                    ),
-                );
-            }
-        }
-        content = content.child(header);
-        if n.namespace_menu {
-            let mut rows = col().w_full().gap(2.);
-            for ns in std::iter::once("").chain(
-                list(&n.targets, "namespaces")
-                    .iter()
-                    .filter_map(Value::as_str),
-            ) {
-                let name = ns.to_owned();
-                rows = rows.child(
-                    choice(
-                        &format!("net-namespace-{ns}"),
-                        if ns.is_empty() { "All namespaces" } else { ns },
-                        ns == f.namespace,
-                        p,
-                    )
-                    .on_press(move |s: &mut Workspace| {
-                        s.panel.network.namespace_menu = false;
-                        s.panel.namespace = name.clone();
-                        s.network_load()
-                    }),
-                );
-            }
-            return body.child(content.child(scroll(rows)));
-        }
-    }
-    body.child(content.child(match n.tab {
-        Tab::Path => checker(f, p, width),
-        Tab::Coverage => coverage(f, p),
-        Tab::Traffic => traffic(f, p),
-        Tab::Forwards => forward_list_view::render(f, p, (width - 32.).max(1.)),
-    }))
-}
-
-fn target_text(r: &Value, option: bool, p: P) -> El {
-    let kind = val(r, "kind");
-    let icon = inventory::resources::ALL
-        .into_iter()
-        .find(|k| k.3 == kind)
-        .map(center::kind_icon)
-        .unwrap_or(&i::NETWORK);
-    let name = if kind == "IP" {
-        format!("{}{}", val(r, "ip"), if option { " (address)" } else { "" })
-    } else {
-        format!("{}/{}", val(r, "namespace"), val(r, "name"))
-    };
-    row()
-        .grow(1.)
-        .min_w(0.)
-        .gap(6.)
-        .center_y()
-        .child(pic(icon, 15., p.blue))
-        .child(label(kind, 11., 400., p.dim))
-        .child(label(name, 13., 400., p.fg))
-}
-
-fn picker(f: &Panel, p: P) -> El {
-    let n = &f.network;
-    let mut rows = col().w_full().gap(3.);
-    let choices = n.choices();
-    if choices.is_empty() {
-        rows = rows.child(text_line("No matching targets", p));
-    }
-    let selected = n.choice.min(choices.len().saturating_sub(1));
-    for (index, item) in choices.into_iter().enumerate() {
-        let name = title(&item["ref"]);
-        let ports = list(&item, "ports");
-        let mut option = area(format!("net-target-{index}"), &name, p)
-            .w_full()
-            .px(10.)
-            .gap(6.)
-            .h(34.)
-            .fill(if index == selected { p.ctrl } else { CLEAR })
-            .child(target_text(&item["ref"], true, p));
-        if !ports.is_empty() {
-            let mut shown = ports
-                .iter()
-                .take(3)
-                .map(Value::to_string)
-                .collect::<Vec<_>>()
-                .join(", ");
-            if ports.len() > 3 {
-                shown.push('…');
-            }
-            option = option.child(label(shown, 11., 400., p.dim));
-        }
-        rows = rows.child(
-            option
-                .on_hover_change(move |s: &mut Workspace, hover, _| {
-                    if hover {
-                        s.panel.network.choice = index;
-                    }
-                })
-                .on_press(move |s: &mut Workspace| s.panel.network.pick(&item)),
+        tabs = tabs.child(
+            item.role("tab")
+                .on_press(move |s: &mut Workspace| s.network_switch(tab)),
         );
     }
-    if n.targets["truncated"] == true {
-        rows = rows.child(text_line(
-            "Only part of this cluster's inventory is available.",
-            p,
-        ));
-    }
-    fill().child(scroll(rows))
-}
-
-fn target_input(f: &Panel, hint: &str, head: &str, p: P) -> El {
-    row()
-        .grow(1.)
-        .min_w(0.)
-        .h(28.)
-        .pl(8.)
-        .pr(4.)
-        .radius(7.)
+    let mut header = row()
+        .w_full()
         .center_y()
-        .fill(p.ctrl)
-        .child(
-            field(&f.network.query, "net-query", hint, p, 28.)
-                .label(head.to_owned())
-                .on_key_preview(|s: &mut Workspace, e: &rune::KeyEvent, tx: &mut rune::Tx| {
-                    let n = &mut s.panel.network;
-                    match e.key {
-                        Key::Escape => n.picker = None,
-                        Key::Enter => {
-                            if let Some(row) = n.choices().get(n.choice) {
-                                n.pick(row)
-                            }
-                        }
-                        Key::Up | Key::Down => {
-                            let max = n.choices().len().saturating_sub(1);
-                            n.choice = if e.key == Key::Down {
-                                (n.choice + 1).min(max)
-                            } else {
-                                n.choice.saturating_sub(1)
-                            };
-                            tx.scroll_into_view(format!("net-target-{}", n.choice));
-                        }
-                        _ => return false,
-                    }
-                    true
-                })
-                .on_input_change(|s: &mut Workspace, _| s.panel.network.choice = 0)
-                .on_edit(|s: &mut Workspace| &mut s.panel.network.query),
-        )
-        .child(
-            tool("net-cancel", "Cancel", &i::X, p)
-                .size(18., 20.)
-                .on_press(|s: &mut Workspace| s.panel.network.picker = None),
-        )
+        .gap(8.)
+        .child(row().pt(1.).child(label("Network", 14.6, 600., p.fg)));
+    let mut toolbar =
+        col()
+            .w_full()
+            .gap(6.)
+            .px(16.)
+            .py(8.)
+            .fill(if p.dark { rgb(0x303033) } else { p.bar });
+    if !compact {
+        header = header.child(el().w(4.)).child(tabs);
+        tabs = row();
+    }
+    header = header.child(space());
+    if reports {
+        header = header.child(namespace_trigger(f, p));
+    }
+    header = header.child(
+        tool("panel-refresh", "Refresh", &i::BULK_REFRESH, p)
+            .size(28., 28.)
+            .on_press(|s: &mut Workspace| s.panel_refresh()),
+    );
+    toolbar = toolbar.child(header);
+    if compact {
+        toolbar = toolbar.child(tabs)
+    }
+    let divider = if p.dark { rgb(0x3f3f42) } else { p.line };
+    let body = fill().min_w(0.).child(toolbar).child(thin_line(divider));
+    let mut content = fill().gap(12.).padding(16.);
+    if n.tab != Tab::Path && !f.error.is_empty() && f.network.review.is_none() {
+        content = content.child(banner(&f.error, p));
+        if reports {
+            return body.child(content);
+        }
+    }
+    let view = if reports && f.data.is_null() {
+        let title = if n.tab == Tab::Traffic {
+            "Looking for Istio and Hubble metrics…"
+        } else {
+            "Reading NetworkPolicies…"
+        };
+        col()
+            .key("net-loading")
+            .w_full()
+            .py(40.)
+            .center()
+            .gap(6.)
+            .child(pic(&i::BULK_REFRESH, 14., p.sub))
+            .child(label(title, 13., 400., p.sub))
+    } else if n.tab == Tab::Forwards && f.pending.is_some() {
+        fill()
+            .key("net-loading")
+            .center()
+            .child(label("Loading…", 13., 400., p.sub))
+    } else {
+        match n.tab {
+            Tab::Path => checker(f, p, width),
+            Tab::Coverage => network_coverage::render(f, p, available_width),
+            Tab::Traffic => traffic(f, p, available_width),
+            Tab::Forwards => forward_list_view::render(f, p, available_width),
+        }
+        .opacity(if reports && f.pending.is_some() {
+            0.6
+        } else {
+            1.
+        })
+    };
+    body.child(content.child(view))
 }
 
+static SWAP: Icon = Icon {
+    name: "network-swap",
+    view: 15.,
+    body: r#"<path d="M7.5 1.5a6 6 0 0 1 4.25 10.25M11.5 8.5V12h3M7.5 13.5A6 6 0 0 1 3.25 3.25M3.5 6.5V3H.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 fn checker(f: &Panel, p: P, width: f32) -> El {
     let n = &f.network;
-    let mut targets = row().w_full().gap(10.).center_y();
-    let caption = |s: &'static str| label(s, 11.5, 600., p.sub).h(17.);
+    let checking = f.pending.is_some() && f.section == "network/path";
+    let mut fields = Vec::new();
+    let caption = |s: &'static str| {
+        label(s, 11.5, 600., p.sub)
+            .h(17.5)
+            .font(TextStyle::new(11.5, 600.).lh(17.5))
+    };
     for (dest, r, key, head, hint) in [
         (false, &n.source, "net-source", "From", "Pod or workload…"),
         (
@@ -338,26 +541,29 @@ fn checker(f: &Panel, p: P, width: f32) -> El {
             let swap = !n.source.is_null()
                 && !n.dest.is_null()
                 && !matches!(val(&n.dest, "kind"), "Service" | "IP");
-            targets = targets.child(
-                col().pt(21.).child(
-                    tool(
-                        "net-swap",
-                        "Swap source and destination",
-                        &i::BULK_REFRESH,
-                        p,
-                    )
-                    .size(24., 28.)
-                    .on_press(|s: &mut Workspace| {
-                        let n = &mut s.panel.network;
-                        std::mem::swap(&mut n.dest, &mut n.source);
-                        n.port = TextEdit::default();
-                        n.picker = None;
-                        n.clear_result();
-                    })
-                    .disabled(!swap)
-                    .opacity(if swap { 1. } else { 0.42 }),
+            fields.push((
+                28.,
+                col().pt(21.5).child(
+                    tool("net-swap", "Swap source and destination", &SWAP, p)
+                        .size(28., 28.)
+                        .on_press(|s: &mut Workspace| {
+                            let n = &mut s.panel.network;
+                            if n.source.is_null()
+                                || n.dest.is_null()
+                                || matches!(val(&n.dest, "kind"), "Service" | "IP")
+                            {
+                                return;
+                            }
+                            std::mem::swap(&mut n.dest, &mut n.source);
+                            // PathChecker keeps the typed port and protocol when reversing endpoints.
+                            n.protocol_menu = false;
+                            n.picker = None;
+                            n.clear_result();
+                        })
+                        .disabled(!swap)
+                        .opacity(if swap { 1. } else { 0.42 }),
                 ),
-            );
+            ));
         }
         let name = if r.is_null() {
             hint.to_string()
@@ -369,7 +575,8 @@ fn checker(f: &Panel, p: P, width: f32) -> El {
             .min_w(0.)
             .h(28.)
             .px(9.)
-            .fill(p.ctrl)
+            .radius(7.)
+            .fill(rgb(0x787880).alpha(if p.dark { 0.26 } else { 0.12 }))
             .help(name.clone());
         pick = if r.is_null() {
             pick.child(label(hint, 13., 400., p.dim))
@@ -416,127 +623,100 @@ fn checker(f: &Panel, p: P, width: f32) -> El {
         if n.picker == Some(dest) {
             pick = target_input(f, hint, head, p);
         }
-        targets = targets.child(
+        fields.push((
+            240.,
             col()
                 .w(0.)
                 .grow(1.)
                 .gap(4.)
                 .child(caption(head))
-                .child(row().w_full().child(pick)),
-        );
+                .child(network_picker::target_row(pick, dest)),
+        ));
     }
-    let missing = n.source.is_null() || n.dest.is_null();
-    let controls = row()
-        .gap(10.)
-        .center_y()
-        .child(
-            col().w(84.).gap(4.).child(caption("Port")).child(
-                row()
-                    .h(28.)
-                    .w_full()
-                    .center_y()
-                    .px(9.)
-                    .radius(6.)
-                    .fill(p.ctrl)
-                    .child(
-                        field(&n.port, "net-port", "any", p, 28.)
-                            .on_edit(|s: &mut Workspace| &mut s.panel.network.port)
-                            .on_input_change(|s: &mut Workspace, _| s.panel.network.clear_result())
-                            .on_key_preview(
-                                |s: &mut Workspace, e: &rune::KeyEvent, _: &mut rune::Tx| {
-                                    if e.key == Key::Enter
-                                        && !s.panel.network.source.is_null()
-                                        && !s.panel.network.dest.is_null()
-                                    {
-                                        s.network_check();
-                                        true
-                                    } else {
-                                        false
-                                    }
-                                },
-                            ),
-                    ),
-            ),
-        )
-        .child(
-            col().w(70.).gap(4.).child(caption("Protocol")).child(
-                area("net-protocol", "Protocol", p)
-                    .w_full()
-                    .h(28.)
-                    .px(8.)
-                    .fill(p.ctrl)
-                    .child(label(PROTOCOLS[n.protocol], 12., 500., p.fg))
-                    .child(space())
-                    .child(pic(&i::DOWN, 12., p.blue))
-                    .on_press(|s: &mut Workspace| {
-                        let n = &mut s.panel.network;
-                        n.protocol_menu = !n.protocol_menu;
-                        n.picker = None;
-                    }),
-            ),
-        )
-        .child(
-            col().pt(21.).child(
-                primary("net-check", "Check path", p, false)
-                    .h(28.)
-                    .px(12.)
-                    .on_press(|s: &mut Workspace| s.network_check())
-                    .disabled(missing)
-                    .opacity(if missing { 0.45 } else { 1. }),
-            ),
-        );
-    let form = col()
-        .w_full()
-        .px(14.)
-        .py(12.)
-        .gap(10.)
-        .radius(10.)
-        .fill(p.card);
-    let form = if width >= 815. {
-        form.child(targets.child(controls))
+    let missing = n.source.is_null() || n.dest.is_null() || f.pending.is_some();
+    let action = if checking {
+        "Checking…"
     } else {
-        form.child(targets).child(controls)
+        "Check path"
     };
-    let mut body = fill().gap(12.).child(form);
-    if n.picker.is_some() {
-        return body.child(picker(f, p));
-    }
-    if n.protocol_menu {
-        let mut menu = row().w_full().gap(4.).child(space());
-        for (i, key) in PROTOCOLS.into_iter().enumerate() {
-            menu = menu.child(
-                choice(&format!("net-{key}"), key, n.protocol == i, p).on_press(
-                    move |s: &mut Workspace| {
-                        let n = &mut s.panel.network;
-                        if n.protocol != i {
-                            n.protocol = i;
-                            n.clear_result();
-                        }
-                        n.protocol_menu = false;
-                    },
-                ),
-            );
+    fields.push((84., network_ports::input(f, p, caption("Port"))));
+    fields.push((
+        70.,
+        network_picker::protocol_trigger(f, p, caption("Protocol")),
+    ));
+    let check = area("net-check", action, p)
+        .size(92.5, 28.)
+        .radius(7.)
+        .center()
+        .fill(p.blue)
+        .shadow(1., 2., Color::BLACK.alpha(0.14))
+        .child(label(action, 12.5, 500., WHITE))
+        .on_press(|s: &mut Workspace| s.network_check())
+        .disabled(missing)
+        .opacity(if missing { 0.45 } else { 1. });
+    // Match flex-wrap using the two 240pt picker bases. The form has
+    // 14pt side padding inside a view with 16pt side padding.
+    let room = (width - 60.).max(1.);
+    let mut form = col().w_full().px(14.).py(12.).gap(10.);
+    let line = || row().w_full().gap(10.).center_y();
+    let mut current = line();
+    let mut used = 0.;
+    let mut flexible = false;
+    for (basis, field) in fields {
+        if used > 0. && used + 10. + basis > room {
+            form = form.child(current);
+            current = line();
+            used = 0.;
+            flexible = false;
         }
-        body = body.child(menu);
+        flexible |= basis == 240.;
+        used += basis + if used == 0. { 0. } else { 10. };
+        current = current.child(field);
     }
-    if n.result.is_null() {
-        let mut empty = col()
-            .w_full()
-            .pt(40.)
-            .gap(6.)
-            .center()
-            .child(label("Can one workload reach another?", 13., 600., p.fg).h(19.5));
-        for line in [
-            "Pick a source and a destination. Kanivet follows the Service to its endpoints and",
-            "target port and checks every NetworkPolicy on the way, both egress and ingress.",
-            "Each step is explained.",
-        ] {
-            empty = empty.child(label(line, 13., 400., p.sub).h(15.));
-        }
-        body.child(empty)
+    let form = if used + 10. + 92.5 > room {
+        form.child(current)
+            .child(line().child(space()).child(check))
     } else {
-        body.child(diagram(f, p))
+        if !flexible {
+            current = current.child(space());
+        }
+        form.child(current.child(col().pt(21.5).child(check)))
+    };
+    let mut body = fill().gap(12.).child(network_coverage::card(form, p));
+    if let Some(chips) = network_ports::chips(f, p) {
+        body = body.child(chips);
     }
+    if !n.intent_note.is_empty() {
+        body = body.child(
+            row()
+                .w_full()
+                .py(9.)
+                .px(12.)
+                .radius(8.)
+                .fill(p.orange.alpha(0.16))
+                .child(
+                    text_line(&n.intent_note, p)
+                        .color(p.fg)
+                        .key("net-intent-note"),
+                ),
+        );
+    }
+    if !f.error.is_empty() && n.review.is_none() {
+        body = body.child(banner(&f.error, p));
+    }
+    let body = if !n.result.is_null() {
+        body.child(diagram(f, p).opacity(if checking { 0.6 } else { 1. }))
+    } else if !checking && f.error.is_empty() {
+        body.child(scroll(network_coverage::empty(
+            "net-path-empty",
+            "Can one workload reach another?",
+            "Pick a source and a destination. Kanivet follows the Service to its endpoints and target port and checks every NetworkPolicy on the way, both egress and ingress. Each step is explained.",
+            p,
+        )))
+    } else {
+        body
+    };
+    network_picker::with_protocol_menu(body, f, p)
 }
 
 static BOLT: Icon = Icon {
@@ -718,6 +898,9 @@ fn probe_card(v: &Value, p: P) -> El {
     card
 }
 
+#[path = "network_draft.rs"]
+mod network_draft;
+
 fn path_prompt(policy: bool, p: P, allowed: bool) -> El {
     let count = if policy {
         "Write a NetworkPolicy"
@@ -726,32 +909,28 @@ fn path_prompt(policy: bool, p: P, allowed: bool) -> El {
     } else {
         "Explain why blocked"
     };
-    area(if policy {"net-policy-draft"} else {"net-explain"},count,p)
-        .h(26.).px(9.).gap(5.).fill(p.card)
-        .child(pic(&i::AI,13.,rgb(0xbf5af2))).child(label(count,12.,500.,rgb(if p.dark {0xbf5af2}else{0x9b3ebb})))
-        .on_press(move |s:&mut Workspace|{
-            let f=&s.panel;
-            if f.page!=Network || f.pending.is_some() || f.cluster!=s.desk.current().cluster || f.network.result.is_null(){return;}
-            let n=&f.network;
-            let v=&n.result;
-            let from=title(&n.source).replace("  "," ");
-            let to=title(&n.dest).replace("  "," ");
-            let verdict=val(v,"verdict");
-            let mut question=if policy {
-                format!("Write the least-privilege NetworkPolicy that allows {from} to reach {to} (and nothing more), consistent with the existing policies.")
-            }else{
-                format!("Explain why traffic from {from} to {to} is {verdict}: which policies decide it and what would change it.")
-            };
-            question.push_str(&format!("\n\nPath check: {from} → {to}\nVerdict: {verdict} ({})\n{}",path_meta(v),val(v,"summary")));
-            for h in list(v,"hops"){
-                question.push_str(&format!("\n- {} [{}]: {}",val(h,"title"),val(h,"status"),val(h,"detail")));
-                for r in list(h,"reasons").iter().filter_map(Value::as_str){question.push_str(&format!("\n  {r}"))}
-                for r in list(h,"policies"){question.push_str(&format!("\n  {}",title(r)))}
-            }
-            for w in list(v,"warnings").iter().filter_map(Value::as_str){question.push_str(&format!("\nWarning: {w}"))}
-            s.open_target(Chat,Value::Null);
-            if s.panel.page==Chat {s.panel.first=TextEdit::new(question);}
-        })
+    area(
+        if policy {
+            "net-policy-draft"
+        } else {
+            "net-explain"
+        },
+        count,
+        p,
+    )
+    .h(26.)
+    .px(9.)
+    .gap(7.)
+    .fill(p.card)
+    .box_shadow(hairline(p, 0.12))
+    .child(pic(&i::AI, 13., rgb(0xbf5af2)))
+    .child(label(
+        count,
+        12.,
+        500.,
+        rgb(if p.dark { 0xbf5af2 } else { 0x9b3ebb }),
+    ))
+    .on_press(move |s: &mut Workspace| network_draft::open(s, policy))
 }
 fn path_meta(v: &Value) -> String {
     let mut meta = val(v, "protocol").to_owned();
@@ -774,13 +953,15 @@ fn path_meta(v: &Value) -> String {
 }
 fn path_object(key: String, v: &Value, name: &str, p: P) -> El {
     let Some(link) = inspection::Link::owner(v, val(v, "namespace")) else {
-        return label(name, 12., 500., p.fg);
+        return label(name, 13., 400., p.fg);
     };
     area(key, name, p)
         .h(20.)
-        .child(label(name, 12., 500., p.blue))
+        .child(label(name, 13., 400., p.blue))
         .on_press(move |s: &mut Workspace| {
             if s.panel.page == Network
+                && s.panel.network.tab == Tab::Path
+                && !s.panel.network.result.is_null()
                 && s.panel.cluster == s.desk.current().cluster
                 && s.panel.pending.is_none()
             {
@@ -795,6 +976,16 @@ fn toggle_hop(s: &mut Workspace, i: usize) {
         hops.insert(i);
     }
 }
+static HOP_WARNING: Icon = Icon {
+    name: "network-hop-warning",
+    view: 14.,
+    body: r#"<path d="M7 1.2 13 12H1ZM7 5v3m0 1.5v.3" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+static HOP_SKIP: Icon = Icon {
+    name: "network-hop-skip",
+    view: 14.,
+    body: r#"<path d="M2.5 7h9" stroke="currentColor" stroke-width="1.25" fill="none"/>"#,
+};
 fn diagram(f: &Panel, p: P) -> El {
     let n = &f.network;
     let v = &n.result;
@@ -820,16 +1011,17 @@ fn diagram(f: &Panel, p: P) -> El {
                 .h(22.5)
                 .key("net-verdict"),
         )
-        .child(label(path_meta(v), 12., 400., p.sub));
+        .child(label(path_meta(v), 12., 400., p.sub).pt(3.));
     let mut actions = row()
         .center_y()
-        .gap(4.)
+        .gap(0.)
         .child(
             area("net-probe", "Live probe", p)
                 .h(26.)
                 .px(9.)
-                .gap(5.)
+                .gap(8.)
                 .fill(p.card)
+                .box_shadow(hairline(p, 0.12))
                 .child(pic(&BOLT, 14., p.fg))
                 .child(label("Live probe", 12., 500., p.fg))
                 .on_press(Workspace::review_probe),
@@ -838,27 +1030,42 @@ fn diagram(f: &Panel, p: P) -> El {
     if !allowed {
         actions = actions.child(path_prompt(true, p, allowed))
     }
+    let alpha = if p.dark {
+        0.16
+    } else if verdict == "blocked" {
+        0.12
+    } else {
+        0.14
+    };
     let mut body = col().w_full().gap(12.).child(
-        row()
+        network_coverage::card(row(), p)
             .w_full()
             .gap(8.)
             .px(14.)
             .py(12.)
             .radius(10.)
-            .fill(tint(verdict).alpha(0.13))
+            .fill(tint(verdict).alpha(alpha))
             .center_y()
             .child(
-                col()
-                    .grow(1.)
-                    .min_w(0.)
-                    .gap(4.)
-                    .child(head)
-                    .child(text_line(val(v, "summary"), p).color(p.fg)),
+                col().grow(1.).min_w(0.).gap(4.).child(head).child(
+                    text_line(val(v, "summary"), p)
+                        .font(TextStyle::new(12.5, 400.).lh(19.))
+                        .color(p.fg)
+                        .key("net-verdict-summary"),
+                ),
             )
             .child(actions),
     );
     for warning in list(v, "warnings").iter().filter_map(Value::as_str) {
-        body = body.child(text_line(warning, p).color(p.orange))
+        body = body.child(
+            row()
+                .w_full()
+                .px(12.)
+                .py(9.)
+                .radius(8.)
+                .fill(p.orange.alpha(alpha))
+                .child(text_line(warning, p).color(p.fg)),
+        )
     }
     if !n.probe.is_null() {
         body = body.child(probe_card(&n.probe, p));
@@ -867,16 +1074,16 @@ fn diagram(f: &Panel, p: P) -> El {
     if hops.is_empty() {
         return scroll(body);
     }
-    let mut strip = row().w_full().h(51.).py(4.);
-    let mut rows = col().w_full().px(14.).py(4.).radius(12.).fill(p.card);
+    let mut strip = row().w_full().min_w(0.).h(51.25).py(4.).scroll_x();
+    let mut rows = network_coverage::card(col().w_full().px(14.).py(4.), p);
     let mut reached = true;
     for (i, h) in hops.iter().enumerate() {
         let status = val(h, "status");
         let glyph = match status {
-            "pass" => "✓",
-            "fail" => "×",
-            "warn" => "!",
-            _ => "−",
+            "pass" => &i::TABLE_CHECK,
+            "fail" => &i::X,
+            "warn" => &HOP_WARNING,
+            _ => &HOP_SKIP,
         };
         let mark = |size: f32| {
             row()
@@ -884,7 +1091,7 @@ fn diagram(f: &Panel, p: P) -> El {
                 .center()
                 .radius(size / 2.)
                 .fill(tint(status))
-                .child(label(glyph, size * 0.68, 600., WHITE))
+                .child(pic(glyph, size * 0.70, WHITE))
         };
         let kind = val(h, "kind");
         let mut name = kind.to_owned();
@@ -892,44 +1099,48 @@ fn diagram(f: &Panel, p: P) -> El {
             first.make_ascii_uppercase()
         }
         let opacity = if reached { 1. } else { 0.45 };
+        // First node uses its intrinsic width with a 72 pt minimum. Each
+        // following item shares the remaining width, connector included.
+        let mut segment = row().min_w(72.).opacity(opacity);
         if i > 0 {
-            strip = strip.child(
-                col()
-                    .grow(1.)
-                    .pt(11.)
-                    .opacity(opacity)
-                    .child(el().h(2.).w_full().fill(tint(status))),
-            );
-            rows = rows.child(hline(p));
+            segment = segment.w(0.).grow(1.).child(col().grow(1.).pt(11.).child(
+                el().h(2.).radius(1.).w_full().fill(if status == "skip" {
+                    p.line
+                } else {
+                    tint(status)
+                }),
+            ));
         }
         strip = strip.child(
-            area(format!("net-hop-{i}"), &name, p)
-                .px(4.)
-                .h_full()
-                .opacity(opacity)
-                .center()
-                .help(val(h, "detail").to_owned())
-                .child(
-                    col()
-                        .center()
-                        .gap(4.)
-                        .child(mark(22.))
-                        .child(label(&name, 11.5, 400., p.sub).h(17.)),
-                )
-                .on_press(move |s: &mut Workspace| toggle_hop(s, i)),
+            segment.child(
+                area(format!("net-hop-{i}"), &name, p)
+                    .px(4.)
+                    .h_full()
+                    .hover(CLEAR)
+                    .center()
+                    .help(val(h, "detail").to_owned())
+                    .child(
+                        col()
+                            .center()
+                            .gap(4.)
+                            .child(mark(22.))
+                            .child(label(&name, 11.5, 400., p.sub).h(17.)),
+                    )
+                    .on_press(move |s: &mut Workspace| toggle_hop(s, i)),
+            ),
         );
         let opened = n.hops.contains(&i);
         let mut title_row = row().w_full().center_y().gap(6.);
         let heading = val(h, "title");
-        let item = if !matches!(kind, "ingress" | "egress") && list(h, "objects").len() == 1 {
+        let item = if !matches!(kind, "ingress" | "egress") && !list(h, "objects").is_empty() {
             path_object(format!("net-object-{i}"), &h["objects"][0], heading, p)
         } else {
-            label(heading, 12., 500., p.fg)
+            label(heading, 13., 400., p.fg).h(19.5)
         };
         title_row = title_row.child(item);
         let more = !list(h, "reasons").is_empty() || !list(h, "policies").is_empty();
         if more {
-            title_row = title_row.child(
+            title_row = title_row.child(space()).child(
                 tool(
                     &format!("net-detail-{i}"),
                     if opened {
@@ -944,42 +1155,78 @@ fn diagram(f: &Panel, p: P) -> El {
                 .on_press(move |s: &mut Workspace| toggle_hop(s, i)),
             );
         }
-        let mut detail = col()
-            .min_w(0.)
-            .grow(1.)
-            .gap(4.)
-            .child(title_row)
-            .child(text_line(val(h, "detail"), p));
+        let mut detail = col().min_w(0.).grow(1.).gap(2.).child(title_row).child(
+            text_line(val(h, "detail"), p)
+                .font(TextStyle::new(12.5, 400.).lh(18.125))
+                .color(if status == "fail" { p.fg } else { p.sub }),
+        );
         for (j, grant) in list(h, "allowedBy").iter().take(4).enumerate() {
             let rule = format!(
                 "{}  rule {}",
                 val(&grant["policy"], "name"),
                 num(grant, "index")
             );
-            detail = detail.child(path_object(
-                format!("net-grant-{i}-{j}"),
-                &grant["policy"],
-                &rule,
-                p,
-            ));
+            detail = detail.child(
+                row().child(
+                    path_object(format!("net-grant-{i}-{j}"), &grant["policy"], &rule, p)
+                        .px(6.)
+                        .radius(8.)
+                        .fill(p.green.alpha(alpha)),
+                ),
+            );
         }
         if opened && more {
-            for (j, r) in list(h, "policies").iter().enumerate() {
-                detail = detail.child(path_object(format!("net-ref-{i}-{j}"), r, &title(r), p));
+            let mut explanation = col()
+                .w_full()
+                .px(10.)
+                .py(8.)
+                .gap(4.)
+                .radius(7.)
+                .fill(p.ctrl)
+                .key(format!("net-hop-details-{i}"));
+            if !list(h, "policies").is_empty() {
+                explanation = explanation.child(text_line("Policies selecting these pods:", p));
+                for (j, r) in list(h, "policies").iter().enumerate() {
+                    explanation = explanation.child(row().child(path_object(
+                        format!("net-ref-{i}-{j}"),
+                        r,
+                        val(r, "name"),
+                        p,
+                    )));
+                }
             }
             for reason in list(h, "reasons").iter().filter_map(Value::as_str) {
-                detail = detail.child(text_line(reason, p));
+                explanation = explanation.child(text_line(format!("•  {reason}"), p));
             }
+            detail = detail.child(col().w_full().pt(4.).child(explanation));
+        }
+        let mut rail = col().w(16.).pt(10.).gap(4.).child(mark(16.));
+        let mut hop_body = col().grow(1.).min_w(0.).child(
+            row()
+                .w_full()
+                .pt(8.)
+                .pb(10.)
+                .gap(8.)
+                .child(label(name, 11.5, 600., p.sub).w(76.).h(19.5))
+                .child(detail),
+        );
+        if i + 1 < hops.len() {
+            rail = rail.child(
+                row()
+                    .w_full()
+                    .px(7.)
+                    .grow(1.)
+                    .child(el().w(2.).radius(1.).fill(p.line)),
+            );
+            hop_body = hop_body.child(hline(p));
         }
         rows = rows.child(
             row()
                 .w_full()
-                .py(10.)
                 .gap(10.)
-                .opacity(opacity)
-                .child(mark(16.))
-                .child(label(name, 11., 500., p.sub).w(75.))
-                .child(detail),
+                .opacity(if reached { 1. } else { 0.5 })
+                .child(rail)
+                .child(hop_body),
         );
         if status == "fail" {
             reached = false
@@ -987,217 +1234,9 @@ fn diagram(f: &Panel, p: P) -> El {
     }
     scroll(body.child(strip).child(rows))
 }
-fn coverage(f: &Panel, p: P) -> El {
-    let n = &f.network;
-    if let Some(v) = &n.policy {
-        let mut body = col()
-            .w_full()
-            .gap(8.)
-            .child(
-                button("net-policy-back", "Back to policies", p)
-                    .on_press(|s: &mut Workspace| s.panel.network.policy = None),
-            )
-            .child(label(title(&v["policy"]), 14., 600., p.fg))
-            .child(text_line(format!("Selector  {}", val(v, "selector")), p));
-        for w in list(v, "selectedWorkloads") {
-            body = body.child(text_line(title(w), p));
-        }
-        for direction in ["ingress", "egress"] {
-            for rule in list(v, direction) {
-                let names = |field| {
-                    list(rule, field)
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                };
-                body = body.child(text_line(
-                    format!(
-                        "{direction}  {} · {} · {} matches",
-                        names("peers"),
-                        names("ports"),
-                        num(rule, "matches")
-                    ),
-                    p,
-                ));
-            }
-        }
-        return scroll(warnings(body, v, p));
-    }
-    let v = &f.data;
-    let mut body = col().w_full().gap(6.).child(text_line(
-        format!(
-            "{} pods    ·    {} isolated for ingress    ·    {} isolated for egress",
-            num(v, "pods"),
-            num(v, "ingressIsolated"),
-            num(v, "egressIsolated")
-        ),
-        p,
-    ));
-    let mut filters = bar();
-    for (id, name, policies) in [
-        ("net-workloads", "Workloads", false),
-        ("net-policies", "Policies", true),
-    ] {
-        filters = filters.child(choice(id, name, n.policies == policies, p).on_press(
-            move |s: &mut Workspace| {
-                let n = &mut s.panel.network;
-                n.policies = policies;
-                n.expanded = None;
-            },
-        ));
-    }
-    body = body.child(
-        filters.child(
-            field(&n.filter, "net-filter", "Filter…", p, 26.)
-                .grow(1.)
-                .on_edit(|s: &mut Workspace| &mut s.panel.network.filter),
-        ),
-    );
-    let mut count = 0;
-    for (i, item) in list(v, if n.policies { "policies" } else { "workloads" })
-        .iter()
-        .enumerate()
-    {
-        let r = item[if n.policies { "policy" } else { "workload" }].clone();
-        let name = title(&r);
-        if !name.to_lowercase().contains(&n.filter.text.to_lowercase()) {
-            continue;
-        }
-        count += 1;
-        let info = if n.policies {
-            format!(
-                "{} pods · {} ingress · {} egress",
-                num(item, "selectedPods"),
-                num(item, "ingressRules"),
-                num(item, "egressRules")
-            )
-        } else {
-            format!("{} pods · {}", num(item, "pods"), val(item, "status"))
-        };
-        let policy = n.policies;
-        let open = Some(i) == n.expanded;
-        body = body.child(
-            area(format!("net-entry-{i}"), &name, p)
-                .h(32.)
-                .w_full()
-                .px(10.)
-                .gap(8.)
-                .fill(p.card)
-                .child(label(name, 12.5, 500., p.fg))
-                .child(space())
-                .child(label(info, 12., 400., p.sub))
-                .child(pic(&i::RIGHT, 12., p.sub))
-                .on_press(move |s: &mut Workspace| {
-                    if policy {
-                        s.network_detail(&r)
-                    } else {
-                        s.panel.network.expanded = (!open).then_some(i)
-                    }
-                }),
-        );
-        if !policy && open {
-            for (dir, field, flag) in [
-                ("Ingress", "ingressPolicies", "ingressIsolated"),
-                ("Egress", "egressPolicies", "egressIsolated"),
-            ] {
-                let names = list(item, field)
-                    .iter()
-                    .map(title)
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let status = if item[flag] == true {
-                    "Isolated"
-                } else {
-                    "Open"
-                };
-                body = body.child(text_line(format!("{dir}  {status}   {names}"), p));
-            }
-        }
-    }
-    if count == 0 {
-        body = body.child(text_line("No matching resources", p).key("net-empty"));
-    }
-    scroll(warnings(body, v, p))
-}
+#[path = "network_traffic.rs"]
+mod network_traffic;
 
-fn traffic(f: &Panel, p: P) -> El {
-    let v = &f.data;
-    let n = &f.network;
-    let mut body = col().w_full().gap(8.);
-    if v["available"] != true {
-        body = body
-            .child(label("No traffic telemetry found", 14., 600., p.fg))
-            .child(text_line(val(v, "error"), p));
-        for source in list(v, "sources") {
-            body = body.child(text_line(
-                format!(
-                    "{} · {}   {}",
-                    val(source, "name"),
-                    val(source, "status"),
-                    val(source, "detail")
-                ),
-                p,
-            ));
-            for hint in list(source, "hints").iter().filter_map(Value::as_str) {
-                body = body.child(text_line(hint, p));
-            }
-        }
-    } else {
-        body = body.child(text_line(
-            format!(
-                "{}   ·   Last {} minutes",
-                val(v, "source"),
-                WINDOWS[n.window]
-            ),
-            p,
-        ));
-        let endpoint = |r: &Value| format!("{}/{}", val(r, "namespace"), val(r, "workload"));
-        if list(v, "flows").is_empty() {
-            body = body.child(text_line("No traffic in this window.", p).key("net-empty"));
-        }
-        for (i, flow) in list(v, "flows").iter().enumerate() {
-            let name = format!(
-                "{} → {}",
-                endpoint(&flow["source"]),
-                endpoint(&flow["destination"])
-            );
-            let open = Some(i) == n.expanded;
-            body = body.child(
-                area(format!("net-flow-{i}"), &name, p)
-                    .h(34.)
-                    .w_full()
-                    .px(10.)
-                    .fill(p.card)
-                    .child(label(name, 12.5, 500., p.fg))
-                    .child(space())
-                    .child(label(
-                        format!(
-                            "{}  ·  {:.2} req/s  ·  {:.1}% errors",
-                            val(flow, "protocol"),
-                            flow["rps"].as_f64().unwrap_or_default(),
-                            100. * flow["errorRate"].as_f64().unwrap_or_default()
-                        ),
-                        12.,
-                        400.,
-                        p.sub,
-                    ))
-                    .on_press(move |s: &mut Workspace| {
-                        s.panel.network.expanded = (!open).then_some(i)
-                    }),
-            );
-            if open {
-                body = body.child(text_line(
-                    format!(
-                        "{} → {}   ·   {:.3} errors/s",
-                        val(&flow["source"], "service"),
-                        val(&flow["destination"], "service"),
-                        flow["errorRps"].as_f64().unwrap_or_default()
-                    ),
-                    p,
-                ));
-            }
-        }
-    }
-    scroll(body)
+fn traffic(f: &Panel, p: P, width: f32) -> El {
+    network_traffic::render(f, p, width)
 }

@@ -35,13 +35,16 @@ fn detail_visible(s: &Workspace, pane: Id) -> bool {
         && s.grid.image_on(pane).is_none()
         && !s.topology_on(pane)
         && !s.comparison_on(pane)
+        && !s.network_on(pane)
         && !(s.logging() && s.grid.centered == Some(pane) && s.grid.log_front)
 }
 
 fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
     let leaf = &s.grid.leaves[&pane];
-    let empty =
-        leaf.tabs.is_empty() && !s.logging() && !s.grid.images.values().any(|t| t.pane == pane);
+    let empty = leaf.tabs.is_empty()
+        && s.network_pane() != Some(pane)
+        && !s.logging()
+        && !s.grid.images.values().any(|t| t.pane == pane);
     let has_log = s.logging() && s.grid.centered == Some(pane);
     let log_front = has_log && s.grid.log_front;
     let showing_detail = detail_visible(s, pane);
@@ -58,7 +61,8 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
             && !showing_detail
             && s.grid.image_on(pane).is_none()
             && !s.topology_on(pane)
-            && !s.comparison_on(pane);
+            && !s.comparison_on(pane)
+            && !s.network_on(pane);
         let pinned = s.grid.pinned.contains(&id);
         let font = TextStyle::new(
             12.5,
@@ -91,6 +95,9 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
                     .color(if selected { p.fg } else { p.sub }),
             )
             .on_press(move |s: &mut Workspace| {
+                if !s.park_network_in(pane) {
+                    return;
+                }
                 s.park_comparison();
                 s.park_topology();
                 s.grid.focus_list(id)
@@ -116,6 +123,9 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
                     return;
                 }
                 if !moved {
+                    if !s.park_network_in(pane) {
+                        return;
+                    }
                     s.park_comparison();
                     s.park_topology();
                     s.grid.focus_list(id);
@@ -189,6 +199,13 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
             panels::selection_view::tab(s, p, pane),
             Menu::CenterComparison(pane),
             s.comparison_on(pane),
+        ));
+    }
+    if s.network_pane() == Some(pane) {
+        strip = strip.child(tab_menu::page_trigger(
+            panels::network_view::tab(s, p, pane),
+            Menu::CenterNetwork(pane),
+            s.network_on(pane),
         ));
     }
     for image in s.grid.images.values().filter(|t| t.pane == pane) {
@@ -390,6 +407,9 @@ pub(super) fn group(s: &Workspace, p: P, node: &Node, b: Bounds, center: Bounds)
                 let pane = *pane;
                 let leaf = &s.grid.leaves[&pane];
                 let head = tabs(s, p, pane, b.w, center);
+                if s.network_on(pane) {
+                    return panels::network_view::embedded(s, p, b.w, b.h, head);
+                }
                 if detail_visible(s, pane)
                     && let Some(item) = s.inspected().item()
                 {
@@ -746,6 +766,7 @@ pub(super) fn menu(s: &Workspace, p: P, kind: Menu, x: f32, y: f32, w: f32, h: f
         | Menu::CenterStream(_)
         | Menu::CenterTopology(_)
         | Menu::CenterComparison(_)
+        | Menu::CenterNetwork(_)
         | Menu::CenterImage(_) => {
             return tab_menu::popup(s, p, kind, x, y, w, h);
         }
@@ -843,6 +864,7 @@ pub(super) fn menu(s: &Workspace, p: P, kind: Menu, x: f32, y: f32, w: f32, h: f
                 | Menu::CenterStream(_)
                 | Menu::CenterTopology(_)
                 | Menu::CenterComparison(_)
+                | Menu::CenterNetwork(_)
                 | Menu::CenterImage(_) => unreachable!(),
             }
         }))

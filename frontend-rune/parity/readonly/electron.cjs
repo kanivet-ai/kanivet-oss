@@ -167,6 +167,7 @@ function renderer() {
     if (prop === 'contains') return text(e).includes(value) ? value : '';
     if (prop === 'first' || prop === 'text') return text(e);
     if (prop === 'lv-on') return e.classList.contains('lv-on');
+    if (prop === 'scope') return e.value;
     if (prop === 'checked') return e.checked;
     if (prop === 'draft') return e instanceof HTMLTextAreaElement ? e.value : null;
     return e.getAttribute(prop);
@@ -175,6 +176,11 @@ function renderer() {
     pressed = false,
     contextMenu = false,
     armed = null;
+  let scopeChanged = false;
+  window.addEventListener('change', (event) => {
+    if (event.isTrusted && event.target === armed && armed?.matches('.net-header-actions select.net-ns-select'))
+      scopeChanged = true;
+  }, true);
   const effects = [];
   const deny = () => {
     effects.push('clipboard');
@@ -267,7 +273,13 @@ function renderer() {
     clicked = false;
     pressed = false;
     contextMenu = false;
+    scopeChanged = false;
     armed = e;
+    if (action.activation === 'typeahead') {
+      if (!armed.matches('.net-header-actions select.net-ns-select')) throw Error('Unapproved select');
+      armed.focus();
+      if (document.activeElement !== armed) throw Error('Namespace selector cannot take focus');
+    }
     if (action.check[1] === 'preserve-tab') {
       // Only a second close in the one-pane Pods fixture is safe here.
       const leaves = query('.center-pane-split-leaf');
@@ -296,6 +308,7 @@ function renderer() {
     clicked: () => clicked,
     pressed: () => pressed,
     contextMenu: () => contextMenu,
+    scopeChanged: () => scopeChanged,
     disarm: () => {
       armed = null;
     },
@@ -376,14 +389,22 @@ async function play(route) {
       }
       const secondary = step.activation === 'contextmenu';
       if (secondary) assert.equal(id, 'tabmenu.open');
-      for (const type of ['mouseDown', 'mouseUp'])
+      const typeahead = step.activation === 'typeahead';
+      if (typeahead) {
+        const letter = {'net-scope.platform':'p', 'net-scope.shop':'s', 'net-scope.reset':'a'}[id];
+        assert(letter && pos.element === 'SELECT' && prop === 'scope');
+        // Chromium carries its select search prefix over a tab switch.
+        // Let it expire before entering the next independent name.
+        if (id !== 'net-scope.platform') await sleep(1150);
+        for (const type of ['keyDown','char','keyUp']) wc.sendInputEvent({type, keyCode:letter});
+      } else for (const type of ['mouseDown', 'mouseUp'])
         wc.sendInputEvent({ type, x, y, button: secondary ? 'right' : 'left', clickCount: 1,
           ...(step.shift ? { modifiers: ['shift'] } : {}) });
       await sleep(78);
       row.clicked = await call('clicked');
       row.pressed = await call('pressed');
       row.activation = step.activation || 'click';
-      row.activated = secondary ? await call('contextMenu') : row.clicked || (step.activation === 'pointerdown' && row.pressed);
+      row.activated = typeahead ? await call('scopeChanged') : secondary ? await call('contextMenu') : row.clicked || (step.activation === 'pointerdown' && row.pressed);
       await call('disarm');
       if (row.clicked && step.type) await wc.insertText(step.type);
       for (let i = 0; i < 30; i++) {
@@ -397,9 +418,47 @@ async function play(route) {
         row.status = 'passed';
       } else {
         row.status = 'failed';
-        row.reason = row.clicked ? 'postcondition differed' : 'requested target did not receive a click';
+        row.reason = row.activated ? 'postcondition differed' : 'requested target did not receive the activation';
         predecessor = id;
         console.log('failed', id, row.reason, row.observed, 'expected', expected);
+      }
+      if ((['isolation','rates','net-scope'].includes(scope) && !id.endsWith('.open')) ||
+          (scope === 'ports' && !['ports.open','ports.from','ports.to'].includes(id))) {
+        // Read rendered cells independently of the filter button state.
+        row.network = await wc.executeJavaScript(`(() => {
+          const text = sel => document.querySelector(sel)?.textContent?.trim() ?? '';
+          const ns = document.querySelector('select.net-ns-select')?.value ?? '';
+          const columns = (section, attr, index) =>
+            text(section + ' [role=row]:not(.net-th) [' + attr + '=cell]:nth-child(' + index + ')');
+          if (document.querySelector('.net-coverage')) {
+            const workloads = '.net-coverage .net-table:not(.net-table--policies)';
+            const policies = '.net-table--policies';
+            return {
+              view: 'coverage', ns, tiles: [...document.querySelectorAll('.net-tile-value')].map(e=>e.textContent.trim()),
+              workload: text(workloads + ' .resource-link'), status: columns(workloads,'role',3),
+              ingress: text(workloads + ' [role=cell]:nth-child(4) .resource-link'),
+              policy: text(policies + ' .resource-link'), rules: columns(policies,'role',5),
+              empty: text('.net-coverage .net-empty-text'), noPolicies: text('.net-coverage .net-empty-title')
+            };
+          }
+          if (document.querySelector('.net-traffic')) {
+            const cell = n => columns('.net-table--flows','role',n);
+            return {
+              view: 'traffic', ns, summary: text('.net-traffic .net-section-label'),
+              window: text('.net-traffic .net-filter [aria-pressed=true]'),
+              protocol: cell(3), rate: cell(4), errors: cell(5), p95: cell(6),
+              empty: text('.net-traffic .net-empty-text'),
+            };
+          }
+          const targets = [...document.querySelectorAll('.net-form .net-picker-value .ap-truncate')];
+          return {
+            view: 'path', targets: targets.map(t => t.textContent.trim()),
+            protocol: document.querySelector('.net-proto select')?.value,
+            port: document.querySelector('.net-port-input')?.value,
+            summary: text('.net-verdict-summary'),
+            review: !!document.querySelector('.net-probe-confirm')
+          };
+        })()`);
       }
       if (['offline', 'dropped', 'syncing', 'stale'].includes(scope)) {
         // React reserves the banner height first. Wait through its 500 ms
@@ -441,6 +500,27 @@ async function play(route) {
         step === actions.at(-1) ||
         row.status !== 'passed' ||
         [
+          'path-draft.explain',
+          'path-draft.review',
+          'net-pin.pin',
+          'path.from',
+          'path.to',
+          'path.cart',
+          'ports.checkout',
+          'ports.metrics',
+          'ports.options',
+          'ports.http',
+          'ports.swap',
+          'isolation.report',
+          'isolation.open-only',
+          'isolation.partial',
+          'isolation.isolated',
+          'rates.report',
+          'rates.1h',
+          'net-scope.platform',
+          'net-scope.traffic',
+          'net-scope.shop',
+          'net-scope.coverage',
           'stale.collapse',
           'quick.one',
           'quick.empty',
@@ -539,6 +619,7 @@ app
       confirmedClicks: results.filter((x) => x.clicked).length,
       distinctTargets: new Set(results.filter((x) => x.activated).map((x) => x.selector)).size,
       confirmedPointerDownOnly: results.filter((x) => x.activated && !x.clicked && x.activation === 'pointerdown').length,
+      confirmedTypeahead: results.filter((x) => x.activated && x.activation === 'typeahead').length,
       confirmedSecondary: results.filter((x) => x.activated && x.activation === 'contextmenu').length,
       journeys: inventory.length,
     };

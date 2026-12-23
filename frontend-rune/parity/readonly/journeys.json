@@ -154,6 +154,32 @@
     ["network.cancel", "pf-cancel", "-pf-cancel"],
     ["network.path", "net-path", "netTab=Path"]
   ]},
+  {"name": "isolation", "scene": "pods", "steps": [
+    ["isolation.open", "Network", "page=Network"],
+    ["isolation.report", "net-coverage", "+net-workloads"],
+    ["isolation.open-only", "net-isolation-open", "netIsolation=open"],
+    ["isolation.partial", "net-isolation-partial", "netIsolation=partial"],
+    ["isolation.isolated", "net-isolation-isolated", "netIsolation=isolated"],
+    ["isolation.all", "net-workloads", "netIsolation="],
+    ["isolation.source", "net-check-from-0", "netSrc=checkout"]
+  ]},
+  {"name": "rates", "scene": "pods", "steps": [
+    ["rates.open", "Network", "page=Network"],
+    ["rates.report", "net-traffic", "+net-5m"],
+    ["rates.15m", "net-15m", "netWindow=1"],
+    ["rates.1h", "net-1h", "netWindow=2"],
+    ["rates.5m", "net-5m", "netWindow=0"],
+    ["rates.check", "net-flow-check-0", "netResult=allowed"]
+  ]},
+  {"name": "net-scope", "scene": "pods", "steps": [
+    ["net-scope.open", "Network", "page=Network"],
+    ["net-scope.report", "net-coverage", "+net-workloads"],
+    ["net-scope.platform", "net-namespace", "netNs=platform", "net-namespace-platform"],
+    ["net-scope.traffic", "net-traffic", "netTab=Traffic"],
+    ["net-scope.shop", "net-namespace", "netNs=shop", "net-namespace-shop"],
+    ["net-scope.coverage", "net-coverage", "netTab=Coverage"],
+    ["net-scope.reset", "net-namespace", "netNs=", "net-namespace-"]
+  ]},
   {"name": "path", "scene": "pods", "steps": [
     ["path.open", "Network", "page=Network"],
     ["path.from", "net-source", "netChoices=1", "net-query=checkout"],
@@ -164,6 +190,41 @@
     ["path.review", "net-probe", "+probe-dialog"],
     ["path.labels", "probe-labels", "probePlain=true"],
     ["path.cancel", "probe-cancel", "-probe-dialog"]
+  ]},
+  {"name": "ports", "scene": "pods", "steps": [
+    ["ports.open", "Network", "page=Network"],
+    ["ports.from", "net-source", "netChoices=1", "net-query=auth"],
+    ["ports.auth", "net-target-0", "netSrc=auth"],
+    ["ports.to", "net-destination", "netChoices=1", "net-query=checkout"],
+    ["ports.checkout", "net-target-0", "+net-port-chip-1"],
+    ["ports.metrics", "net-port-chip-1", "netPort=9090"],
+    ["ports.options", "net-port", "+net-port-options"],
+    ["ports.http", "net-port-option-0", "netPort=8080"],
+    ["ports.swap", "net-swap", "netSrc=checkout"],
+    ["ports.clear-to", "net-clear-to", "netDst="],
+    ["ports.clear-from", "net-clear-from", "netSrc="]
+  ]},
+  {"name": "path-draft", "scene": "pods", "steps": [
+    ["path-draft.open", "Network", "page=Network"],
+    ["path-draft.report", "net-traffic", "+net-5m"],
+    ["path-draft.check", "net-flow-check-0", "netResult=allowed"],
+    ["path-draft.explain", "net-explain", "draft=Explain why traffic from Deployment shop/checkout to Service shop/cart is allowed: which policies decide it and what would change it."],
+    ["path-draft.review", "review-context", "+network-path-preview"],
+    ["path-draft.remove", "detach-path", "-detach-path"]
+  ]},
+  {"name": "net-pin", "scene": "pods", "steps": [
+    ["net-pin.open", "Network", "page=Network"],
+    ["net-pin.report", "net-coverage", "+net-workloads"],
+    ["net-pin.pin", "net-pin", "+network-tab"],
+    ["net-pin.close", "close-network", "-network-tab"]
+  ]},
+  {"name": "net-vertical", "scene": "pods", "steps": [
+    ["net-vertical.open", "Network", "page=Network"],
+    ["net-vertical.split", "net-split-v", "panes=2"]
+  ]},
+  {"name": "net-horizontal", "scene": "pods", "steps": [
+    ["net-horizontal.open", "Network", "page=Network"],
+    ["net-horizontal.split", "net-split-h", "panes=2"]
   ]},
   {"name": "sorting", "scene": "pods", "steps": [
     ["sorting.Name-desc", "sort-1", "sorted=Name-desc"],

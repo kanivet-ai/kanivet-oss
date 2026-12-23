@@ -233,6 +233,9 @@ impl Workspace {
         }
     }
     pub fn resume_topology(&mut self, pane: Id) {
+        if !self.park_network() {
+            return;
+        }
         self.park_comparison();
         if self.panel.page != Page::Closed {
             return;

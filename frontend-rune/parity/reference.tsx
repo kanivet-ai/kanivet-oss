@@ -146,9 +146,14 @@ client.get = (async (path, config) => {
   if (['/network/targets','/network/coverage','/network/flows','/network/policy'].includes(path)) {
     const key = path.slice('/network/'.length);
     const result = structuredClone(data.network[key]);
-    if (config?.params?.namespace === 'platform') {
-      if (key === 'flows') result.flows = [];
-      if (key === 'coverage') Object.assign(result, { workloads: [], policies: [], pods: 0, ingressIsolated: 0 });
+    const ns = config?.params?.namespace ?? '';
+    if (key === 'coverage') {
+      result.namespace = ns;
+      if (ns === 'platform') Object.assign(result, { workloads: [], policies: [], pods: 0, ingressIsolated: 0 });
+    }
+    if (key === 'flows') {
+      result.window = (config?.params?.windowMinutes || 5) + 'm';
+      if (ns === 'platform') result.flows = [];
     }
     return { data: { data: result } };
   }

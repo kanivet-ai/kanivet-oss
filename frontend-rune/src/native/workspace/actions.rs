@@ -227,6 +227,9 @@ pub struct Panel {
     pub code: code::State,
     pub cluster_question: Option<(u64, String)>,
     pub log_attachment: Value,
+    pub network_attachment: Value,
+    pub network_origin: Option<Box<Panel>>,
+    pub network_resume: Option<crate::panes::Id>,
     pub chat_expanded: std::collections::BTreeSet<String>,
     pub proposals: chat_proposals::Cards,
     pub proposal_draft: Option<chat_proposals::Draft>,
@@ -300,6 +303,17 @@ impl Workspace {
         self.open_target(page, Value::Null)
     }
     pub fn open_target(&mut self, page: Page, target: Value) {
+        let network_pane = self.network_pane();
+        if page == Network
+            && target.is_null()
+            && let Some(pane) = network_pane
+        {
+            self.resume_network(pane);
+            return;
+        }
+        if !self.park_network() {
+            return;
+        }
         if self.panel.page == Compare && page != Compare {
             self.park_comparison();
         }
@@ -386,6 +400,8 @@ impl Workspace {
             }
         }
         if page == Network {
+            self.grid.network = None;
+            panel.network.pane = network_pane;
             crate::inspection::network::prefill(&mut panel);
         }
         if page == Network && panel.target["view"] == "forwards" {
@@ -538,6 +554,18 @@ impl Workspace {
             body["target"] = f.target.clone();
             if f.focus.is_empty() && !f.log_attachment.is_null() {
                 body["logAttachment"] = f.log_attachment.clone();
+            }
+            if f.focus.is_empty() && !f.network_attachment.is_null() {
+                if f.network_attachment["cluster"] != f.cluster
+                    || f.cluster != self.desk.current().cluster
+                    || !f.target.is_null()
+                    || !f.log_attachment.is_null()
+                {
+                    self.panel.error =
+                        "Review the path attachment for the selected cluster.".into();
+                    return;
+                }
+                body["networkAttachment"] = f.network_attachment.clone();
             }
             body["includeCluster"] = json!(f.focus.is_empty() && !f.chat_hide_cluster);
         }
@@ -894,11 +922,28 @@ impl Workspace {
         }
         if self.panel.dirty() {
             self.panel.confirm = Some(Confirm::Discard)
+        } else if self.panel.page == Chat {
+            let origin = self.panel.network_origin.take();
+            let resume = self.panel.network_resume;
+            self.panel = Panel::default();
+            if let Some(saved) = origin.filter(|f| {
+                f.page == Network
+                    && f.cluster == self.desk.current().cluster
+                    && f.pending.is_none()
+                    && !self.manager.context_disabled(&f.cluster)
+            }) {
+                self.panel = *saved;
+            } else if let Some(pane) = resume {
+                self.resume_network_after_draft(pane);
+            }
         } else {
             self.panel = Panel::default()
         }
     }
     pub fn panel_refresh(&mut self) {
+        if self.panel.page == Network {
+            return self.network_refresh();
+        }
         if self.panel.page == Upgrade {
             self.dispatch(
                 Stage::Read,
@@ -1080,6 +1125,9 @@ impl Workspace {
             self.argo_background_result(res);
             return;
         }
+        if self.panel.page == Network && self.network_targets_response(id, &res) {
+            return;
+        }
         let Some((token, stage)) = self.panel.pending else {
             return;
         };
@@ -1124,7 +1172,7 @@ impl Workspace {
                     && self.panel.section == "network/probe"
                     && self.panel.network.review.is_some()))
         {
-            self.panel.network_result(res);
+            self.network_response(res);
             return;
         }
         if matches!(self.panel.page, FinOps | Rightsizing) && stage == Stage::Read {
@@ -1245,6 +1293,7 @@ impl Workspace {
                     f.chat_preview = false;
                     f.chat_hide_cluster = false;
                     f.log_attachment = Value::Null;
+                    f.network_attachment = Value::Null;
                 }
                 if let Some(agent) = v["chat"]["agentId"].as_str() {
                     f.agent = agent.into();
@@ -1318,6 +1367,25 @@ impl Workspace {
         }
     }
     pub fn panel_key(&mut self, e: &rune::KeyEvent) -> bool {
+        if self.network_namespace_key(&e.key, None) {
+            return true;
+        }
+        if self.panel.page == Network
+            && let Some(action @ ("app.split" | "app.stack" | "app.close")) =
+                self.bindings.resolve("app.", e)
+        {
+            if self.network_locked() {
+                return true;
+            }
+            let pane = self.panel.network.pane;
+            match (action, pane) {
+                ("app.close", Some(id)) => self.close_network(id),
+                ("app.close", None) => self.panel_close(),
+                (_, Some(id)) => self.split(id, action == "app.stack"),
+                (_, None) => self.pin_network(Some(action == "app.stack")),
+            }
+            return true;
+        }
         if self.panel.page == Network
             && self.panel.network.tab == network::Tab::Forwards
             && e.key == Key::Escape

@@ -28,12 +28,6 @@ fn state(rt: &Rt) -> Snapshot {
             snap.facts.insert("available".into(), names.join(","));
         }
     }
-    if s.panel.network.picker.is_some() {
-        snap.facts.insert(
-            "netChoices".into(),
-            s.panel.network.choices().len().to_string(),
-        );
-    }
     for name in [
         "labels",
         "metadata",
@@ -124,7 +118,16 @@ fn continuous() {
                     _ => vec![key],
                 };
                 if let Some(search) = step[3].as_str() {
-                    assert!(matches!(search, "net-query=cart" | "net-query=checkout"));
+                    assert!(matches!(
+                        (id, search),
+                        ("path.from", "net-query=checkout")
+                            | ("path.to", "net-query=cart")
+                            | ("ports.from", "net-query=auth")
+                            | ("ports.to", "net-query=checkout")
+                            | ("net-scope.platform", "net-namespace-platform")
+                            | ("net-scope.shop", "net-namespace-shop")
+                            | ("net-scope.reset", "net-namespace-")
+                    ));
                     actions.push(search);
                 }
                 let error = if stopped {
@@ -159,6 +162,51 @@ fn continuous() {
                     "passed"
                 };
                 let mut row = json!({"id":id,"actions":actions,"width":if compact{900}else{1440},"scene":scene,"key":key,"status":status,"before":outcome(&before,rule),"observed":outcome(&after,rule),"expected":rule,"error":error});
+                if (matches!(scope, "isolation" | "rates" | "net-scope") && !id.ends_with(".open"))
+                    || (scope == "ports" && !matches!(id, "ports.open" | "ports.from" | "ports.to"))
+                {
+                    use actions::network::{PROTOCOLS, Tab};
+                    let text = |key: &str| {
+                        after
+                            .facts
+                            .get(&format!("text:{key}"))
+                            .cloned()
+                            .unwrap_or_default()
+                    };
+                    let f = &rt.state.panel;
+                    let n = &f.network;
+                    row["network"] = match n.tab {
+                        Tab::Coverage => json!({
+                            "view":"coverage", "ns":f.namespace,
+                            "tiles":[text("net-total-pods"), text("net-ingress-pct"), text("net-egress-pct"), text("net-total-policies")],
+                            "workload":text("net-entry-0-name"), "status":text("net-status-0"),
+                            "ingress":text("net-ingress-0-0-name"), "policy":text("net-policy-0-name"),
+                            "rules":text("net-rules-0"), "empty":text("net-empty"), "noPolicies":text("net-policies-empty"),
+                        }),
+                        Tab::Traffic => json!({
+                            "view":"traffic","ns":f.namespace,"summary":text("net-flow-summary"),
+                            "window":(["5m","15m","1h"][n.window]),"protocol":text("net-flow-protocol-0"),
+                            "rate":text("net-flow-rate-0"),"errors":text("net-flow-errors-0"),
+                            "p95":text("net-flow-p95-0"),"empty":text("net-traffic-empty-text"),
+                        }),
+                        Tab::Path => {
+                            let targets = [&n.source, &n.dest]
+                                .into_iter()
+                                .filter(|r| !r.is_null())
+                                .map(|r| {
+                                    format!(
+                                        "{}/{}",
+                                        inventory::val(r, "namespace"),
+                                        inventory::val(r, "name")
+                                    )
+                                })
+                                .collect::<Vec<_>>();
+                            json!({"view":"path", "targets":targets, "protocol":PROTOCOLS[n.protocol], "port":n.port.text,
+                                "summary":text("net-verdict-summary"), "review":n.review.is_some()})
+                        }
+                        Tab::Forwards => Value::Null,
+                    };
+                }
                 if matches!(scope, "offline" | "dropped" | "syncing" | "stale") {
                     let text = |key| {
                         after

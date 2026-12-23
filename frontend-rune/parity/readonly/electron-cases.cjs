@@ -207,6 +207,40 @@ route('pods', 'network', 'network/NetworkPage.tsx', (s) => {
     }
   }
 });
+function reportView(s, tab, body) {
+  s('open', '.tree-node-label|Network', exists('.net-checker'), 'Network');
+  s('report', '.net-views [role=tab]|' + tab, exists(body), tab === 'Traffic' ? 'net-traffic' : 'net-coverage');
+}
+route('pods', 'isolation', 'network/CoverageView.tsx', (s) => {
+  reportView(s, 'Policy coverage', '.net-coverage');
+  const select = (name, label, key) => {
+    const button = '.net-coverage .net-filter button|' + label;
+    s(name, button, press(button, true), key);
+  };
+  select('open-only', 'Open 0', 'net-isolation-open');
+  select('partial', 'Partly isolated 1', 'net-isolation-partial');
+  select('isolated', 'Isolated 0', 'net-isolation-isolated');
+  select('all', 'All 1', 'net-workloads');
+  s('source', '.net-coverage button|Check path', attr('.net-checker .net-picker-value', 'contains', 'checkout'), 'net-check-from-0');
+});
+route('pods', 'rates', 'network/TrafficView.tsx', (s) => {
+  reportView(s, 'Traffic', '.net-traffic');
+  for (const window of ['15m','1h','5m']) {
+    const button = '.net-traffic .net-filter button|' + window;
+    s(window, button, press(button, true), 'net-' + window);
+  }
+  s('check', '.net-table--flows .ap-btn|Check path', n('.net-strip-node', 3), 'net-flow-check-0');
+});
+route('pods', 'net-scope', 'network/NetworkPage.tsx', (s) => {
+  reportView(s, 'Policy coverage', '.net-coverage');
+  const field = '.net-header-actions select.net-ns-select';
+  const ns = (id, value) => s(id, field, [field, 'scope', value], 'net-namespace-' + value, { activation: 'typeahead' });
+  ns('platform', 'platform');
+  s('traffic', '.net-views [role=tab]|Traffic', txt('.net-traffic .net-empty-text','No traffic in this window.'), 'net-traffic');
+  ns('shop', 'shop');
+  s('coverage', '.net-views [role=tab]|Policy coverage', exists('.net-coverage .net-table--policies'), 'net-coverage');
+  ns('reset', '');
+});
 route('pods', 'path', 'network/TargetPicker.tsx', (s) => {
   s('open', '.tree-node-label|Network', exists('.net-checker'), 'Network');
   const from = '.net-picker-input[aria-label="From"]', to = '.net-picker-input[aria-label="To"]';
@@ -219,6 +253,44 @@ route('pods', 'path', 'network/TargetPicker.tsx', (s) => {
   s('labels', '.net-probe-confirm input', checked('.net-probe-confirm input', false), 'probe-labels');
   s('cancel', '.ap-dialog-actions button|Cancel', gone('.net-probe-confirm'), 'probe-cancel');
 });
+route('pods', 'ports', 'network/TargetPicker.tsx', (s) => {
+  s('open', '.tree-node-label|Network', exists('.net-checker'), 'Network');
+  const from = '.net-picker-input[aria-label="From"]', to = '.net-picker-input[aria-label="To"]';
+  const port = '.net-port-input';
+  s('from', from, n('.net-picker-option', 1), 'net-source', {type:'auth'});
+  s('auth', '.net-picker-option', attr('.net-picker-value', 'contains', 'auth'), 'net-target-0', { index: 0, activation: 'pointerdown' });
+  s('to', to, n('.net-picker-option', 1), 'net-destination', {type:'checkout'});
+  s('checkout', '.net-picker-option', n('.net-chip', 2), 'net-target-0', { index: 0, activation: 'pointerdown' });
+  s('metrics', '.net-chip|9090 metrics', [port, 'scope', '9090'], 'net-port-chip-1');
+  s('options', port, n('.ap-combobox-option', 2), 'net-port');
+  s('http', '.ap-combobox-option', [port, 'scope', '8080'], 'net-port-option-0', {index: 0});
+  s('swap', '.net-swap', attr('.net-picker-value', 'contains', 'checkout'), 'net-swap');
+  s('clear-to', '.net-picker-clear[aria-label="Clear to"]', exists(to), 'net-clear-to');
+  s('clear-from', '.net-picker-clear[aria-label="Clear from"]', exists(from), 'net-clear-from');
+});
+route('pods', 'path-draft', 'ai/ChatThread.tsx', (s) => {
+  reportView(s, 'Traffic', '.net-traffic');
+  s('check', '.net-table--flows .ap-btn|Check path', n('.net-strip-node', 3), 'net-flow-check-0');
+  const prompt = 'Explain why traffic from Deployment shop/checkout to Service shop/cart is allowed: which policies decide it and what would change it.';
+  s('explain', '.net-verdict-actions .ai-btn|Explain with AI', attr('.ai-composer textarea', 'draft', prompt), 'net-explain');
+  s('review', '.ai-composer summary', exists('.ai-composer details[open]'), 'review-context');
+  s('remove', '.ai-composer [aria-label^="Remove Path check"]', n('.ai-composer .ai-ctx-x', 1), 'detach-path');
+});
+route('pods', 'net-pin', 'ResourceList.tsx', (s) => {
+  reportView(s, 'Policy coverage', '.net-coverage');
+  const pin = 'button[aria-label="Pin preview Network"]';
+  s('pin', pin, gone(pin), 'net-pin');
+  s('close', 'button[aria-label="Close Network"]', gone('.net-coverage'), 'close-network');
+});
+for (const [direction, button] of [
+  ['vertical', 'Open beside in a vertical split'],
+  ['horizontal', 'Split pane horizontally'],
+]) {
+  route('pods', 'net-' + direction, 'ResourceList.tsx', (s) => {
+    s('open', '.tree-node-label|Network', exists('.net-checker'), 'Network');
+    s('split', 'button[aria-label="' + button + '"]', n('.center-pane-split-leaf', 2), 'net-split-' + direction[0]);
+  });
+}
 route('pods', 'sorting', 'ResourceTable.tsx', (s) => {
   for (const [index, name] of [
     'Name',
@@ -452,11 +524,15 @@ route('logs', 'review', 'logs/LogViewer.tsx', (s) => {
 });
 // Components responsible for targets outside a route's default source.
 const sources = {
-  'TreeNode.tsx': ['network.open', 'path.open'],
+  'network/NetworkPage.tsx': ['isolation.report', 'rates.report', 'path-draft.report', 'net-pin.report'],
+  'network/TrafficView.tsx': ['path-draft.check'],
+  'ai/AIButton.tsx': ['path-draft.explain'],
+  'TreeNode.tsx': ['isolation.open', 'rates.open', 'net-scope.open', 'network.open', 'path.open', 'ports.open', 'path-draft.open', 'net-pin.open', 'net-vertical.open', 'net-horizontal.open'],
   'ListFreshnessBanner.tsx': ['stale.retry'],
   'network/PortForwards.tsx': ['network.create', 'network.cancel'],
   'network/TargetPicker.tsx': ['network.find', 'network.service', 'network.reopen', 'network.pod', 'network.clear'],
-  'network/PathChecker.tsx': ['path.check', 'path.review', 'path.labels'],
+  'network/PathChecker.tsx': ['path.check', 'path.review', 'path.labels', 'ports.metrics', 'ports.swap'],
+  'common/Combobox.tsx': ['ports.options','ports.http'],
   'common/Dialog.tsx': ['path.cancel'],
   'ClusterItem.tsx': ['members.alias'],
   'ClusterSelectorModal.tsx': ['members.open', 'rename.open', 'quick.groups', 'quick.reset', 'groups.open', 'groups.quick', 'cloud.open', 'cloud.close', 'new-tab.dismiss'],

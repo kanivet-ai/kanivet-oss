@@ -201,6 +201,7 @@ pub struct Grid {
     pub inspection: inspection::State,
     pub comparison: Option<Box<actions::Panel>>,
     pub topology: Option<Box<actions::Panel>>,
+    pub network: Option<Box<actions::Panel>>,
     pub diagnosis: Option<Box<actions::Panel>>,
     pub sidebar: counts::Sidebar,
     // Preserve watch failures while this cluster is parked. Never persist them.
@@ -215,6 +216,7 @@ pub struct Grid {
     // Tree selection can outlive the last list. Store the resource kind
     // separately so it never keeps a tab or subscription alive.
     pub empty_selection: Option<Kind>,
+    pub empty_network_selection: bool,
     pub lists: BTreeMap<Id, Desk>,
     pub pinned: BTreeSet<Id>,
     pub filters: BTreeMap<(Id, &'static str), Choices>,
@@ -239,6 +241,7 @@ impl Default for Grid {
             images: Default::default(),
             comparison: None,
             topology: None,
+            network: None,
             diagnosis: None,
             sidebar: Default::default(),
             watch_errors: Default::default(),
@@ -254,6 +257,7 @@ impl Default for Grid {
             focus: 0,
             highlighted: 0,
             empty_selection: None,
+            empty_network_selection: false,
             lists: BTreeMap::new(),
             filters: BTreeMap::new(),
             pinned: BTreeSet::new(),
@@ -293,6 +297,7 @@ impl Grid {
             self.focus = pane;
             self.highlighted = id;
             self.empty_selection = None;
+            self.empty_network_selection = false;
             self.leaves.get_mut(&pane).unwrap().active = Some(id);
             if self.centered == Some(pane) {
                 self.log_front = false
@@ -309,6 +314,10 @@ impl Grid {
         if self.can_close(pane)
             && self.centered != Some(pane)
             && !self.topology.as_ref().is_some_and(|t| t.graph.pane == pane)
+            && !self
+                .network
+                .as_ref()
+                .is_some_and(|t| t.network.pane == Some(pane))
             && !self
                 .comparison
                 .as_ref()
@@ -368,6 +377,9 @@ impl Workspace {
         self.next_scope
     }
     pub fn split(&mut self, pane: Id, horizontal: bool) {
+        if self.network_locked() {
+            return;
+        }
         self.split_at(
             pane,
             if horizontal {
@@ -489,6 +501,7 @@ impl Workspace {
         self.grid.inspection.suspend();
         self.freeze_comparison();
         self.freeze_topology();
+        self.freeze_network();
         let name = self.desk.current().cluster.clone();
         if name.is_empty() {
             return;
@@ -529,6 +542,7 @@ impl Workspace {
         self.sync_counts();
         self.thaw_topology();
         self.thaw_comparison();
+        self.thaw_network();
         self.refresh_link();
         self.sync_inspection();
         self.thaw_vcluster();
@@ -720,7 +734,7 @@ impl Workspace {
         self.grid.filters.retain(|(n, _), _| *n != id);
         self.grid.pinned.remove(&id);
         self.grid.pins.retain(|b| b.id != id);
-        if !self.topology_on(pane) && !self.comparison_on(pane) {
+        if !self.topology_on(pane) && !self.comparison_on(pane) && !self.network_on(pane) {
             self.grid.close_empty(pane);
         }
         if self.grid.highlighted == id {
@@ -738,8 +752,14 @@ impl Workspace {
     pub fn close_pane(&mut self, pane: Id) {
         // Check before touching any tab, dock, watch or comparison. A
         // promoted last pane still has its close affordance in ResourceList.
-        if !self.grid.can_close(pane) {
+        if !self.grid.can_close(pane) || self.network_locked() {
             return;
+        }
+        if self.network_pane() == Some(pane) {
+            if self.network_on(pane) {
+                self.panel = actions::Panel::default();
+            }
+            self.grid.network = None;
         }
         self.grid.focus = pane;
         self.grid.images.retain(|_, t| t.pane != pane);
@@ -773,6 +793,7 @@ impl Workspace {
         }
     }
     pub fn open_list(&mut self, k: Kind) -> Id {
+        self.park_network_in(self.grid.focus);
         self.grid.park_images(self.grid.focus);
         self.grid.inspection.leave();
         self.park_comparison();
@@ -842,6 +863,9 @@ impl Workspace {
                 .get(&b.key)
                 .is_none_or(|i| i.uid != b.uid)
         {
+            return;
+        }
+        if !self.park_network() {
             return;
         }
         self.park_comparison();

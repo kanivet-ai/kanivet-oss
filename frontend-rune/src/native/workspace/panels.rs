@@ -4,6 +4,14 @@ use actions::{Confirm, Page, Panel};
 use rune_kit::{CodeEditor, Kit};
 use serde_json::Value;
 
+fn hairline(p: P, opacity: f32) -> rune::Shadow {
+    rune::Shadow {
+        spread: 0.5,
+        color: if p.dark { WHITE } else { Color::BLACK }.alpha(opacity),
+        ..Default::default()
+    }
+}
+
 fn button(key: &str, title: &str, p: P) -> El {
     area(key, title, p)
         .px(12.)
@@ -402,7 +410,7 @@ mod cluster_prompt;
 #[path = "markdown.rs"]
 mod markdown;
 #[path = "network_view.rs"]
-mod network_view;
+pub(super) mod network_view;
 fn overview(s: &Workspace, p: P, width: f32) -> El {
     let f = &s.panel;
     let data = &f.data;
@@ -992,6 +1000,14 @@ pub(super) fn render(s: &Workspace, p: P, w: f32, h: f32, center: Bounds, docked
             0.32
         },
     ));
+    let layer =
+        if let Some(source) = f.network_origin.as_deref().filter(|n| {
+            chat_drawer && n.cluster == f.cluster && f.cluster == s.desk.current().cluster
+        }) {
+            layer.child(network_view::path_backdrop(s, source, p, center, w, h))
+        } else {
+            layer
+        };
     // A clipped scroll container also clips its shadow in Rune.
     let layer = if chat_drawer {
         layer.child(chat_view::surface(

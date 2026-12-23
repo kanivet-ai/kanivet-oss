@@ -77,6 +77,9 @@ fn cluster(tab: &Tab, desk: Option<&Desk>, g: &Grid, active: Option<&actions::Pa
     if let Some(tab) = actions::topology::snapshot(active, g, &tab.cluster) {
         snapshot["topology"] = tab;
     }
+    if let Some(tab) = actions::network::tabs::snapshot(active, g, &tab.cluster) {
+        snapshot["network"] = tab;
+    }
     snapshot
 }
 pub(super) fn snapshot(s: &Workspace) -> Value {
@@ -293,6 +296,9 @@ fn unpack(s: &mut Workspace, v: &Value) -> Option<(Tab, Grid)> {
     }
     if let Some(&pane) = id(&v["topology"]["pane"]).and_then(|i| panes.get(&i)) {
         g.topology = actions::topology::unpack(name, pane, &v["topology"]);
+    }
+    if let Some(&pane) = id(&v["network"]["pane"]).and_then(|i| panes.get(&i)) {
+        g.network = actions::network::tabs::unpack(name, pane, &v["network"]);
     }
     Some((tab, g))
 }

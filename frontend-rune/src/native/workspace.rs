@@ -36,6 +36,7 @@ enum Menu {
     CenterStream(Id),
     CenterTopology(Id),
     CenterComparison(Id),
+    CenterNetwork(Id),
     CenterImage(u64),
     Container,
     Limit,
@@ -197,6 +198,9 @@ impl Workspace {
         choices
     }
     fn choose(&mut self, v: &str) {
+        if self.network_locked() {
+            return;
+        }
         let v = if self.desk.picker == Some(Picker::Namespace) && v == "All namespaces" {
             ""
         } else {
@@ -258,7 +262,7 @@ impl Workspace {
             .unwrap();
     }
     fn switch(&mut self, i: usize) {
-        if i >= self.desk.tabs.len() || self.desk.active == i {
+        if i >= self.desk.tabs.len() || self.desk.active == i || self.network_locked() {
             return;
         }
         self.freeze_grid();
@@ -621,8 +625,8 @@ impl Workspace {
         true
     }
 }
-fn main() {
-    let app = App::new(AppSpec::<Workspace> {
+fn workspace_spec() -> AppSpec<Workspace> {
+    AppSpec::<Workspace> {
         min_size: Some((900., 560.)),
         setup: Some(|s, wake| s.space_images = Some(rune::ImageCache::new(wake))),
         scenes: &[
@@ -717,6 +721,13 @@ fn main() {
                     }
                     return true;
                 }
+            } else if s.network_pinned() {
+                if s.network_locked() {
+                    return s.panel_key(e);
+                }
+                if s.desk.picker.is_none() && s.network_on(s.grid.focus) && s.panel_key(e) {
+                    return true;
+                }
             } else if s.panel.page != Page::Closed && s.panel.page != Page::Topology {
                 return s.panel_key(e);
             }
@@ -775,7 +786,10 @@ fn main() {
             Workspace::startup,
             view::render,
         )
-    });
+    }
+}
+fn main() {
+    let app = App::new(workspace_spec());
     #[cfg(target_os = "macos")]
     let app = app.titlebar(rune::Titlebar::new(44.)).chrome(rune::Chrome {
         full_size_content: true,

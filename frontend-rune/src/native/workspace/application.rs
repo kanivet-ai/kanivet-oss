@@ -185,7 +185,7 @@ struct Identity {
     detail: Pane,
     link: Option<inspection::Link>,
     image: Option<u64>,
-    special: (bool, bool, bool),
+    special: (bool, bool, bool, bool),
 }
 impl Slot {
     fn identity(self, s: &Workspace) -> Identity {
@@ -213,10 +213,11 @@ impl Slot {
                 None
             },
             image: pane.and_then(|id| s.grid.image_on(id).map(|image| image.id)),
-            special: pane.map_or((false, false, false), |id| {
+            special: pane.map_or((false, false, false, false), |id| {
                 (
                     s.topology_on(id),
                     s.comparison_on(id),
+                    s.network_on(id),
                     s.grid.centered == Some(id) && s.grid.log_front,
                 )
             }),

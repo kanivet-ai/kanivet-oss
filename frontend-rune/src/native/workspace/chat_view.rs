@@ -30,13 +30,6 @@ static EXPANDED: Icon = Icon {
     body: r#"<path d="M0 2 8 2 4 9Z" fill="currentColor"/>"#,
 };
 
-fn hairline(p: P, opacity: f32) -> rune::Shadow {
-    rune::Shadow {
-        spread: 0.5,
-        color: if p.dark { WHITE } else { Color::BLACK }.alpha(opacity),
-        ..Default::default()
-    }
-}
 pub(super) fn surface(node: El, p: P) -> El {
     node.radius(12.)
         .fill(p.win)
@@ -78,6 +71,7 @@ fn fresh(f: &mut Panel) {
     f.chat_preview = false;
     f.chat_hide_cluster = false;
     f.log_attachment = Value::Null;
+    f.network_attachment = Value::Null;
     f.first = TextEdit::default();
     f.error.clear();
     f.data["chat"] = Value::Null;
@@ -105,7 +99,8 @@ pub(super) fn header(f: &Panel, p: P) -> El {
             || !f.focus.is_empty()
             || !f.chat_hide_cluster
             || !f.target.is_null()
-            || !f.log_attachment.is_null());
+            || !f.log_attachment.is_null()
+            || !f.network_attachment.is_null());
     if show_cluster {
         titles = titles.child(
             label(&f.cluster, 12., 400., p.sub)
@@ -441,7 +436,8 @@ fn attachment(title: &str, width: f32, resource: bool, p: P) -> El {
 fn chip(key: &str, title: &str, width: f32, p: P) -> El {
     let cluster = key == "detach-cluster";
     let log = key == "detach-log";
-    attachment(title, width, !cluster && !log, p).child(
+    let network = key == "detach-path";
+    attachment(title, width, !cluster && !log && !network, p).child(
         area(key, &format!("Remove {title}"), p)
             .size(14., 14.)
             .center()
@@ -451,6 +447,8 @@ fn chip(key: &str, title: &str, width: f32, p: P) -> El {
                     s.panel.chat_hide_cluster = true
                 } else if log {
                     s.panel.log_attachment = Value::Null
+                } else if network {
+                    s.panel.network_attachment = Value::Null
                 } else {
                     if let Some(draft) = &mut s.panel.proposal_draft {
                         draft.detached = true;
@@ -460,6 +458,7 @@ fn chip(key: &str, title: &str, width: f32, p: P) -> El {
                 if s.panel.chat_hide_cluster
                     && s.panel.target.is_null()
                     && s.panel.log_attachment.is_null()
+                    && s.panel.network_attachment.is_null()
                 {
                     s.panel.chat_preview = false
                 }
@@ -497,6 +496,8 @@ fn attachment_review(f: &Panel, p: P, fix: bool) -> El {
     let expanded = f.chat_expanded.contains("attachments");
     let caption = if expanded {
         "Hide attachment preview"
+    } else if !f.network_attachment.is_null() {
+        "Preview path attachment"
     } else {
         "Preview redacted attachments"
     };
@@ -541,22 +542,29 @@ fn attachment_review(f: &Panel, p: P, fix: bool) -> El {
             contents.push(format!("API version  {api}"));
         }
     }
-    if let Some(log) = f.log_attachment["text"].as_str() {
-        detail = detail.child(line(val(&f.log_attachment, "label").to_owned()));
-        contents.push(log.to_owned());
+    let evidence = if f.network_attachment.is_null() {
+        &f.log_attachment
+    } else {
+        &f.network_attachment
+    };
+    if let Some(body) = evidence["text"].as_str() {
+        detail = detail.child(line(val(evidence, "label").to_owned()));
+        contents.push(body.to_owned());
     }
-    if expanded || !f.log_attachment.is_null() {
+    if expanded || !f.log_attachment.is_null() || !f.network_attachment.is_null() {
         let preview = if expanded {
             contents.join("\n")
         } else {
-            val(&f.log_attachment, "text").to_owned()
+            val(evidence, "text").to_owned()
         };
         let mut block = col()
             .w_full()
             .max_h(112.)
             .scroll(ScrollSpec::default())
             .child(mono(preview, 11., 400., p.fg).wrap().selectable(true));
-        block = block.key(if f.log_attachment.is_null() {
+        block = block.key(if !f.network_attachment.is_null() {
+            "network-path-preview"
+        } else if f.log_attachment.is_null() {
             "attachment-preview"
         } else {
             "redacted-log-preview"
@@ -630,7 +638,12 @@ fn composer(s: &Workspace, p: P) -> El {
             );
         }
     }
-    if new && (!f.chat_hide_cluster || !f.target.is_null() || !f.log_attachment.is_null()) {
+    if new
+        && (!f.chat_hide_cluster
+            || !f.target.is_null()
+            || !f.log_attachment.is_null()
+            || !f.network_attachment.is_null())
+    {
         let mut chips = row().w_full().center_y().h(20.).gap(5.).px(17.);
         if !f.chat_hide_cluster {
             chips = chips.child(chip("detach-cluster", &f.cluster, 134., p))
@@ -646,6 +659,9 @@ fn composer(s: &Workspace, p: P) -> El {
                 },
                 p,
             ))
+        }
+        if let Some(title) = f.network_attachment["label"].as_str() {
+            chips = chips.child(chip("detach-path", title, 240., p))
         }
         if let Some(title) = f.log_attachment["label"].as_str() {
             chips = chips.child(chip(

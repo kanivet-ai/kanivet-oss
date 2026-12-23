@@ -3469,7 +3469,134 @@
       "net-destination": "netPicker=Some(true)",
       "net-check": "disabled",
       "net-swap": "disabled",
-      "net-protocol": "+net-UDP"
+      "net-protocol": "+net-UDP",
+      "net-pin": "+network-tab",
+      "net-split-v": "panes=2",
+      "net-split-h": "panes=2",
+      "net-preview": "+network-tab"
+    }
+  },
+  {
+    "name": "network-draft",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-traffic",
+      "net-flow-check-0",
+      "net-explain"
+    ],
+    "checks": {
+      "review-context": "+network-path-preview",
+      "detach-path": "-detach-path",
+      "detach-cluster": "-detach-cluster",
+      "new-chat": "-detach-path",
+      "panel-close": "page=Network"
+    }
+  },
+  {
+    "name": "network-review",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-traffic",
+      "net-flow-check-0",
+      "net-explain",
+      "review-context"
+    ],
+    "checks": {
+      "review-context": "-network-path-preview",
+      "detach-path": "-network-path-preview",
+      "preview-attachments": "chatExpanded=true"
+    }
+  },
+  {
+    "name": "network-pinned",
+    "scene": "pods",
+    "via": [
+      "pin-list",
+      "Network",
+      "net-coverage",
+      "net-namespace",
+      "net-namespace-shop",
+      "net-traffic",
+      "net-1h",
+      "net-pin"
+    ],
+    "checks": {
+      "active-list": "page=Closed",
+      "close-network": "-network-tab",
+      "net-5m": "netWindow=0",
+      "net-coverage": "netTab=Coverage"
+    }
+  },
+  {
+    "name": "network-parked",
+    "scene": "pods",
+    "via": [
+      "pin-list",
+      "Network",
+      "net-coverage",
+      "net-namespace",
+      "net-namespace-shop",
+      "net-traffic",
+      "net-1h",
+      "net-pin",
+      "active-list"
+    ],
+    "checks": {
+      "network-tab": "netTab=Traffic",
+      "close-network": "-network-tab"
+    }
+  },
+  {
+    "name": "path-ports",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-source",
+      "net-target-1",
+      "net-destination",
+      "net-target-0"
+    ],
+    "checks": {
+      "net-port-chip-0": "netPort=8080",
+      "net-port-chip-1": "netPort=9090",
+      "net-port": "+net-port-options",
+      "net-swap": "netSrc=checkout"
+    }
+  },
+  {
+    "name": "path-ports-menu",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-source",
+      "net-target-1",
+      "net-destination",
+      "net-target-0",
+      "net-port"
+    ],
+    "checks": {
+      "net-port-option-0": "netPort=8080",
+      "net-port-option-1": "netPort=9090"
+    }
+  },
+  {
+    "name": "path-ports-swap",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-source",
+      "net-target-1",
+      "net-destination",
+      "net-target-0",
+      "net-port-chip-1",
+      "net-swap"
+    ],
+    "checks": {
+      "net-clear-from": "netSrc=",
+      "net-clear-to": "netPort=",
+      "net-swap": "+net-port-chip-1"
     }
   },
   {
@@ -3649,7 +3776,8 @@
     "checks": {
       "net-target-0": "netSrc=checkout",
       "net-target-1": "netSrc=auth",
-      "net-cancel": "-net-query"
+      "net-cancel": "-net-query",
+      "net-query": "netChoices=1"
     }
   },
   {
@@ -3662,7 +3790,8 @@
     "checks": {
       "net-target-0": "netDst=checkout",
       "net-target-1": "netDst=cart",
-      "net-target-2": "netDst=auth"
+      "net-target-2": "netDst=auth",
+      "net-query": "netChoices=1"
     }
   },
   {
@@ -3728,10 +3857,16 @@
       "net-coverage"
     ],
     "checks": {
-      "net-entry-0": "netOpen=Some(0)",
-      "net-policies": "netPolicies=true",
+      "net-isolation-open": "+net-empty",
+      "net-isolation-partial": "netIsolation=partial",
+      "net-isolation-isolated": "netIsolation=isolated",
+      "net-check-from-0": "netSrc=checkout",
       "net-namespace": "+net-namespace-shop",
-      "net-path": "+net-source"
+      "net-path": "+net-source",
+      "net-policy-detail-0": "+net-policy-back",
+      "net-entry-0": "link=Deployment",
+      "net-policy-0": "link=NetworkPolicy",
+      "net-ingress-0-0": "link=NetworkPolicy"
     }
   },
   {
@@ -3740,11 +3875,12 @@
     "via": [
       "Network",
       "net-coverage",
-      "net-policies"
+      "net-isolation-open"
     ],
     "checks": {
-      "net-entry-0": "+net-policy-back",
-      "net-workloads": "netPolicies=false"
+      "net-workloads": "+net-entry-0",
+      "net-isolation-partial": "+net-entry-0",
+      "net-policy-detail-0": "+net-policy-back"
     }
   },
   {
@@ -3753,11 +3889,11 @@
     "via": [
       "Network",
       "net-coverage",
-      "net-policies",
-      "net-entry-0"
+      "net-policy-detail-0"
     ],
     "checks": {
-      "net-policy-back": "-net-policy-back"
+      "net-policy-back": "-net-policy-back",
+      "net-selected-0": "link=Deployment"
     }
   },
   {
@@ -3770,7 +3906,25 @@
     "checks": {
       "net-15m": "netWindow=1",
       "net-1h": "netWindow=2",
-      "net-flow-0": "netOpen=Some(0)"
+      "net-flow-0": "netOpen=Some(0)",
+      "net-flow-check-0": "netResult=allowed",
+      "net-namespace": "+net-namespace-shop"
+    }
+  },
+  {
+    "name": "traffic-empty",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-traffic",
+      "net-namespace",
+      "net-namespace-platform"
+    ],
+    "checks": {
+      "net-15m": "netWindow=1",
+      "net-1h": "netWindow=2",
+      "net-coverage": "+net-policies-empty",
+      "net-namespace": "+net-namespace-shop"
     }
   },
   {

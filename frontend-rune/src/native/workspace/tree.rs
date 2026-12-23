@@ -155,7 +155,8 @@ fn append(tree: El, (node, row): (Node, El), path: &mut Vec<Node>) -> El {
 
 pub(super) fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
     let d = &s.desk;
-    let selected_kind = s.sidebar_kind();
+    let network_selected = s.network_sidebar_selected();
+    let selected_kind = s.sidebar_kind().filter(|_| !network_selected);
     let group = |id: &'static str, name: &str, closed: bool| {
         area(format!("section-{id}"), name, p)
             .w_full()
@@ -309,7 +310,6 @@ pub(super) fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
                 s.panel.page,
                 Page::Topology
                     | Page::Compare
-                    | Page::Network
                     | Page::Audit
                     | Page::Issues
                     | Page::Rightsizing
@@ -597,7 +597,12 @@ pub(super) fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
         (6, "Cluster settings", &i::SETTINGS, Page::Settings),
     ] {
         if matches(name) {
-            let mut item = leaf(name, name, icon, 0, s.panel.page == page);
+            let selected = if page == Page::Network {
+                network_selected
+            } else {
+                s.panel.page == page
+            };
+            let mut item = leaf(name, name, icon, 0, selected);
             if page == Page::Network {
                 let active = s.forwards.count(&s.desk.current().cluster);
                 if active > 0 {

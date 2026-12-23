@@ -44,6 +44,7 @@ fn pane_of(s: &Workspace, tab: Menu) -> Option<Id> {
         {
             Some(id)
         }
+        Menu::CenterNetwork(id) if s.network_pane() == Some(id) => Some(id),
         Menu::CenterImage(id) => s.grid.images.get(&id).map(|t| t.pane),
         Menu::CenterDetail(id) if s.grid.detail_tab.as_ref().is_some_and(|b| b.id == id) => {
             s.detail_pane()
@@ -60,7 +61,11 @@ fn tabs(s: &Workspace, pane: Id) -> Vec<Menu> {
         return vec![];
     };
     let mut entries: Vec<_> = leaf.tabs.iter().copied().map(Menu::List).collect();
-    for tab in [Menu::CenterTopology(pane), Menu::CenterComparison(pane)] {
+    for tab in [
+        Menu::CenterTopology(pane),
+        Menu::CenterComparison(pane),
+        Menu::CenterNetwork(pane),
+    ] {
         if pane_of(s, tab) == Some(pane) {
             entries.push(tab)
         }
@@ -88,6 +93,7 @@ fn key(s: &Workspace, target: Menu) -> String {
         Menu::List(id) => key_in(id, "active-list"),
         Menu::CenterTopology(_) => "topology-tab".into(),
         Menu::CenterComparison(_) => "compare-tab".into(),
+        Menu::CenterNetwork(_) => "network-tab".into(),
         Menu::CenterImage(id) => format!("image-tab-{id}"),
         Menu::CenterDetail(_) => "center-detail".into(),
         Menu::CenterStream(id) if s.grid.logs == id => "center-log".into(),
@@ -102,12 +108,16 @@ fn activate(s: &mut Workspace, target: Menu) {
     };
     match target {
         Menu::List(id) => {
+            if !s.park_network_in(pane) {
+                return;
+            }
             s.park_comparison();
             s.park_topology();
             s.grid.focus_list(id);
         }
         Menu::CenterTopology(_) => s.resume_topology(pane),
         Menu::CenterComparison(_) => s.resume_comparison(pane),
+        Menu::CenterNetwork(_) => s.resume_network(pane),
         Menu::CenterImage(id) => s.focus_image(id),
         Menu::CenterDetail(_) => {
             if let Some(b) = s.grid.detail_tab.clone() {
@@ -115,6 +125,9 @@ fn activate(s: &mut Workspace, target: Menu) {
             }
         }
         Menu::CenterStream(id) => {
+            if !s.park_network_in(pane) {
+                return;
+            }
             s.park_comparison();
             s.park_topology();
             s.grid.focus = pane;
@@ -181,6 +194,7 @@ fn run(s: &mut Workspace, pane: Id, tab: Menu, action: usize) {
             Menu::List(_)
                 | Menu::CenterTopology(_)
                 | Menu::CenterComparison(_)
+                | Menu::CenterNetwork(_)
                 | Menu::CenterImage(_)
         ),
     };
@@ -205,6 +219,7 @@ fn run(s: &mut Workspace, pane: Id, tab: Menu, action: usize) {
             Menu::CenterTopology(_) => s.grid.topology = None,
             Menu::CenterComparison(_) if s.comparison_on(pane) => s.panel_close(),
             Menu::CenterComparison(_) => s.grid.comparison = None,
+            Menu::CenterNetwork(_) => s.close_network(pane),
             Menu::CenterImage(id) => {
                 s.grid.images.remove(&id);
             }
@@ -224,6 +239,7 @@ fn run(s: &mut Workspace, pane: Id, tab: Menu, action: usize) {
         .is_some_and(|leaf| leaf.active.is_none())
         && !s.topology_on(pane)
         && !s.comparison_on(pane)
+        && !s.network_on(pane)
         && s.grid.image_on(pane).is_none()
         && s.grid.centered != Some(pane)
     {

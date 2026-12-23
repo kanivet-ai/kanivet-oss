@@ -2910,7 +2910,11 @@ pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     if s.commands.is_some() || s.shortcuts_open {
         root = root.child(palette::modal(s, p, w, h))
     }
-    if !matches!(s.panel.page, Page::Closed | Page::Topology | Page::Compare) {
+    if s.network_pinned() {
+        if let Some(overlay) = panels::network_view::overlay(s, p, (w, h)) {
+            root = root.child(overlay);
+        }
+    } else if !matches!(s.panel.page, Page::Closed | Page::Topology | Page::Compare) {
         root = root.child(panels::render(s, p, w, h, bounds, editor_dock))
     }
     if let Some(back) = panels::diagnosis_return(s, p, w, h) {
