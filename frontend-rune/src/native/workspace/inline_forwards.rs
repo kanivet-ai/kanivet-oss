@@ -167,6 +167,18 @@ impl Workspace {
             && let Ok(v) = res
         {
             r.data = v.clone();
+            // A background read that began before the last foreground
+            // refresh cannot roll back the list the user is looking at.
+            if self.panel.page == Network
+                && self.panel.network.tab == network::Tab::Forwards
+                && self.panel.cluster == r.cluster
+                && self.panel.pending.is_none()
+                && !self.panel.network.forwards.confirm
+                && self.panel.network.forwards.registry_token < id
+            {
+                self.panel.network.forwards.registry_token = id;
+                self.panel.replace_forward_rows(v.clone());
+            }
         }
         true
     }

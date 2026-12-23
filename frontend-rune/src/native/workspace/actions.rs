@@ -164,7 +164,6 @@ pub enum Confirm {
     Discard,
     Reload,
     Apply,
-    StopAll,
     DeleteChat,
 }
 #[derive(Default)]
@@ -975,10 +974,6 @@ impl Workspace {
             Some(Confirm::Discard) => self.panel = Panel::default(),
             Some(Confirm::Reload) => self.panel_load(),
             Some(Confirm::DeleteChat) => self.chat_request("delete"),
-            Some(Confirm::StopAll) => {
-                self.panel.port_queue = self.panel.live_forwards();
-                self.next_stop()
-            }
             Some(Confirm::Apply) => {
                 let Some(v) = self.panel.validated.take() else {
                     return;
@@ -1042,29 +1037,6 @@ impl Workspace {
         );
         self.dispatch(Stage::Port, path, Some(body))
     }
-    pub fn manage_port(&mut self, id: &str, start: bool, remove: bool) {
-        if self.panel.page != Network
-            || id.is_empty()
-            || !list(&self.panel.data, "portForwards")
-                .iter()
-                .any(|v| v["id"] == id && v["cluster"] == self.panel.cluster)
-        {
-            return;
-        }
-        let path = format!(
-            "cluster/portforward/{}?cluster={}",
-            if start { "start" } else { "stop" },
-            enc(&self.panel.cluster)
-        );
-        self.dispatch(Stage::Port, path, Some(json!({"id":id,"remove":remove})))
-    }
-    fn next_stop(&mut self) {
-        if let Some(id) = self.panel.port_queue.pop_front() {
-            self.manage_port(&id, false, false)
-        } else {
-            self.open_forwards()
-        }
-    }
     pub fn panel_response(&mut self, id: u64, res: Response) {
         if self.topology_picker_response(id, &res) {
             return;
@@ -1127,6 +1099,18 @@ impl Workspace {
         let question = self.panel.cluster_question.take();
         if matches!(self.panel.page, Changes | Incidents) && stage == Stage::Read {
             return self.changes_result(res);
+        }
+        if self.panel.page == Network {
+            if stage == Stage::Port {
+                self.forward_updated(res);
+                return;
+            }
+            if stage == Stage::Read && self.resolving_forward(&res) {
+                return;
+            }
+            if stage == Stage::Read && self.panel.section == "cluster/portforwards" {
+                self.panel.network.forwards.registry_token = id;
+            }
         }
         if self.panel.page == Network
             && (stage == Stage::Read
@@ -1323,11 +1307,31 @@ impl Workspace {
             }
             Stage::Port => {
                 self.forwards.invalidate();
-                self.next_stop()
+                self.open_forwards()
             }
         }
     }
     pub fn panel_key(&mut self, e: &rune::KeyEvent) -> bool {
+        if self.panel.page == Network
+            && self.panel.network.tab == network::Tab::Forwards
+            && e.key == Key::Escape
+        {
+            let n = &mut self.panel.network;
+            if n.forwards.menu {
+                n.forwards.menu = false;
+                return true;
+            }
+            if n.forwards.confirm {
+                n.forwards.confirm = false;
+                return true;
+            }
+            if let Some(form) = n.forwards.form.as_mut() {
+                if !form.key(e, &n.targets) {
+                    self.cancel_forward_form();
+                }
+                return true;
+            }
+        }
         if self.panel.page == Network && self.panel.network.review.is_some() {
             if e.key == Key::Escape {
                 self.panel_close();

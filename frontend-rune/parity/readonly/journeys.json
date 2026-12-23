@@ -78,6 +78,13 @@
     ["network.coverage", "net-coverage", "+net-workloads"],
     ["network.traffic", "net-traffic", "+net-5m"],
     ["network.forwards", "net-forwards", "netTab=Forwards"],
+    ["network.create", "pf-new", "+pf-cancel"],
+    ["network.find", "pf-query=cart", "pfChoices=1"],
+    ["network.service", "pf-target-0", "pfTarget=cart:80"],
+    ["network.reopen", "pf-destination", "+pf-query"],
+    ["network.pod", "pf-target-1", "pfTarget=auth:"],
+    ["network.clear", "pf-clear", "-pf-clear"],
+    ["network.cancel", "pf-cancel", "-pf-cancel"],
     ["network.path", "net-path", "netTab=Path"]
   ]},
   {"name": "path", "scene": "pods", "steps": [

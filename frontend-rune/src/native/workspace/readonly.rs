@@ -99,6 +99,19 @@ fn press(rt: &mut Rt, (x, y): (f32, f32)) {
 
 fn enter(rt: &mut Rt, step: &str) -> Result<(), String> {
     // Fixture preparation is separate from the click and its postcondition.
+    if step == "@forwards" {
+        assert!(
+            rt.state.demo
+                && rt.state.panel.page == actions::Page::Network
+                && rt.state.panel.network.tab == actions::network::Tab::Forwards
+        );
+        rt.update(|s,_| s.panel.replace_forward_rows(json!({"portForwards":[
+            {"id":"cart","cluster":"demo-west","kind":"Service","namespace":"shop","name":"cart","podName":"cart-5","localPort":18100,"port":80,"remotePort":8080,"active":true,"createdAt":"2026-01-02T00:00:00Z"},
+            {"id":"auth","cluster":"demo-west","kind":"Pod","namespace":"platform","name":"auth","localPort":0,"port":443,"remotePort":443,"active":false,"createdAt":"2026-01-02T00:00:00Z"}
+        ]})));
+        frame(rt);
+        return Ok(());
+    }
     if step == "@repository" {
         assert!(rt.state.demo && rt.state.panel.page == actions::Page::Spaces);
         assert!(rt.state.desk.tx.is_none());
@@ -217,6 +230,8 @@ fn enter(rt: &mut Rt, step: &str) -> Result<(), String> {
                 | "net-filter"
                 | "panel-filter"
                 | "repository-filter"
+                | "pf-filter"
+                | "pf-query"
                 | "net-query"
         ));
         if !rt
@@ -342,6 +357,30 @@ fn facts(rt: &Rt) -> Map {
             "tail":s.log_desk().tail_lines,"container":tail.container,"pause":tail.paused,"previous":tail.previous,"regex":o.regex,
             "case":o.match_case,"only":o.log_filter,"levels":format!("{:?}",o.levels),"match":format!("{:?}",o.active_match),
             "warning":s.log_review_status().unwrap_or(""),
+        }
+    }
+    if f.network.tab == actions::network::Tab::Forwards {
+        let pf = &f.network.forwards;
+        m.insert("pfRows".into(), f.forward_rows().len().to_string());
+        m.insert("pfNs".into(), pf.namespace.clone());
+        m.insert(
+            "pfDetails".into(),
+            pf.expanded.iter().cloned().collect::<Vec<_>>().join(","),
+        );
+        if let Some(form) = &pf.form {
+            m.insert(
+                "pfChoices".into(),
+                form.choices(&f.network.targets).len().to_string(),
+            );
+            m.insert(
+                "pfTarget".into(),
+                format!(
+                    "{}:{}",
+                    inventory::val(&form.target, "name"),
+                    form.remote.text
+                ),
+            );
+            m.insert("pfEdit".into(), form.editing.clone());
         }
     }
     m
@@ -1354,5 +1393,42 @@ fn center_identity_is_not_transferred_to_a_replacement() {
         press(&mut rt, pos);
         assert!(rt.find("inspector").is_some() && rt.find("center-detail").is_none());
         assert_eq!(rt.state.desk.selected_uid, "second");
+    }
+}
+
+#[test]
+fn forward_filters_and_destination_keyboard_are_local() {
+    for compact in [false, true] {
+        let mut rt = open("pods", compact);
+        for step in ["Network", "net-forwards", "@forwards", "pf-filter=8080"] {
+            enter(&mut rt, step).unwrap();
+        }
+        assert_eq!(rt.state.panel.forward_rows().len(), 1);
+        assert_eq!(rt.state.panel.forward_rows()[0].1["id"], "cart");
+        assert!(rt.find("pf-details-1").is_none());
+        for step in ["pf-namespace", "pf-ns-platform"] {
+            enter(&mut rt, step).unwrap();
+        }
+        assert!(rt.state.panel.forward_rows().is_empty());
+        assert_eq!(rt.state.panel.forward_total(), 2);
+        assert_eq!(rt.state.panel.live_forwards().len(), 1);
+        enter(&mut rt, "pf-new").unwrap();
+        enter(&mut rt, "pf-query").unwrap();
+        rt.key(KeyEvent::from(Key::Down));
+        frame(&mut rt);
+        rt.key(KeyEvent::from(Key::Enter));
+        frame(&mut rt);
+        let form = rt.state.panel.network.forwards.form.as_ref().unwrap();
+        assert_eq!(form.target["name"], "auth");
+        assert!(form.remote.text.is_empty());
+        assert!(rt.state.panel.pending.is_none());
+        enter(&mut rt, "pf-cancel").unwrap();
+        assert!(rt.state.panel.network.forwards.form.is_none());
+        assert_eq!(rt.state.panel.network.forwards.query.text, "8080");
+        assert_eq!(rt.state.panel.network.forwards.namespace, "platform");
+        assert_eq!(rt.state.panel.forward_total(), 2);
+        enter(&mut rt, "net-path").unwrap();
+        enter(&mut rt, "net-forwards").unwrap();
+        assert!(rt.state.panel.network.forwards.query.text.is_empty());
     }
 }

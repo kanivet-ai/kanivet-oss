@@ -1,6 +1,10 @@
 //! Snapshot checks evaluate objects in memory. Only the separately confirmed
 //! live probe can reach the workload-creating operation.
 use super::*;
+#[path = "forward_form.rs"]
+pub mod forward_form;
+#[path = "forward_manager.rs"]
+mod forward_manager;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Tab {
@@ -14,6 +18,7 @@ pub enum Tab {
 #[derive(Default)]
 pub struct State {
     pub tab: Tab,
+    pub forwards: forward_manager::Manager,
     pub targets: Value,
     pub source: Value,
     pub dest: Value,
@@ -152,6 +157,7 @@ impl Workspace {
             return;
         }
         let f = &mut self.panel;
+        f.network.forwards = Default::default();
         f.network.tab = tab;
         f.network.picker = None;
         f.network.namespace_menu = false;
@@ -291,7 +297,14 @@ impl Panel {
         };
         let payload = v["data"].take();
         match self.section.as_str() {
-            "cluster/portforwards" => self.data = v,
+            "cluster/portforwards" => {
+                self.replace_forward_rows(v);
+                if std::mem::take(&mut self.network.forwards.failed) {
+                    self.error =
+                        "Some forwards could not be stopped. Check the active rows and retry."
+                            .into();
+                }
+            }
             _ if payload.is_null() => self.error = "No network data was returned.".into(),
             "network/targets" => {
                 let n = &mut self.network;

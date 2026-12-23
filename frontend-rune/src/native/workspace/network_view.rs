@@ -1,4 +1,8 @@
 use super::*;
+#[path = "forward_form_view.rs"]
+mod forward_form_view;
+#[path = "forward_list_view.rs"]
+mod forward_list_view;
 use actions::network::{PROTOCOLS, Tab, WINDOWS, title};
 use inventory::num;
 
@@ -88,14 +92,18 @@ pub(super) fn page(
 
 fn render(f: &Panel, p: P, width: f32, count: usize) -> El {
     let n = &f.network;
-    let mut tabs = row().gap(2.).padding(2.).radius(8.).fill(p.ctrl);
+    let mut tabs = row().gap(1.).padding(2.).radius(7.).fill(p.ctrl);
     for (id, name, tab) in [
         ("path", "Path check", Tab::Path),
         ("coverage", "Policy coverage", Tab::Coverage),
         ("traffic", "Traffic", Tab::Traffic),
         ("forwards", "Port forwards", Tab::Forwards),
     ] {
-        let mut item = choice(&format!("net-{id}"), name, n.tab == tab, p);
+        let mut item = choice(&format!("net-{id}"), name, n.tab == tab, p)
+            .h(22.)
+            .radius(5.)
+            .hover(CLEAR)
+            .box_shadow(tab_shadow(n.tab == tab, p));
         if tab == Tab::Forwards && count > 0 {
             let description = format!(
                 "{count} active port forward{}",
@@ -192,7 +200,7 @@ fn render(f: &Panel, p: P, width: f32, count: usize) -> El {
         Tab::Path => checker(f, p, width),
         Tab::Coverage => coverage(f, p),
         Tab::Traffic => traffic(f, p),
-        Tab::Forwards => forwards(f, p),
+        Tab::Forwards => forward_list_view::render(f, p, (width - 32.).max(1.)),
     }))
 }
 

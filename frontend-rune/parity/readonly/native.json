@@ -3468,6 +3468,161 @@
     }
   },
   {
+    "name": "forwards-empty",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-forwards"
+    ],
+    "checks": {
+      "pf-new": "+pf-query",
+      "pf-namespace": "+pf-ns-"
+    }
+  },
+  {
+    "name": "forwards-create",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-forwards",
+      "pf-new"
+    ],
+    "checks": {
+      "pf-target-0": "pfTarget=cart:80",
+      "pf-target-1": "pfTarget=auth:",
+      "pf-cancel": "-pf-cancel",
+      "pf-submit": "disabled"
+    }
+  },
+  {
+    "name": "forwards-service",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-forwards",
+      "pf-new",
+      "pf-query=cart",
+      "pf-target-0"
+    ],
+    "checks": {
+      "pf-destination": "+pf-query",
+      "pf-clear": "-pf-clear",
+      "pf-cancel": "-pf-cancel"
+    }
+  },
+  {
+    "name": "forwards-refocus",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-forwards",
+      "pf-new",
+      "pf-local"
+    ],
+    "checks": {
+      "pf-query": "+pf-target-0"
+    }
+  },
+  {
+    "name": "forwards-pod",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-forwards",
+      "pf-new",
+      "pf-target-1"
+    ],
+    "checks": {
+      "pf-submit": "disabled",
+      "pf-clear": "-pf-clear"
+    }
+  },
+  {
+    "name": "forwards-rows",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-forwards",
+      "@forwards"
+    ],
+    "checks": {
+      "pf-details-0": "pfDetails=cart",
+      "pf-details-1": "pfDetails=auth",
+      "pf-edit-0": "pfEdit=cart",
+      "pf-edit-1": "pfEdit=auth",
+      "stop-all": "+cancel-confirm",
+      "pf-namespace": "+pf-ns-shop"
+    }
+  },
+  {
+    "name": "forwards-collapse",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-forwards",
+      "@forwards",
+      "pf-details-0"
+    ],
+    "checks": {
+      "pf-details-0": "pfDetails="
+    }
+  },
+  {
+    "name": "forwards-namespace",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-forwards",
+      "@forwards",
+      "pf-namespace"
+    ],
+    "checks": {
+      "pf-ns-shop": "pfNs=shop",
+      "pf-ns-platform": "pfNs=platform"
+    }
+  },
+  {
+    "name": "forwards-all",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-forwards",
+      "@forwards",
+      "pf-namespace",
+      "pf-ns-shop",
+      "pf-namespace"
+    ],
+    "checks": {
+      "pf-ns-": "pfRows=2"
+    }
+  },
+  {
+    "name": "forwards-cancel",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-forwards",
+      "@forwards",
+      "stop-all"
+    ],
+    "checks": {
+      "cancel-confirm": "-confirm"
+    }
+  },
+  {
+    "name": "forwards-edit",
+    "scene": "pods",
+    "via": [
+      "Network",
+      "net-forwards",
+      "@forwards",
+      "pf-edit-0"
+    ],
+    "checks": {
+      "pf-cancel": "-pf-cancel"
+    }
+  },
+  {
     "name": "path-protocol",
     "scene": "pods",
     "via": [

@@ -335,10 +335,6 @@ fn confirmation(s: &Workspace, p: P) -> El {
             },
         ),
         Confirm::DeleteChat => ("Delete this conversation from local history?", "Delete"),
-        Confirm::StopAll => (
-            "Stop all active port forwards for this cluster?",
-            "Stop All",
-        ),
         Confirm::Discard => ("Discard unsaved changes?", "Discard"),
         Confirm::Reload => (
             "Discard unsaved changes and reload from the cluster?",
@@ -381,12 +377,6 @@ fn confirmation(s: &Workspace, p: P) -> El {
                     })
                     .child(items),
             );
-    } else if c == Confirm::StopAll {
-        body = body.child(line(
-            "Active forwards",
-            f.live_forwards().len().to_string(),
-            p,
-        ));
     }
     body.child(space()).child(
         bar()
@@ -405,93 +395,14 @@ fn confirmation(s: &Workspace, p: P) -> El {
             ),
     )
 }
-#[path = "network_view.rs"]
-mod network_view;
-fn forwards(f: &Panel, p: P) -> El {
-    let mut content = col().w_full().gap(8.);
-    let items = list(&f.data, "portForwards");
-    if items.is_empty() {
-        content = content.child(
-            label(
-                "No port forwards. Choose a Pod or Service, then More → Port Forward.",
-                13.,
-                400.,
-                p.sub,
-            )
-            .h(48.),
-        )
-    }
-    for (n, item) in items.iter().enumerate() {
-        let id = val(item, "id").to_string();
-        let other = id.clone();
-        let active = item["active"] == true;
-        let local = format!("127.0.0.1:{}", inventory::num(item, "localPort"));
-        let mut card = bar()
-            .child(dot(8., if active { p.green } else { p.dim }))
-            .child(
-                label(
-                    format!(
-                        "{}   {}/{}   →   {}",
-                        val(item, "kind"),
-                        val(item, "namespace"),
-                        val(item, "name"),
-                        inventory::num(item, "port")
-                    ),
-                    13.,
-                    500.,
-                    p.fg,
-                )
-                .grow(1.),
-            )
-            .child(mono(&local, 12., 400., p.sub));
-        if item["busy"] == true {
-            card = card.child(label("Connecting…", 12., 400., p.sub))
-        } else {
-            if active {
-                card =
-                    card.child(button(&format!("copy-forward-{n}"), "Copy", p).on_press(
-                        move |_: &mut Workspace, tx: &mut rune::Tx| tx.copy(local.clone()),
-                    ))
-            }
-            card = card
-                .child(
-                    button(
-                        &format!("switch-forward-{n}"),
-                        if active { "Stop" } else { "Start" },
-                        p,
-                    )
-                    .on_press(move |s: &mut Workspace| s.manage_port(&id, !active, false)),
-                )
-                .child(
-                    button(&format!("remove-forward-{n}"), "Remove", p)
-                        .on_press(move |s: &mut Workspace| s.manage_port(&other, false, true)),
-                );
-        }
-        content = content.child(card).child(hline(p));
-    }
-    let mut body = fill().child(
-        fill()
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(content),
-    );
-    if !f.live_forwards().is_empty() {
-        body = body.child(
-            bar().child(space()).child(
-                button("stop-all", "Stop All", p)
-                    .on_press(|s: &mut Workspace| s.panel.confirm = Some(Confirm::StopAll)),
-            ),
-        )
-    }
-    body
-}
 #[path = "argo_widget.rs"]
 mod argo_widget;
 #[path = "cluster_prompt.rs"]
 mod cluster_prompt;
 #[path = "markdown.rs"]
 mod markdown;
+#[path = "network_view.rs"]
+mod network_view;
 fn overview(s: &Workspace, p: P, width: f32) -> El {
     let f = &s.panel;
     let data = &f.data;

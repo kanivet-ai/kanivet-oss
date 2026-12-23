@@ -124,6 +124,16 @@ route('pods', 'network', 'network/NetworkPage.tsx', (s) => {
   for (const [id, label] of [['coverage','Policy coverage'], ['traffic','Traffic'], ['forwards','Port forwards'], ['path','Path check']]) {
     const sel = view(label);
     s(id, sel, attr(sel,'aria-selected','true'), 'net-' + id);
+    if (id === 'forwards') {
+      const option = '.net-picker-option';
+      s('create', '.pf-tools button|New forward', exists('.pf-form'), 'pf-new');
+      s('find', '.pf-form .net-picker-input', n(option, 1), 'pf-query', {type:'cart'});
+      s('service', option, attr('.pf-form .net-picker-value', 'contains', 'cart'), 'pf-target-0', { index: 0, activation: 'pointerdown' });
+      s('reopen', '.pf-form .net-picker-value', n(option, 2), 'pf-destination');
+      s('pod', option, attr('.pf-form .net-picker-value', 'contains', 'auth'), 'pf-target-1', { index: 1, activation: 'pointerdown' });
+      s('clear', '.pf-form .net-picker-clear', gone('.pf-form .net-picker-value'), 'pf-clear');
+      s('cancel', '.pf-form button|Cancel', gone('.pf-form'), 'pf-cancel');
+    }
   }
 });
 route('pods', 'path', 'network/TargetPicker.tsx', (s) => {
@@ -372,6 +382,8 @@ route('logs', 'review', 'logs/LogViewer.tsx', (s) => {
 // Components responsible for targets outside a route's default source.
 const sources = {
   'TreeNode.tsx': ['network.open', 'path.open'],
+  'network/PortForwards.tsx': ['network.create', 'network.cancel'],
+  'network/TargetPicker.tsx': ['network.find', 'network.service', 'network.reopen', 'network.pod', 'network.clear'],
   'network/PathChecker.tsx': ['path.check', 'path.review', 'path.labels'],
   'common/Dialog.tsx': ['path.cancel'],
   'ClusterSelector.tsx': ['cloud.open', 'cloud.close', 'new-tab.dismiss'],

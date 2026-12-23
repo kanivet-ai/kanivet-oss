@@ -429,6 +429,9 @@ async function play(route) {
           'shortcuts.edit',
           'network.open',
           'network.forwards',
+          'network.create',
+          'network.service',
+          'network.pod',
           'accounts.open',
           'groups.form',
         ].includes(id)

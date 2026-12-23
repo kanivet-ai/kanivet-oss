@@ -50,6 +50,9 @@ JOURNEY_FRAMES = {
     'cloud.close': ('new-tab', 'source-config'),
     'sections.Integrations-open': ('Helm Releases', None),
     'tree.cluster-close': ('pods', 'nodes'),
+    'network.create': ('pf-query', 'pf-clear'),
+    'network.service': ('pf-destination', 'pf-query'),
+    'network.pod': ('pf-destination', 'pf-query'),
     'network.path': ('net-source', None),
     'path.cancel': ('net-verdict', 'probe-dialog'),
     'sorting.Age-desc': ('sort-7', None),
@@ -71,7 +74,7 @@ JOURNEY_FRAMES = {
     'logs.only': ('match-position', None),
     'logs.clear': ('log-container', 'match-position'),
 }
-INPUTS = {'net-query=checkout', 'net-query=cart', 'resource-search=checkout', 'log-search=connection'}
+INPUTS = {'pf-query=cart', 'net-query=checkout', 'net-query=cart', 'resource-search=checkout', 'log-search=connection'}
 
 
 def journey_pairs(native):

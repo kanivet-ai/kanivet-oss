@@ -90,6 +90,8 @@ table_rows = ''.join(
 sequence_ok = sum(r[-1]=='passed' and r[7]=='passed' for r in paired)
 # Classify inventory only. These labels never authorize test execution.
 def classify(key):
+    if key in {'pf-submit', 'confirm'} or (key and key.startswith(('restart-forward-', 'open-forward-'))):
+        return 'Excluded external effect'
     if not key:
         return 'No stable key'
     if key in passes:
