@@ -143,6 +143,7 @@ fn ten_thousand_workspace_transitions() {
                 18 => {
                     let snap = session::snapshot(&s);
                     let shape = describe(&s, &s.grid.root);
+                    let empty_selection = s.grid.empty_selection;
                     let mut r = Workspace::default();
                     fixture::open(&mut r, "picker", true);
                     r.previous_session =
@@ -159,6 +160,10 @@ fn ten_thousand_workspace_transitions() {
                         "seed {seed}, step {step}"
                     );
                     assert_eq!(r.grid.streams.len(), s.grid.streams.len());
+                    assert_eq!(
+                        r.grid.empty_selection, empty_selection,
+                        "seed {seed}, step {step}"
+                    );
                     s = r;
                     restored += 1;
                 }

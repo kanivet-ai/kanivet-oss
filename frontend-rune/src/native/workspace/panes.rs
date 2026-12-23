@@ -212,6 +212,9 @@ pub struct Grid {
     pub leaves: BTreeMap<Id, Leaf>,
     pub focus: Id,
     pub highlighted: Id,
+    // Tree selection can outlive the last list. Store the resource kind
+    // separately so it never keeps a tab or subscription alive.
+    pub empty_selection: Option<Kind>,
     pub lists: BTreeMap<Id, Desk>,
     pub pinned: BTreeSet<Id>,
     pub filters: BTreeMap<(Id, &'static str), Choices>,
@@ -250,6 +253,7 @@ impl Default for Grid {
             )]),
             focus: 0,
             highlighted: 0,
+            empty_selection: None,
             lists: BTreeMap::new(),
             filters: BTreeMap::new(),
             pinned: BTreeSet::new(),
@@ -288,6 +292,7 @@ impl Grid {
             }
             self.focus = pane;
             self.highlighted = id;
+            self.empty_selection = None;
             self.leaves.get_mut(&pane).unwrap().active = Some(id);
             if self.centered == Some(pane) {
                 self.log_front = false
@@ -672,10 +677,18 @@ impl Workspace {
         }
         self.sync_inspection();
     }
+    pub fn sidebar_kind(&self) -> Option<Kind> {
+        let id = self.grid.highlighted;
+        self.grid
+            .pane_of(id)
+            .map(|_| self.list(id).current().kind)
+            .or(self.grid.empty_selection)
+    }
     pub fn close_list(&mut self, id: Id) {
         let Some(pane) = self.grid.remove(id) else {
             return;
         };
+        let kind = self.list(id).current().kind;
         self.list_mut(id).suspend();
         self.grid.lists.remove(&id);
         self.grid.filters.retain(|(n, _), _| *n != id);
@@ -683,7 +696,12 @@ impl Workspace {
         self.grid.pins.retain(|b| b.id != id);
         self.grid.close_empty(pane);
         if self.grid.highlighted == id {
-            self.grid.highlighted = self.grid.active().unwrap_or(0)
+            let next = self
+                .grid
+                .active()
+                .or_else(|| self.grid.leaves.values().find_map(|leaf| leaf.active));
+            self.grid.highlighted = next.unwrap_or(0);
+            self.grid.empty_selection = next.is_none().then_some(kind);
         }
         if self.grid.inspector == id {
             self.grid.inspector = self.grid.active().unwrap_or(0)

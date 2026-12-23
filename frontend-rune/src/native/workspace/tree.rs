@@ -155,6 +155,7 @@ fn append(tree: El, (node, row): (Node, El), path: &mut Vec<Node>) -> El {
 
 pub(super) fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
     let d = &s.desk;
+    let selected_kind = s.sidebar_kind();
     let group = |id: &'static str, name: &str, closed: bool| {
         area(format!("section-{id}"), name, p)
             .w_full()
@@ -319,8 +320,8 @@ pub(super) fn sidebar(s: &Workspace, p: P, width: f32, center: Bounds) -> El {
                     | Page::Incidents
                     | Page::Upgrade
                     | Page::Access
-            ) && s.grid.pane_of(s.grid.highlighted).is_some()
-                && Some(s.list(s.grid.highlighted).current().kind) == kind;
+            ) && selected_kind.is_some()
+                && selected_kind == kind;
             let number = s
                 .count(group, name)
                 .map_or_else(|| "-".into(), |n| n.to_string());

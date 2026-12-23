@@ -68,6 +68,9 @@ fn cluster(tab: &Tab, desk: Option<&Desk>, g: &Grid, active: Option<&actions::Pa
     if g.original_promoted {
         snapshot["originalPromoted"] = json!(true);
     }
+    if let Some(kind) = g.empty_selection {
+        snapshot["sidebarResource"] = json!([kind.2, kind.1]);
+    }
     if let Some(tab) = selection::snapshot(active, g, &tab.cluster) {
         snapshot["comparison"] = tab;
     }
@@ -224,6 +227,12 @@ fn unpack(s: &mut Workspace, v: &Value) -> Option<(Tab, Grid)> {
         return None;
     }
     g.focus = *panes.get(&id(&v["focus"])?)?;
+    if ids.is_empty() {
+        let resource = &v["sidebarResource"];
+        g.empty_selection = KINDS
+            .into_iter()
+            .find(|k| resource[0] == k.2 && resource[1] == k.1);
+    }
     g.highlighted = g
         .active()
         .or_else(|| g.leaves.values().find_map(|l| l.active))
@@ -323,7 +332,12 @@ pub(super) fn restore(s: &mut Workspace) {
     s.desk.tabs = tabs;
     s.desk.active = active;
     s.desk.picker = None;
-    s.desk.watch();
+    if s.saved
+        .get(&s.desk.current().cluster)
+        .is_some_and(|grid| grid.pane_of(0).is_some())
+    {
+        s.desk.watch();
+    }
     s.thaw_grid();
     s.collapsed = session["collapsed"] == true;
 }

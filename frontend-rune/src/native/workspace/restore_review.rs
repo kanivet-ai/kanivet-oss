@@ -192,6 +192,47 @@ fn surviving_pane_keeps_tabs_and_close_semantics_across_reopen() {
     assert_eq!(restored.state.grid.leaves.len(), 2);
 }
 #[test]
+fn closing_last_list_retains_only_sidebar_selection() {
+    fn restored_watches(config: &Value) -> Vec<String> {
+        let mut rt = open("picker");
+        apply(&mut rt.state, config);
+        let (tx, rx) = std::sync::mpsc::channel();
+        rt.state.desk.tx = Some(tx);
+        crate::session::restore(&mut rt.state);
+        assert_eq!(rt.state.desk.current().cluster, "demo-west");
+        rx.try_iter()
+            .filter_map(|msg| match msg {
+                crate::engine::Request::Watch(_, _, _, _, kind, _) => Some(kind),
+                _ => None,
+            })
+            .collect()
+    }
+    let mut rt = open("pods");
+    assert_eq!(restored_watches(&snapshot(&rt.state)), ["pods"]);
+    click(&mut rt, "split-v");
+    click(&mut rt, "list-1-close-pane");
+    click(&mut rt, "split-h");
+    click(&mut rt, "close-pane");
+    let s = &rt.state;
+    assert_eq!(s.grid.active(), None);
+    assert_eq!(s.sidebar_kind(), Some(crate::inventory::POD));
+    assert_eq!(s.count("", "pods"), Some(13));
+    assert!(s.grid.lists.is_empty() && s.desk.inventory.rows.is_empty());
+    assert!(restored_watches(&snapshot(s)).is_empty());
+    let mut fresh = reopen(snapshot(s));
+    assert_eq!(fresh.state.sidebar_kind(), Some(crate::inventory::POD));
+    assert!(fresh.state.grid.active().is_none());
+    assert!(fresh.state.desk.inventory.rows.is_empty());
+    click(&mut fresh, "deployments");
+    assert_eq!(fresh.state.sidebar_kind().unwrap().1, "deployments");
+    assert!(fresh.state.grid.empty_selection.is_none());
+    assert_eq!(fresh.state.visible().len(), 7);
+    click(&mut fresh, "close-list");
+    assert_eq!(fresh.state.sidebar_kind().unwrap().1, "deployments");
+    click(&mut fresh, "pods");
+    assert_eq!(fresh.state.visible().len(), 13);
+}
+#[test]
 fn centered_dock_roundtrip_omits_log_content_and_search() {
     let mut rt = open("logs");
     input(&mut rt, "log-search", "synthetic-query-never-save");

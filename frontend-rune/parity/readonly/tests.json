@@ -69,6 +69,7 @@
   "inventory::resources::extra::tests::volumes_and_generic_status",
   "layout::remembered_star_dismissal_is_profile_only",
   "layout::restore_review::centered_dock_roundtrip_omits_log_content_and_search",
+  "layout::restore_review::closing_last_list_retains_only_sidebar_selection",
   "layout::restore_review::duplicate_and_unavailable_contexts_do_not_duplicate_tabs",
   "layout::restore_review::nested_splits_restore_list_focus_filters_and_pins",
   "layout::restore_review::surviving_pane_keeps_tabs_and_close_semantics_across_reopen",
