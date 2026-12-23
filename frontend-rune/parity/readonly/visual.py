@@ -47,6 +47,38 @@ PAIRS = {
 # Run the ordered steps already reviewed in journeys.json through the named
 # checkpoint. The tuple is a required landmark and an optional forbidden key.
 JOURNEY_FRAMES = {
+    'members.open': ('open-demo-east', 'editing-alias-demo-east'),
+    'members.empty': ('group-placeholder-8', 'open-demo-east'),
+    'members.alias': ('editing-alias-demo-east', None),
+    'rename.edit': ('editing-group-7', None),
+    'categories.list': ('command-filter-Network', None),
+    'categories.network': ('command-3', 'command-4'),
+    'categories.all': ('command-filter-Network', None),
+    'tabmenu.open': ('tab-split-right', None),
+    'tabmenu.split': ('list-1-close-pane', 'tab-split-right'),
+    'tabmenu.close': ('active-list', 'list-1-close-pane'),
+    'indexed.query': ('command-1', 'command-2'),
+    'indexed.east': ('command-context-dropdown', None),
+    'indexed.hide': ('command-context', 'command-context-dropdown'),
+    'offline.collapse': ('connection-overlay', 'retry-list-now'),
+    'dropped.collapse': ('connection-overlay', 'retry-list-now'),
+    'syncing.collapse': ('list-freshness', 'retry-list-now'),
+    'stale.collapse': ('retry-list-now', 'connection-overlay'),
+    'stale.retry': ('list-freshness', 'retry-list-now'),
+    'quick.one': ('choice-demo-west', 'choice-demo-east'),
+    'quick.empty': ('picker-search', 'choice-demo-west'),
+    'quick.available': ('open-demo-west', 'open-demo-east'),
+    'quick.none': ('group-search', 'open-demo-west'),
+    'quick.reset': ('choice-demo-east', 'group-search'),
+    'namespace.open': ('choice-platform', None),
+    'namespace.search': ('choice-shop', 'choice-platform'),
+    'namespace.choose': ('namespace', 'choice-shop'),
+    'namespace.reopen': ('ns-choice-all', None),
+    'namespace.all': ('namespace', 'ns-choice-all'),
+    'palette.query': ('command-filter-Commands', None),
+    'palette.commands': ('command-filter-All', None),
+    'palette.contexts': ('command-context-dropdown', None),
+    'palette.hide': ('command-context', 'command-context-dropdown'),
     'cloud.close': ('new-tab', 'source-config'),
     'sections.Integrations-open': ('Helm Releases', None),
     'tree.cluster-close': ('pods', 'nodes'),
@@ -75,7 +107,8 @@ JOURNEY_FRAMES = {
     'logs.only': ('match-position', None),
     'logs.clear': ('log-container', 'match-position'),
 }
-INPUTS = {'pf-query=cart', 'net-query=checkout', 'net-query=cart', 'resource-search=checkout', 'log-search=connection'}
+INPUTS = {'picker-search=demo-west', 'picker-search=404', 'picker-search=shop',
+          'group-search=demo-west', 'group-search=404', 'command-input=checkout', 'command-input=>', 'command-input=>compare', 'pf-query=cart', 'net-query=checkout', 'net-query=cart', 'resource-search=checkout', 'log-search=connection'}
 
 
 def journey_pairs(native):
@@ -147,6 +180,8 @@ def main():
                     field, text = key.split('=', 1)
                     actions.extend([dict(t=t, type='click', key=field),
                                     dict(t=round(t+.12, 2), type='type', text=text, every=.012)])
+                elif key == 'secondary+active-list' and name.startswith('tabmenu.'):
+                    actions.append(dict(t=t, type='click', key='active-list', button='secondary'))
                 elif key.startswith('shift+'):
                     if name != 'selection.backward' or key not in ('shift+check-4', 'shift+check-2'):
                         raise SystemExit(f'Unexpected modifier in {name}')

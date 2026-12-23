@@ -554,6 +554,9 @@ pub enum Sort {
 }
 #[derive(Default)]
 pub struct Inventory {
+    // Request scope, independent of the optional topic on nested stream
+    // messages. Empty for all namespaces and for cluster-scoped resources.
+    pub(crate) namespace: String,
     pub rows: HashMap<String, Item>,
     pub visible: std::sync::Arc<Vec<String>>,
     pub live: bool,
@@ -562,6 +565,9 @@ pub struct Inventory {
     // partial batch cannot make an earlier complete snapshot fresh again.
     pub sync_started: Option<Instant>,
     pub last_sync: Option<Instant>,
+    // Retry clears the current result count, but keeps the prior snapshot on
+    // screen until the replacement subscription starts delivering its list.
+    pub awaiting_replacement: bool,
     epoch: u64,
     seen: HashSet<String>,
     changed: HashSet<String>,
@@ -632,6 +638,7 @@ impl Inventory {
     }
     pub fn stale(&mut self, reason: &str) {
         self.live = false;
+        self.awaiting_replacement = false;
         self.sync_started = None;
         self.note = reason.into();
         self.epoch = 0;
@@ -639,7 +646,9 @@ impl Inventory {
         self.changed.clear();
     }
     fn apply(&mut self, v: &Value, kind: Kind, action: &str, listing: bool) {
-        if val(v, "name").is_empty() {
+        if val(v, "name").is_empty()
+            || (!self.namespace.is_empty() && val(v, "namespace") != self.namespace)
+        {
             return;
         }
         let mut row = Item::from(v, kind);
@@ -691,6 +700,7 @@ impl Inventory {
                 }
             }
             "bulk_list" => {
+                self.awaiting_replacement = false;
                 self.sync_started.get_or_insert_with(Instant::now);
                 if epoch != self.epoch {
                     self.seen.clear();

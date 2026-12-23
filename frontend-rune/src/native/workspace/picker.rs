@@ -1,6 +1,8 @@
 use super::*;
 use engine::Method;
 use manager::{PROVIDERS, Task};
+#[path = "picker_drag.rs"]
+mod drag;
 use serde_json::{Value, json};
 
 pub(super) fn resource_icon(name: &str) -> Option<&'static Icon> {
@@ -139,7 +141,12 @@ pub(super) fn body(s: &Workspace, p: P, w: f32, h: f32, compact: bool) -> El {
         )
     }
     if s.picker_page == 1 {
-        return body.child(groups(s, p, width, height));
+        let content = groups(s, p, width, height, compact.then_some(h));
+        return if compact {
+            body.child(scroll("group-sections", content))
+        } else {
+            body.child(content)
+        };
     }
     body = body.child(cloud(s, p, width, height));
     if let Some((index, highlight)) = s.manager.role_choice
@@ -164,8 +171,8 @@ pub(super) fn search_header(input: El, p: P, width: f32) -> El {
             .radius(8.)
             .focus_ring_for("picker-search", 3., 0., p.blue.alpha(0.35))
             .focus_ring_always()
-            .child(pic(&PICKER_SEARCH, 16., p.dim))
-            .child(input.no_focus_ring()),
+            .child(pic(&PICKER_SEARCH, 15., p.dim))
+            .child(input.pt(7.5).no_focus_ring()),
     );
     if width > 600. {
         let mut hints = row().w(208.75).h(16.5).gap(6.).center_y();
@@ -205,6 +212,7 @@ pub(super) fn empty(d: &Desk, p: P) -> El {
         row()
             .w_full()
             .center()
+            .h(19.5)
             .child(label(message, 13., 400., p.sub)),
     );
     if (!d.ready || d.clusters.is_empty()) && message != "Loading clusters..." {
@@ -231,11 +239,17 @@ fn provider_icon(provider: &str, active: bool, group: bool, p: P) -> El {
         "aws" => pic(&i::AWS, 16., rgb(0xff9900)),
         "azure" => pic(&i::AZURE, 16., if active { WHITE } else { rgb(0x0078d4) }),
         "gcp" => pic(&i::GCP, 16., WHITE),
-        _ => pic(
-            if group { &i::GROUP_ITEM } else { &i::KUBE },
-            16.,
-            if active { WHITE } else { p.blue },
-        ),
+        // The shared Kubernetes SVG inherits ClusterSelector's cluster-icon
+        // class. It aligns to the top with an eight-point trailing margin.
+        _ => el()
+            .w_full()
+            .h_full()
+            .pl(if group { 0. } else { 2. })
+            .child(pic(
+                if group { &i::GROUP_ITEM } else { &i::KUBE },
+                16.,
+                p.blue,
+            )),
     }
 }
 fn connection(s: &Workspace, name: &str, p: P) -> El {
@@ -263,12 +277,13 @@ fn chip(value: &str, fg: Color, bg: Color) -> El {
         .center_y()
         .fill(bg)
         .radius(4.)
-        .child(label(value, 10.5, 400., fg))
+        .child(label(value, 10.5, 400., fg).font(TextStyle::new(10.5, 400.).features("'tnum' 1")))
 }
 
-pub(super) fn choice(s: &Workspace, name: &str, n: usize, selected: usize, p: P) -> El {
+pub(super) fn choice(s: &Workspace, result: &manager::QuickRow, selected: usize, p: P) -> El {
+    let name = result.context.as_str();
     let m = &s.manager;
-    let active = n == selected;
+    let active = result.choice == Some(selected);
     let opened = s.desk.tabs.iter().any(|t| t.cluster == name);
     let parsed = m.parse(name);
     let group = m.group_name(name);
@@ -336,76 +351,138 @@ pub(super) fn choice(s: &Workspace, name: &str, n: usize, selected: usize, p: P)
                 )),
         );
     }
+    let mut health = row().gap(8.).center_y();
+    let Some(n) = result.choice else {
+        return item
+            .disabled(true)
+            .focusable(false)
+            .help("Enable this context in Manage Groups")
+            .opacity(0.65)
+            .child(
+                health
+                    .child(label("Disabled", 11., 400., p.dim))
+                    .child(connection(s, name, p)),
+            );
+    };
     if let Some(ms) = m.status(name)["responseTimeMs"].as_u64() {
-        item = item.child(label(
+        health = health.child(row().min_w(42.).center_y().child(space()).child(label(
             format!("{ms}ms"),
             11.,
             400.,
-            if active { WHITE.alpha(0.8) } else { p.dim },
-        ));
+            if active { WHITE.alpha(0.75) } else { p.dim },
+        )));
     }
     if s.connected(name) == Some(false) {
         item = item.opacity(0.65);
     }
     let context = name.to_owned();
-    item.child(connection(s, name, p))
+    item.child(health.child(connection(s, name, p)))
         .on_pointer_move(move |s: &mut Workspace, point| {
             if s.manager.accepts_pointer(point.x, point.y) {
                 s.highlight = n;
             }
         })
-        .on_press(move |s: &mut Workspace| s.choose(&context))
+        .on_press(move |s: &mut Workspace| {
+            if s.desk.picker == Some(Picker::Cluster)
+                && s.picker_page == 0
+                && s.desk.clusters.contains(&context)
+            {
+                s.choose(&context);
+            }
+        })
 }
 
-fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
-    let m = &s.manager;
-    let rw = 420f32.min((width - 20.) * 0.49);
-    let opened = |name: &str| s.desk.tabs.iter().any(|t| t.cluster == name);
-    let mut left = col().w_full().gap(6.);
-    if m.edit == Some(0) {
-        left = left.child(
-            col()
+fn new_group_form(m: &manager::Manager, p: P) -> El {
+    cloud_card(col().w_full().h(82.).px(12.).py(10.).gap(10.), false, p)
+        .radius(10.)
+        .child(
+            field(&m.name, "group-name", "Group name", p, 28.)
+                .pt(6.)
+                .focus_ring_for("group-name", 3., 0., p.blue.alpha(0.35))
+                .focus_ring_always()
                 .w_full()
-                .h(82.)
-                .px(12.)
-                .py(10.)
-                .gap(10.)
-                .fill(p.card)
-                .radius(9.)
+                .px(9.)
+                .fill(p.ctrl)
+                .radius(7.)
+                .on_edit(|s: &mut Workspace| &mut s.manager.name)
+                .on_mount_any(|tx| tx.focus("group-name", false))
+                .on_submit(|s: &mut Workspace, _| s.save_group()),
+        )
+        .child(
+            row()
+                .w_full()
+                .h(24.)
+                .gap(8.)
                 .child(
-                    field(&m.name, "group-name", "Group name", p, 28.)
-                        .w_full()
-                        .px(9.)
-                        .fill(rgb(0x787880).alpha(0.26))
-                        .radius(6.)
-                        .on_edit(|s: &mut Workspace| &mut s.manager.name)
-                        .on_mount_any(|tx| tx.focus("group-name", false))
-                        .on_submit(|s: &mut Workspace, _| s.save_group()),
+                    area("save-group", "Save group", p)
+                        .help("Save group")
+                        .size(31., 24.)
+                        .center()
+                        .fill(p.blue)
+                        .child(pic(&GROUP_SAVE, 13., WHITE))
+                        .on_press(Workspace::save_group),
                 )
                 .child(
-                    row()
-                        .w_full()
-                        .h(24.)
-                        .gap(8.)
-                        .child(
-                            area("save-group", "Save group", p)
-                                .help("Save group")
-                                .size(31., 24.)
-                                .center()
-                                .fill(p.blue)
-                                .child(pic(&GROUP_SAVE, 13., WHITE))
-                                .on_press(Workspace::save_group),
-                        )
-                        .child(
-                            glyph("cancel-group", "Cancel", &GROUP_CLOSE, p)
-                                .size(31., 24.)
-                                .border(1., p.line)
-                                .on_press(|s: &mut Workspace| s.manager.edit = None),
-                        ),
+                    area("cancel-group", "Cancel", p)
+                        .help("Cancel")
+                        .size(31., 24.)
+                        .center()
+                        .box_shadow(rune::Shadow {
+                            spread: 0.5,
+                            color: if p.dark {
+                                WHITE.alpha(0.14)
+                            } else {
+                                Color::BLACK.alpha(0.13)
+                            },
+                            ..Default::default()
+                        })
+                        .child(pic(&GROUP_CLOSE, 13., p.fg))
+                        .on_press(Workspace::cancel_group_name),
                 ),
-        );
+        )
+}
+
+fn groups(s: &Workspace, p: P, width: f32, height: f32, compact_viewport: Option<f32>) -> El {
+    // The cards use translucent theme colors on multiple backgrounds,
+    // including the hovered row and the text field under its focus ring.
+    let p = P {
+        hover: if p.dark {
+            WHITE.alpha(0.055)
+        } else {
+            Color::BLACK.alpha(0.045)
+        },
+        line: if p.dark {
+            WHITE.alpha(0.075)
+        } else {
+            Color::BLACK.alpha(0.07)
+        },
+        ctrl: rgb(0x787880).alpha(if p.dark { 0.26 } else { 0.12 }),
+        sub: (if p.dark { rgb(0xebebf5) } else { rgb(0x3c3c43) }).alpha(0.62),
+        dim: if p.dark {
+            rgb(0xebebf5).alpha(0.34)
+        } else {
+            rgb(0x3c3c43).alpha(0.36)
+        },
+        ..p
+    };
+    let m = &s.manager;
+    let opened = |name: &str| s.desk.tabs.iter().any(|t| t.cluster == name);
+    let mut left = col().w_full().gap(8.).pr(4.);
+    let mut group_list_height = 0.;
+    let rows_height = |names: &[&str]| {
+        // The metadata line disappears while ClusterItem is showing the editor.
+        let editing = m
+            .alias
+            .as_deref()
+            .is_some_and(|alias| names.contains(&alias));
+        49. * names.len() as f32 - 1. - if editing { 16. } else { 0. }
+    };
+    let mut assigned = std::collections::BTreeMap::<u64, Vec<&str>>::new();
+    for context in &s.desk.clusters {
+        assigned.entry(m.group(context)).or_default().push(context);
     }
     if let Some(name) = &m.assign {
+        group_list_height += 38.;
         left = left.child(
             row()
                 .w_full()
@@ -429,14 +506,22 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
     for (index, g) in m.groups.iter().enumerate() {
         let id = g["id"].as_u64().unwrap_or_default();
         let name = val(g, "name").to_owned();
-        let mut members = s
-            .desk
-            .clusters
-            .iter()
-            .filter(|n| m.group(n) == id)
-            .collect::<Vec<_>>();
+        let mut members = assigned.remove(&id).unwrap_or_default();
         members.sort_by_key(|name| !opened(name));
-        let open = !m.collapsed.contains(&id);
+        let open = m
+            .group_expansion
+            .get(&id)
+            .copied()
+            .unwrap_or(!members.is_empty());
+        group_list_height += 36. + 8.;
+        if open {
+            group_list_height += 11.
+                + if members.is_empty() {
+                    52.
+                } else {
+                    rows_height(&members)
+                };
+        }
         let order = |up: bool| {
             let (action, title, svg, target) = if up {
                 ("up", "Move up", &MOVE_UP, index.checked_sub(1))
@@ -457,12 +542,14 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
                 button.on_press(move |s: &mut Workspace| s.move_group(index, to))
             } else {
                 button
+                    .disabled(true)
                     .opacity(0.3)
                     .focusable(false)
                     .hover(CLEAR)
                     .press(CLEAR)
             }
         };
+        let action = |button: El| row().pl(2.).child(button);
         let mut header = row()
             .w_full()
             .h(36.)
@@ -472,6 +559,20 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
             .hover_group()
             .hover(p.hover)
             .child(row().pr(2.).child(order(true)).child(order(false)));
+        let chevron =
+            el().w(18.)
+                .center()
+                .child(pic(if open { &i::DOWN } else { &GROUP_ARROW }, 12., p.dim));
+        let count = el()
+            .min_w(18.)
+            .h(18.)
+            .px(6.)
+            .radius(5.)
+            .fill(p.ctrl)
+            .center()
+            .child(
+                label(members.len().to_string(), 11., 600., p.sub).key(format!("group-count-{id}")),
+            );
         if m.edit == Some(id) {
             // Save when focus leaves the editor, except on its own action buttons.
             header = header.child(
@@ -481,9 +582,14 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
                     .gap(6.)
                     .center_y()
                     .key(format!("editing-group-{id}"))
-                    .child(pic(&GROUP_FOLDER, 15., p.blue))
+                    .child(chevron)
+                    .child(row().pr(12.).child(pic(&GROUP_FOLDER, 15., p.blue)))
                     .child(
                         field(&m.name, "group-name", "Group name", p, 24.)
+                            .font(TextStyle::new(12.5, 500.))
+                            .focus_ring_for("group-name", 3., 0., p.blue.alpha(0.35))
+                            .focus_ring_always()
+                            .w(200.)
                             .min_w(0.)
                             .max_w(200.)
                             .px(8.)
@@ -505,7 +611,7 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
                             .on_mount_any(|tx| tx.focus("group-name", false))
                             .on_key_preview(|s: &mut Workspace, e, _| {
                                 if e.key == Key::Escape {
-                                    s.manager.edit = None;
+                                    s.cancel_group_name();
                                     true
                                 } else {
                                     false
@@ -514,14 +620,16 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
                             .on_edit(|s: &mut Workspace| &mut s.manager.name)
                             .on_submit(|s: &mut Workspace, _| s.save_group()),
                     )
-                    .child(
+                    .child(space())
+                    .child(count)
+                    .child(action(
                         glyph("save-group", "Save group", &GROUP_SAVE, p)
                             .on_press(Workspace::save_group),
-                    )
-                    .child(
+                    ))
+                    .child(action(
                         glyph("cancel-group", "Cancel", &GROUP_CLOSE, p)
-                            .on_press(|s: &mut Workspace| s.manager.edit = None),
-                    ),
+                            .on_press(Workspace::cancel_group_name),
+                    )),
             )
         } else {
             header = header.child(
@@ -531,33 +639,19 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
                     .h(30.)
                     .gap(6.)
                     .hover(CLEAR)
-                    .help("Double-click to edit")
-                    .child(el().w(18.).center().child(pic(
-                        if open { &i::DOWN } else { &GROUP_ARROW },
-                        12.,
-                        p.dim,
-                    )))
+                    .expanded(open)
+                    .child(chevron)
                     .child(pic(&GROUP_FOLDER, 15., p.blue))
                     .child(
-                        label(&name, 13., 500., p.fg)
-                            .pl(6.)
+                        row()
+                            .pl(12.)
                             .min_w(0.)
                             .grow(1.)
-                            .truncate(),
+                            .child(label(&name, 13., 500., p.fg).help("Double-click to edit")),
                     )
-                    .child(
-                        el().min_w(18.)
-                            .h(18.)
-                            .px(6.)
-                            .radius(5.)
-                            .fill(p.ctrl)
-                            .center()
-                            .child(label(members.len().to_string(), 11., 500., p.sub)),
-                    )
+                    .child(count)
                     .on_press(move |s: &mut Workspace| {
-                        if !s.manager.collapsed.remove(&id) {
-                            s.manager.collapsed.insert(id);
-                        }
+                        s.manager.group_expansion.insert(id, !open);
                     })
                     .on_double_press(move |s: &mut Workspace| s.edit_group(id)),
             )
@@ -581,56 +675,82 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
                 );
         } else if m.edit != Some(id) {
             header = header
-                .child(
+                .child(action(
                     glyph(format!("rename-{id}"), "Edit group name", &i::GROUP_EDIT, p)
                         .group_opacity(0., 1.)
                         .on_press(move |s: &mut Workspace| s.edit_group(id)),
-                )
-                .child(
+                ))
+                .child(action(
                     glyph(format!("delete-{id}"), "Delete group", &GROUP_DELETE, p)
                         .group_opacity(0., 1.)
                         .on_press(move |s: &mut Workspace| s.manager.remove = Some(id)),
-                );
+                ));
         }
         let mut group = cloud_card(
-            col().key(format!("drop-group-{id}")).w_full().child(header),
+            col()
+                .key(format!("drop-group-{id}"))
+                .w_full()
+                .clip_rounded(10.)
+                .child(header),
             false,
             p,
         )
         .radius(10.);
         if open {
             group = group.child(hline(p));
-            let mut rows = col().w_full().pt(4.).pb(6.).px(6.);
+            let mut rows = col().w_full().pt(4.).pb(6.).px(6.).gap(1.);
             if members.is_empty() {
-                rows = rows.child(row().h(42.).w_full().center().child(label(
-                    "Drag clusters here",
-                    12.,
-                    400.,
-                    p.dim,
-                )));
+                rows = rows.child(
+                    col().w_full().padding(2.).child(
+                        row()
+                            .key(format!("group-placeholder-{id}"))
+                            .h(48.)
+                            .w_full()
+                            .center()
+                            .radius(8.)
+                            .border(
+                                1.,
+                                if p.dark {
+                                    WHITE.alpha(0.14)
+                                } else {
+                                    Color::BLACK.alpha(0.13)
+                                },
+                            )
+                            .border_dash(3., 2.)
+                            .child(
+                                label("Drag clusters here", 12., 400., p.dim)
+                                    .key(format!("group-drop-hint-{id}")),
+                            ),
+                    ),
+                );
             }
             for n in members {
                 rows = rows.child(member(s, n, true, p));
             }
             group = group.child(rows);
         }
-        left = left.child(group);
+        left = left.child(drag::target(group, m, id, p));
     }
-    let mut free = col().w_full().gap(1.).px(6.).py(8.);
+    let mut free = col().w_full().gap(1.).px(6.).pt(8.).pb(6.);
     let query = m.search.text.to_lowercase();
-    let mut available = s
-        .desk
-        .clusters
-        .iter()
+    // Unassigned contexts and any assignment still pointing at a deleted
+    // group remain visible while the two list requests finish independently.
+    let mut available = assigned
+        .into_values()
+        .flatten()
         .filter(|n| {
-            m.group(n) == 0
-                && (query.is_empty()
-                    || n.to_lowercase().contains(&query)
-                    || val(&m.aliases, n).to_lowercase().contains(&query))
+            query.is_empty()
+                || n.to_lowercase().contains(&query)
+                || val(&m.aliases, n).to_lowercase().contains(&query)
         })
         .collect::<Vec<_>>();
     available.sort_by_cached_key(|n| (!opened(n), m.sort_name(n).to_lowercase()));
     let count = available.len();
+    let available_height = if count == 0 {
+        99.5
+    } else {
+        rows_height(&available)
+    };
     if count == 0 {
         let msg = if m
             .pending
@@ -645,93 +765,125 @@ fn groups(s: &Workspace, p: P, width: f32, height: f32) -> El {
         };
         free = free.child(
             row()
-                .h(66.)
+                .h(99.5)
                 .w_full()
                 .center()
-                .child(label(msg, 13., 400., p.sub)),
+                .child(label(msg, 13., 400., p.sub).key("group-empty")),
         );
     }
     for n in available {
         free = free.child(member(s, n, false, p));
     }
-    row()
-        .w_full()
-        .grow(1.)
-        .min_h(0.)
-        .shrink()
+    // ClusterSelector.css stacks the two sections at 900px. Keep the
+    // creation form and search field fixed above their own scrolling lists.
+    let creating = m.edit == Some(0);
+    let header_height = 38. + if creating { 92. } else { 0. };
+    let (container, assigned_width, assigned_height, free_width, free_height) =
+        if let Some(viewport) = compact_viewport {
+            let group_list = group_list_height.min(viewport * 0.4);
+            let section = (header_height + group_list)
+                .min(viewport * 0.5)
+                .max(header_height);
+            let available = (81. + 14. + available_height).min(viewport * 0.5).max(250.);
+            (col().w_full(), width, section, width, available)
+        } else {
+            (
+                row().w_full().grow(1.).min_h(0.).shrink(),
+                width - 440.,
+                height,
+                420.,
+                height,
+            )
+        };
+    let mut assigned_panel = col().w(assigned_width).h(assigned_height).child(
+        row()
+            .w_full()
+            .h(38.)
+            .pb(16.)
+            .px(4.)
+            .center_y()
+            .child(
+                label("Cluster groups", 11.5, 600., p.sub)
+                    .font(TextStyle::new(11.5, 600.).tracking(0.115)),
+            )
+            .child(space())
+            .child(
+                glyph("new-group", "Create new group", &i::NEW_GROUP, p).on_press(
+                    |s: &mut Workspace| {
+                        if s.manager.edit != Some(0) {
+                            s.edit_group(0)
+                        }
+                    },
+                ),
+            ),
+    );
+    if creating {
+        assigned_panel = assigned_panel
+            .child(new_group_form(m, p))
+            .child(el().h(10.));
+    }
+    let refreshing = m
+        .pending
+        .values()
+        .any(|v| matches!(v, Task::Metadata | Task::Contexts));
+    let available_panel = cloud_card(
+        col().key("drop-group-0").w(free_width).h(free_height),
+        false,
+        p,
+    )
+    .radius(10.)
+    .child(
+        row()
+            .h(42.)
+            .w_full()
+            .center_y()
+            .pl(14.)
+            .pr(12.)
+            .gap(8.)
+            .child(
+                label("Available clusters", 11.5, 600., p.sub)
+                    .font(TextStyle::new(11.5, 600.).tracking(0.115)),
+            )
+            .child(
+                el().center()
+                    .radius(5.)
+                    .h(18.)
+                    .min_w(18.)
+                    .px(6.)
+                    .fill(p.ctrl)
+                    .child(label(count.to_string(), 11., 600., p.sub).key("available-count")),
+            )
+            .child(space())
+            .child(
+                glyph("reload-groups", "Refresh kubeconfigs", &i::RELOAD, p)
+                    .disabled(refreshing)
+                    .on_press(|s: &mut Workspace| {
+                        s.manage(Task::Contexts, Method::Post, "clusters/refresh", json!({}))
+                    }),
+            ),
+    )
+    .child(hline(p))
+    .child(
+        col().w_full().px(12.).pt(10.).child(
+            field(&m.search, "group-search", "Search clusters...", p, 28.)
+                .pt(6.)
+                .w_full()
+                .px(9.)
+                .fill(p.ctrl)
+                .radius(7.)
+                .focus_ring_for("group-search", 3., 0., p.blue.alpha(0.35))
+                .focus_ring_always()
+                .on_edit(|s: &mut Workspace| &mut s.manager.search),
+        ),
+    )
+    .child(scroll("available", free).max_h((free_height - 81.).max(0.)));
+    container
         .gap(20.)
-        .child(
-            col()
-                .w(width - rw - 20.)
-                .h_full()
-                .gap(8.)
-                .child(
-                    row()
-                        .w_full()
-                        .h(30.)
-                        .px(4.)
-                        .child(label("Cluster groups", 11.5, 600., p.sub).pt(2.))
-                        .child(space())
-                        .child(
-                            glyph("new-group", "Create new group", &i::NEW_GROUP, p)
-                                .on_press(|s: &mut Workspace| s.edit_group(0)),
-                        ),
-                )
-                .child(scroll("group-list", left)),
-        )
-        .child(
-            col()
-                .key("drop-group-0")
-                .w(rw)
-                .h_full()
-                .fill(p.card)
-                .radius(10.)
-                .child(
-                    row()
-                        .h(42.)
-                        .w_full()
-                        .center_y()
-                        .pl(14.)
-                        .pr(12.)
-                        .gap(6.)
-                        .child(label("Available clusters", 11.5, 600., p.sub))
-                        .child(
-                            el().center()
-                                .radius(5.)
-                                .h(18.)
-                                .px(5.)
-                                .fill(p.ctrl)
-                                .child(label(count.to_string(), 11., 500., p.sub)),
-                        )
-                        .child(space())
-                        .child(
-                            glyph("reload-groups", "Refresh kubeconfigs", &i::RELOAD, p).on_press(
-                                |s: &mut Workspace| {
-                                    s.manage(
-                                        Task::Contexts,
-                                        Method::Post,
-                                        "clusters/refresh",
-                                        json!({}),
-                                    )
-                                },
-                            ),
-                        ),
-                )
-                .child(hline(p))
-                .child(
-                    col().w_full().px(12.).pt(10.).child(
-                        field(&m.search, "group-search", "Search clusters...", p, 28.)
-                            .w_full()
-                            .px(9.)
-                            .fill(rgb(0x787880).alpha(0.26))
-                            .radius(6.)
-                            .on_edit(|s: &mut Workspace| &mut s.manager.search),
-                    ),
-                )
-                .child(scroll("available", free).max_h(height - 81.)),
-        )
+        .child(assigned_panel.child(scroll("group-list", left)))
+        .child(drag::target(available_panel, m, 0, p))
 }
-fn member_status(s: &Workspace, name: &str, opened: bool, active: bool, p: P) -> El {
+
+fn member_status(s: &Workspace, name: &str, opened: bool, p: P) -> El {
     let m = &s.manager;
     let disabled = m.context_disabled(name);
     let status = m.status(name);
@@ -744,16 +896,14 @@ fn member_status(s: &Workspace, name: &str, opened: bool, active: bool, p: P) ->
     let toggle = area(format!("context-toggle-{name}"), title, p)
         .help(title.to_owned())
         .h(22.)
-        .px(4.)
         .hover(CLEAR)
-        .group_opacity(0.75, 1.)
+        .hover_group()
         .disabled(m.context_busy(name))
-        .child(label(action, 11., 400., if active { WHITE } else { p.fg }))
+        .child(label(action, 11., 400., p.fg).group_opacity(0.75, 1.))
         .on_press(move |s: &mut Workspace| s.set_context_disabled(&context, !disabled));
-    let mut group = row().center_y().gap(8.).pr(2.).child(toggle);
+    let mut group = row().center_y().gap(8.).pr(10.).child(toggle);
     if opened {
-        group = group
-            .child(dot(6., if active { WHITE } else { p.blue }).help("Cluster is open in a tab"));
+        group = group.child(dot(6., p.blue).help("Cluster is open in a tab"));
     }
     group = group.child(connection(s, name, p));
     let message = match (disabled, val(status, "errorCode")) {
@@ -765,13 +915,7 @@ fn member_status(s: &Workspace, name: &str, opened: bool, active: bool, p: P) ->
             .map(|ms| format!("{ms}ms")),
     };
     if let Some(message) = message {
-        let mut caption = label(
-            message,
-            11.,
-            400.,
-            if active { WHITE.alpha(0.8) } else { p.dim },
-        )
-        .key(format!("context-status-{name}"));
+        let mut caption = label(message, 11., 400., p.dim).key(format!("context-status-{name}"));
         let error = val(status, "error");
         if !error.is_empty() && !disabled {
             caption = caption.help(error.to_owned());
@@ -784,17 +928,42 @@ fn member_status(s: &Workspace, name: &str, opened: bool, active: bool, p: P) ->
 fn member(s: &Workspace, name: &str, grouped: bool, p: P) -> El {
     let m = &s.manager;
     let n = name.to_owned();
-    if m.alias.as_deref() == Some(name) {
+    let (provider, region) = m.member_metadata(name);
+    // ClusterSelectorModal does not pass activeCluster. Open tabs have a
+    // separate indicator, including the tab behind the picker.
+    let opened = s.desk.tabs.iter().any(|t| t.cluster == name);
+    let cloud_icon = PROVIDERS.contains(&provider);
+    let icon_pad = if cloud_icon { 10. } else { 8. };
+    let icon_gap = if cloud_icon { 8. } else { 10. };
+    let editing = m.alias.as_deref() == Some(name);
+    let provider_tile = col().w(20.).h(if editing { 20. } else { 36. }).child(
+        el().size(20., 20.)
+            .center()
+            .child(provider_icon(provider, false, true, p)),
+    );
+    if editing {
         return row()
             .key(format!("editing-alias-{name}"))
             .w_full()
-            .h(48.)
-            .px(8.)
+            .hover_group()
+            .opacity(if s.connected(name) == Some(false) {
+                0.65
+            } else {
+                1.
+            })
+            .h(32.)
+            .radius(6.)
+            .hover(p.hover)
+            .pl(icon_pad)
             .gap(4.)
             .center_y()
+            .child(row().pr(icon_gap - 4.).child(provider_tile))
             .child(
-                field(&m.alias_text, "alias", "Cluster alias", p, 22.)
-                    .grow(1.)
+                field(&m.alias_text, "alias", "Cluster alias", p, 15.)
+                    .font(TextStyle::new(12.5, 400.))
+                    .focus_ring_for("alias", 3., 0., p.blue.alpha(0.35))
+                    .focus_ring_always()
+                    .w(200.)
                     .min_w(0.)
                     .max_w(200.)
                     .px(7.)
@@ -802,7 +971,7 @@ fn member(s: &Workspace, name: &str, grouped: bool, p: P) -> El {
                     .radius(6.)
                     .on_key_preview(|s: &mut Workspace, e, _| {
                         if e.key == Key::Escape {
-                            s.manager.alias = None;
+                            s.cancel_alias();
                             true
                         } else {
                             false
@@ -824,13 +993,11 @@ fn member(s: &Workspace, name: &str, grouped: bool, p: P) -> El {
                 glyph("save-alias", "Save alias", &GROUP_SAVE, p).on_press(Workspace::save_alias),
             )
             .child(
-                glyph("cancel-alias", "Cancel", &GROUP_CLOSE, p)
-                    .on_press(|s: &mut Workspace| s.manager.alias = None),
-            );
+                glyph("cancel-alias", "Cancel", &GROUP_CLOSE, p).on_press(Workspace::cancel_alias),
+            )
+            .child(space())
+            .child(member_status(s, name, opened, p));
     }
-    let parsed = m.parse(name);
-    let active = s.desk.current().cluster == name;
-    let opened = s.desk.tabs.iter().any(|t| t.cluster == name);
     let mut meta = row().gap(6.).center_y().h(16.).w_full().clip_x();
     if let Some(path) = m.kubeconfigs.get(name).filter(|v| !v.is_empty()) {
         let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
@@ -840,19 +1007,17 @@ fn member(s: &Workspace, name: &str, grouped: bool, p: P) -> El {
             .filter(|v| !v.is_empty())
             .unwrap_or(file);
         meta = meta.child(
-            label(
-                short,
-                10.5,
-                400.,
-                if active { WHITE.alpha(0.8) } else { p.dim },
-            )
-            .help(path.clone())
-            .min_w(0.)
-            .shrink()
-            .truncate(),
+            label(short, 10.5, 400., p.dim)
+                .key(format!("context-config-{name}"))
+                .help(path.clone())
+                .font(TextStyle::new(10.5, 400.).mono())
+                .max_w(120.)
+                .min_w(0.)
+                .shrink()
+                .truncate(),
         );
     }
-    let badge = match parsed.provider {
+    let badge = match provider {
         "aws" => name
             .strip_prefix("arn:aws:eks:")
             .and_then(|v| v.split(':').nth(1))
@@ -861,23 +1026,37 @@ fn member(s: &Workspace, name: &str, grouped: bool, p: P) -> El {
         "gcp" => "GCP",
         _ => "",
     };
-    for value in [badge, parsed.region].into_iter().filter(|v| !v.is_empty()) {
-        meta = meta.child(chip(
-            value,
-            if active { WHITE } else { p.sub },
-            if active { WHITE.alpha(0.2) } else { p.ctrl },
-        ));
+    if !badge.is_empty() {
+        meta = meta.child(
+            row()
+                .h(16.)
+                .px(5.)
+                .center_y()
+                .fill(p.ctrl)
+                .radius(4.)
+                .child(label(badge, 10.5, 500., p.sub).key(format!("context-provider-{name}"))),
+        );
+    }
+    if !region.is_empty() {
+        meta = meta.child(chip(region, p.sub, p.ctrl).key(format!("context-region-{name}")));
     }
     let title_context = n.clone();
+    let display = m.member_name(name);
+    let hint = if m.member_has_alias(name) {
+        format!("{name}\nAlias: {display}")
+    } else {
+        name.to_owned()
+    };
     let desc = col()
         .grow(1.)
         .min_w(0.)
         .h(36.)
         .gap(2.)
         .child(
-            text(m.caption(name).to_owned())
+            drag::source(text(display.clone()), m, name)
                 .key(format!("cluster-name-{name}"))
-                .label(m.caption(name).to_owned())
+                .label(display)
+                .help(hint)
                 .focusable(true)
                 .on_focus_change(|s: &mut Workspace, focused, _| {
                     if !focused {
@@ -887,128 +1066,109 @@ fn member(s: &Workspace, name: &str, grouped: bool, p: P) -> El {
                 .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                     s.cluster_name_press(&title_context, tx)
                 })
-                .font(TextStyle::new(13., if opened { 500. } else { 400. }).lh(16.9))
+                .font(TextStyle::new(13., if opened { 500. } else { 400. }).lh(18.))
                 .w_full()
                 .truncate()
-                .color(if active { WHITE } else { p.fg }),
+                .color(p.fg),
         )
         .child(meta);
     let edit = n.clone();
     let mov = n.clone();
-    let drag = n.clone();
+    let alias_control = |key: String, title: &str, icon: &'static Icon| {
+        // Alias buttons share the top line with the name, leaving the full
+        // height of the right-hand status column available for its controls.
+        area(key, title, p)
+            .help(title.to_owned())
+            .size(18., 18.)
+            .center()
+            .radius(4.)
+            .group_opacity(0., 1.)
+            .child(pic(icon, 11., p.dim))
+    };
     let mut r = row()
         .h(48.)
         .w_full()
         .center_y()
         .radius(6.)
         .hover_group()
-        .fill(if active { p.blue } else { CLEAR })
-        .hover(if active { p.blue } else { p.hover })
-        .opacity(if s.connected(name) == Some(false) {
+        .hover(p.hover)
+        .opacity(if m.group_drag.source.as_deref() == Some(name) {
+            0.5
+        } else if s.connected(name) == Some(false) {
             0.65
         } else {
             1.
         })
         .child(
-            area(format!("open-{name}"), name, p)
+            drag::source(area(format!("open-{name}"), name, p), m, name)
                 .disabled(m.context_disabled(name))
                 .h(48.)
                 .grow(1.)
                 .min_w(0.)
-                .pl(10.)
-                .gap(8.)
+                .pl(icon_pad)
+                .gap(icon_gap)
                 .hover(CLEAR)
                 .help(name.to_owned())
-                .child(col().w(20.).h(36.).child(
-                    el().size(20., 20.).center().child(provider_icon(
-                        parsed.provider,
-                        active,
-                        true,
-                        p,
-                    )),
-                ))
+                .child(provider_tile)
                 .child(desc)
                 .on_press(move |s: &mut Workspace| s.open_member(&n)),
         )
         .child(
-            glyph(
-                format!("alias-{name}"),
-                "Edit cluster alias",
-                &i::GROUP_EDIT,
-                p,
-            )
-            .size(18., 18.)
-            .group_opacity(0., 1.)
-            .on_press(move |s: &mut Workspace| s.edit_alias(&edit)),
+            col().h(36.).pl(2.).child(
+                alias_control(
+                    format!("alias-{name}"),
+                    "Edit cluster alias",
+                    &i::GROUP_EDIT,
+                )
+                .on_press(move |s: &mut Workspace| s.edit_alias(&edit)),
+            ),
         );
-    if !val(&m.aliases, name).is_empty() {
+    if m.member_has_alias(name) {
         let reset = name.to_owned();
         r = r.child(
-            glyph(
-                format!("reset-alias-{name}"),
-                "Reset to original name",
-                &i::RELOAD,
-                p,
-            )
-            .size(18., 18.)
-            .group_opacity(0., 1.)
-            .on_press(move |s: &mut Workspace| {
-                s.group_change(
-                    Method::Delete,
-                    &format!("cluster-aliases/{}", engine::enc(&reset)),
-                    Value::Null,
-                );
-            }),
+            col().h(36.).pl(2.).child(
+                alias_control(
+                    format!("reset-alias-{name}"),
+                    "Reset to original name",
+                    &i::RELOAD,
+                )
+                .on_press(move |s: &mut Workspace| {
+                    s.group_change(
+                        Method::Delete,
+                        &format!("cluster-aliases/{}", engine::enc(&reset)),
+                        Value::Null,
+                    );
+                }),
+            ),
         );
     }
-    r = r.child(member_status(s, name, opened, active, p));
+    r = r.child(member_status(s, name, opened, p));
     if grouped {
         let n = name.to_owned();
         r = r.child(
-            glyph(format!("unassign-{name}"), "Remove from group", &i::X, p)
-                .group_opacity(0., 1.)
-                .on_press(move |s: &mut Workspace| s.assign_group(&n, 0)),
+            row().pr(4.).child(
+                area(format!("unassign-{name}"), "Remove from group", p)
+                    .size(22., 22.)
+                    .center()
+                    .help("Remove from group")
+                    .child(pic(&GROUP_CLOSE, 13., p.dim))
+                    .on_press(move |s: &mut Workspace| s.assign_group(&n, 0)),
+            ),
         )
     }
-    r.child(
-        glyph(format!("assign-{name}"), "Move to group", &i::GROUP_DRAG, p)
-            .h(48.)
-            .group_opacity(0., 1.)
-            .on_press(move |s: &mut Workspace| s.manager.assign = Some(mov.clone()))
-            .on_drag(move |s: &mut Workspace, g, tx| {
-                if g.phase != Phase::Up || g.cancelled() {
-                    return;
-                }
-                if g.dx.abs() + g.dy.abs() < 5. {
-                    s.manager.assign = Some(drag.clone());
-                    return;
-                }
-                let [x, y] = g.window_point();
-                for id in s
-                    .manager
-                    .groups
-                    .iter()
-                    .filter_map(|row| row["id"].as_u64())
-                    .chain(grouped.then_some(0))
-                {
-                    let name = drag.clone();
-                    tx.read_layout(
-                        format!("drop-group-{id}"),
-                        move |s: &mut Workspace, rect, _| {
-                            if let Some([l, t, w, h]) = rect
-                                && x >= l
-                                && x < l + w
-                                && y >= t
-                                && y < t + h
-                                && s.picker_page == 1
-                            {
-                                s.assign_group(&name, id)
-                            }
-                        },
-                    );
-                }
-            }),
-    )
+    r.child(drag::source(
+        area(format!("assign-{name}"), "Move to group", p)
+            .help("Move to group")
+            .size(22., 48.)
+            .pl(2.)
+            .pr(4.)
+            .center()
+            .child(pic(&i::GROUP_DRAG, 12., p.dim))
+            .group_opacity(0., 0.8)
+            .on_press(move |s: &mut Workspace| s.manager.assign = Some(mov.clone())),
+        m,
+        name,
+    ))
 }
 
 fn title(name: &str, svg: &'static Icon, p: P) -> El {

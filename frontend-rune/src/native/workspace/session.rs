@@ -167,7 +167,7 @@ fn unpack(s: &mut Workspace, v: &Value) -> Option<(Tab, Grid)> {
             t.cluster = name.into();
             t.kind = kind;
             let ns = val(r, "namespace");
-            if !ns.is_empty() && !dns(ns) {
+            if !ns.is_empty() && !state::valid_namespace(ns) {
                 return None;
             }
             t.ns = ns.into();

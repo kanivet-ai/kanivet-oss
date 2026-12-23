@@ -115,7 +115,7 @@ fn picker_cancel_and_reopen() {
     click(&mut rt, "choice-kube-system");
     assert_eq!(rt.state.visible().len(), 1);
     click(&mut rt, "namespace");
-    click(&mut rt, "choice-All namespaces");
+    click(&mut rt, "ns-choice-all");
     assert_eq!(rt.state.visible().len(), 13);
 }
 

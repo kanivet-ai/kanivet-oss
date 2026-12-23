@@ -49,6 +49,109 @@ pub(super) fn printer_value(value: &str, date: bool, now: i64, p: P, fg: Color) 
     }
 }
 
+// Transport loss masks the affected resource table only. Errors such as denied
+// reads still use the list banner, so their Retry control stays reachable.
+static RECONNECT: Icon = Icon {
+    name: "resource-reconnect",
+    view: 24.,
+    body: r#"<path d="M20 5v6h-6m6 0a8 8 0 1 0-2 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+pub(super) fn connection_overlay(s: &Workspace, id: Id, p: P, w: f32, h: f32) -> Option<El> {
+    let d = s.list(id);
+    if !s.list_blocked(id) {
+        return None;
+    }
+    let (title, message, symbol) = if !d.ready {
+        (
+            "Backend Offline",
+            "Unable to connect to Kanivet backend. Displayed data may be stale.",
+            pic(&ALERT, 20., p.orange),
+        )
+    } else {
+        let (title, message) = if d.inventory.sync_started.is_some() {
+            ("Reconnecting", "Restoring connection to server...")
+        } else {
+            (
+                "Connection Lost",
+                "Real-time updates paused. Reconnecting...",
+            )
+        };
+        let phase = if s.demo {
+            0.
+        } else {
+            time::OffsetDateTime::now_utc().nanosecond() as f32 * 1.0e-9
+        };
+        (
+            title,
+            message,
+            pic(&RECONNECT, 21., p.blue).rotate(phase * std::f32::consts::TAU),
+        )
+    };
+    let width = (w - 24.).clamp(
+        1.,
+        match title {
+            "Backend Offline" => 380.,
+            "Connection Lost" => 317.,
+            _ => 266.,
+        },
+    );
+    let content = col()
+        .w(width)
+        .px(28.)
+        .pt(22.)
+        .pb(24.)
+        .items_center()
+        .radius(12.)
+        .fill(p.win)
+        .box_shadow(rune::Shadow {
+            y: 30.,
+            blur: 86.,
+            spread: -20.,
+            color: Color::BLACK.alpha(if p.dark { 0.8 } else { 0.45 }),
+            ..Default::default()
+        })
+        .box_shadow(rune::Shadow {
+            spread: 0.5,
+            color: if p.dark {
+                WHITE.alpha(0.12)
+            } else {
+                Color::BLACK.alpha(0.18)
+            },
+            ..Default::default()
+        })
+        .child(el().h(24.).w_full().center().child(symbol))
+        .child(el().h(14.))
+        .child(
+            label(title, 15., 600., p.fg)
+                .font(TextStyle::new(15., 600.).tracking(-0.2).lh(22.5))
+                .key(key_in(id, "connection-title"))
+                .h(22.5),
+        )
+        .child(el().h(4.))
+        .child(
+            text(message.to_owned())
+                .key(key_in(id, "connection-description"))
+                .w_full()
+                .wrap()
+                .font(TextStyle::new(13., 400.).lh(18.85))
+                .align(rune::Align::Center)
+                .color(p.sub),
+        )
+        .child(el().h(10.));
+    Some(
+        col()
+            .key(key_in(id, "connection-overlay"))
+            .role("status")
+            .label(format!("{title}. {message}"))
+            .absolute(0., 36.)
+            .size(w, (h - 36.).max(0.))
+            .center()
+            .fill(Color::BLACK.alpha(if p.dark { 0.38 } else { 0.18 }))
+            .child(content),
+    )
+}
+
 fn current(s: &Workspace, id: Id, watch: u64) -> bool {
     s.grid.pane_of(id).is_some()
         && s.list(id).watch_id == watch
@@ -129,7 +232,13 @@ fn retry_button(id: Id, watch: u64, compact: bool, p: P) -> El {
         ))
         .on_press(move |s: &mut Workspace| {
             if current(s, id, watch) {
-                s.refresh_list(id)
+                // A disconnected replay has no producer for a fresh snapshot.
+                // Keep the previous rows while it waits, exactly as a live retry does.
+                if s.demo && !s.list(id).inventory.live {
+                    s.list_mut(id).retry_list()
+                } else {
+                    s.refresh_list(id)
+                }
             }
         });
     if compact {
@@ -155,17 +264,13 @@ fn banner_message(inv: &inventory::Inventory) -> Option<String> {
     }
     let ago = inv.last_sync.map(age);
     if let Some(start) = inv.sync_started {
-        // A short quiet period avoids a flash on initial load. Previously
-        // completed rows need an immediate indication that they are cached.
         if ago.is_none() && start.elapsed() < QUIET {
             return None;
         }
-        return Some(match ago {
-            Some(time) => {
-                format!("Syncing — showing data from {time} until the live list arrives.")
-            }
-            None => inv.note.clone(),
-        });
+        let time = ago.unwrap_or_else(|| "an earlier session".into());
+        return Some(format!(
+            "Syncing — showing data from {time} until the live list arrives."
+        ));
     }
     let reason = inv.note.trim().trim_end_matches(['.', ' ']);
     let reason = if reason.is_empty() {
@@ -175,7 +280,7 @@ fn banner_message(inv: &inventory::Inventory) -> Option<String> {
     };
     let data = match ago {
         Some(time) => format!("Showing data from {time}."),
-        None => "List may be incomplete.".into(),
+        None => "Showing data from an earlier session.".into(),
     };
     Some(format!("Not updating{reason}. {data} Retrying…"))
 }
@@ -271,16 +376,37 @@ pub(super) fn banner(d: &Desk, id: Id, p: P) -> Option<El> {
         .pr(8.)
         .center_y()
         .gap(8.)
-        .fill(color.alpha(0.1))
+        .fill(color.alpha(match (stale, p.dark) {
+            (true, true) => 0.16,
+            (false, true) => 0.18,
+            _ => 0.12,
+        }))
         .child(dot(7., color))
         .child(
             label(&message, 12., 400., if stale { p.fg } else { p.sub })
+                .key(key_in(id, "freshness-description"))
                 .w(0.)
                 .grow(1.)
-                .help(message),
+                .help_when_truncated(message),
         );
     if stale && d.ready {
         bar = bar.child(retry_button(id, d.watch_id, true, p))
+    }
+    if !stale {
+        // The layout reserves the strip immediately. Avoid flashing a notice
+        // during fast refreshes and preserve the table's scroll position.
+        return Some(
+            col()
+                .key(key_in(id, &format!("list-sync-{}", d.watch_id)))
+                .w_full()
+                .h(BANNER_HEIGHT)
+                .transition(rune::Transition::asymmetric(
+                    rune::Transition::opacity(),
+                    rune::Transition::identity(),
+                ))
+                .enter_delay(QUIET.as_secs_f32())
+                .child(bar),
+        );
     }
     Some(bar)
 }
@@ -548,6 +674,137 @@ mod tests {
         input(&mut rt, "resource-search", "absent");
         assert!(rt.find("search-issues").is_some());
         assert!(rt.find("show-all-namespaces").is_none());
+    }
+
+    #[test]
+    fn connection_blocker_is_scoped_and_recovers_on_a_complete_snapshot() {
+        let mut rt = setup("pods");
+        click(&mut rt, "split-v");
+        click(&mut rt, "deployments");
+        let id = rt.state.grid.active().unwrap();
+        let watch = rt.state.list(id).watch_id;
+        rt.update(move |s, _| {
+            assert!(s.demo && s.desk.tx.is_none());
+            s.receive(vec![Update::Stream(
+                watch,
+                Err("Disconnected · retrying".into()),
+            )]);
+        });
+        settle(&mut rt);
+        let inert = |rt: &rune::Runtime<Workspace>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .unwrap()
+                .inert
+        };
+        assert!(rt.find(&key_in(id, "connection-overlay")).is_some());
+        assert!(rt.find("connection-overlay").is_none());
+        assert!(inert(&rt, &key_in(id, "resource-search")));
+        assert!(!inert(&rt, "resource-search"));
+        assert!(!inert(&rt, "workloads"));
+        assert!(rt.find(&key_in(id, "retry-list-now")).is_none());
+        rt.update(move |s,_| s.receive(vec![Update::Stream(watch,
+            Ok(json!({"type":"bulk_list","epoch":92,"items":[{"kind":"Deployment","namespace":"shop","name":"only","uid":"one"}]}))
+        )]));
+        settle(&mut rt);
+        assert!(rt.find(&key_in(id, "connection-overlay")).is_some());
+        rt.update(move |s, _| {
+            s.receive(vec![Update::Stream(
+                watch,
+                Ok(json!({"type":"sync_complete","epoch":92,"itemCount":1})),
+            )])
+        });
+        settle(&mut rt);
+        assert!(rt.find(&key_in(id, "connection-overlay")).is_none());
+        assert!(!inert(&rt, &key_in(id, "resource-search")));
+        assert_eq!(rt.state.visible_in(id).len(), 1);
+        assert_eq!(rt.state.visible_in(0).len(), 13);
+    }
+
+    #[test]
+    fn lost_watch_dismisses_namespace_and_cannot_block_a_replacement() {
+        let mut rt = setup("pods");
+        let old = rt.state.desk.watch_id;
+        click(&mut rt, "namespace");
+        assert!(rt.find("choice-shop").is_some());
+        rt.update(move |s, _| {
+            assert!(s.demo && s.desk.tx.is_none());
+            s.receive(vec![Update::Stream(
+                old,
+                Err("Disconnected · retrying".into()),
+            )]);
+        });
+        settle(&mut rt);
+        assert!(rt.state.list_blocked(0));
+        assert!(rt.find("choice-shop").is_none());
+        assert!(rt.state.namespace_target().is_none());
+        rt.update(move |s, _| {
+            s.desk.retry_list();
+            assert_ne!(s.desk.watch_id, old);
+            s.receive(vec![Update::Stream(
+                old,
+                Err("Disconnected · retrying".into()),
+            )]);
+        });
+        settle(&mut rt);
+        assert!(rt.state.watch_error(0).is_none());
+        assert!(rt.find("connection-overlay").is_none());
+        assert!(rt.find("tab-error-0").is_none());
+        assert_eq!(rt.state.visible().len(), 13);
+        click(&mut rt, "namespace");
+        assert!(rt.find("choice-shop").is_some());
+    }
+
+    #[test]
+    fn interrupted_focused_retry_rejects_late_results_and_permission_errors_stay_local() {
+        let mut rt = setup("stale");
+        let watch = rt.state.desk.watch_id;
+        assert!(rt.find("connection-overlay").is_none());
+        assert!(rt.find("retry-list-now").is_some());
+        click(&mut rt, "retry-list-now");
+        let next = rt.state.desk.watch_id;
+        assert_ne!(next, watch);
+        assert_eq!(rt.state.visible().len(), 13);
+        assert!(rt.state.desk.inventory.awaiting_replacement);
+        let opacity = |rt: &rune::Runtime<Workspace>| {
+            let item = rt
+                .elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some("freshness-description"))
+                .expect("reserved banner");
+            item.opacity * item.layer_opacity
+        };
+        assert_eq!(opacity(&rt), 0.);
+        for _ in 0..4 {
+            settle(&mut rt);
+        }
+        assert!(opacity(&rt) > 0.99);
+        assert!(rt.find("retry-list-now").is_none());
+        rt.update(move |s, _| {
+            s.receive(vec![Update::Stream(
+                watch,
+                Ok(json!({"type":"sync_complete","epoch":92,"itemCount":0})),
+            )])
+        });
+        assert_eq!(rt.state.visible().len(), 13);
+        assert!(!rt.state.desk.inventory.live);
+        rt.update(move |s, _| s.receive(vec![Update::Stream(next, Err("Forbidden".into()))]));
+        settle(&mut rt);
+        assert!(!rt.state.desk.inventory.awaiting_replacement);
+        assert!(rt.find("connection-overlay").is_none());
+        assert!(rt.find("retry-list-now").is_some());
+        rt.update(move |s, _| {
+            s.receive(vec![Update::Stream(
+                next,
+                Ok(json!({"type":"sync_complete","epoch":93,"itemCount":0})),
+            )])
+        });
+        settle(&mut rt);
+        assert!(rt.state.desk.inventory.live);
+        assert!(rt.state.visible().is_empty());
+        assert!(rt.find("list-freshness").is_none());
+        assert!(rt.find("retry-list-now").is_none());
     }
 
     #[test]

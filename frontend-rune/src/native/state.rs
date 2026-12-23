@@ -19,6 +19,17 @@ pub enum Picker {
     Cluster,
     Namespace,
 }
+// Namespace metadata uses a single DNS label. Check both the namespace
+// index and restored filters before using them in the watch topic.
+pub(crate) fn valid_namespace(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 63
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
 // Keep the identity and view controls, never a second live watch or log buffer.
 struct Selection {
     key: String,
@@ -428,6 +439,7 @@ impl Desk {
         let previous = std::mem::take(&mut self.inventory);
         self.watch();
         if !topic.is_empty() && topic == self.topic && !self.stream_only {
+            self.inventory.awaiting_replacement = !previous.rows.is_empty();
             self.inventory.rows = previous.rows;
             self.inventory.visible = previous.visible;
             self.inventory.last_sync = previous.last_sync;
@@ -497,6 +509,7 @@ impl Desk {
             t.kind.namespace(&t.ns).to_owned(),
         );
         self.topic = format!("items:{c}:{}:{}:{}:{ns}", k.2, k.version(), k.1);
+        self.inventory.namespace = ns.clone();
         self.inventory.note = format!("Loading {}…", k.0.to_lowercase());
         self.inventory.sync_started = Some(Instant::now());
         self.send(Request::Watch(
@@ -652,26 +665,30 @@ impl Desk {
                     self.remember();
                     self.backend = reason;
                     self.ready = false;
+                    self.namespaces.clear();
                     self.inventory.stale("Disconnected");
                     self.watch_id = self.issue();
                     self.deselect();
                 }
                 Update::Ready(names) | Update::ContextIndex(names, _) => {
                     self.clusters = names;
+                    self.namespaces.clear();
                     self.backend = "Backend connected".into();
                     self.ready = true;
                     if !self.current().cluster.is_empty() {
                         self.watch()
                     }
                 }
-                Update::Namespace(id, data) if id == self.watch_id => {
+                Update::Namespace(id, data) if self.ready && id > 0 && id == self.watch_id => {
                     self.ns_error = data.is_err();
                     self.namespaces = data
                         .ok()
                         .map(|v| {
                             list(&v, "namespaces")
                                 .iter()
-                                .filter_map(|s| s.as_str().map(str::to_owned))
+                                .filter_map(|s| s.as_str())
+                                .filter(|name| valid_namespace(name))
+                                .map(str::to_owned)
                                 .collect()
                         })
                         .unwrap_or_default();

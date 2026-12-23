@@ -20,6 +20,7 @@ pub struct State {
     pub tab: Tab,
     pub forwards: forward_manager::Manager,
     pub targets: Value,
+    pub reach: Option<crate::view::palette::Reach>,
     pub source: Value,
     pub dest: Value,
     pub port: TextEdit,
@@ -318,6 +319,9 @@ impl Panel {
                 }
                 n.targets = payload;
                 n.clear_result();
+                if let Some(reach) = n.reach.take() {
+                    reach.apply(n);
+                }
             }
             "network/probe" if self.network.review.is_some() => {
                 self.network.review = None;

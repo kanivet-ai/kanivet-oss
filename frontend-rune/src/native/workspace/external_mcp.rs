@@ -155,7 +155,7 @@ impl Workspace {
             self.mcp_send(Action::Poll(m.open))
         }
     }
-    fn open_mcp(&mut self) {
+    pub(super) fn open_mcp(&mut self) {
         self.menu = None;
         self.mcp.open = true;
         self.mcp.error.clear();

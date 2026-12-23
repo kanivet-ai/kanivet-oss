@@ -2,6 +2,8 @@ use super::*;
 use panes::Node;
 #[path = "image_view.rs"]
 mod image_view;
+#[path = "tab_menu.rs"]
+mod tab_menu;
 pub(crate) fn key_in(id: Id, key: &str) -> String {
     if id == 0 {
         key.to_string()
@@ -43,7 +45,12 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
     let has_log = s.logging() && s.grid.centered == Some(pane);
     let log_front = has_log && s.grid.log_front;
     let showing_detail = detail_visible(s, pane);
-    let mut strip = row().h(35.).center_y().gap(4.);
+    let mut strip = row()
+        .role("tablist")
+        .h(35.)
+        .center_y()
+        .gap(4.)
+        .on_key_preview(move |s: &mut Workspace, e, tx| tab_menu::navigate(s, pane, e, tx));
     for &id in &leaf.tabs {
         let k = s.list(id).current().kind;
         let selected = leaf.active == Some(id)
@@ -53,24 +60,31 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
             && !s.topology_on(pane)
             && !s.comparison_on(pane);
         let pinned = s.grid.pinned.contains(&id);
-        let font = TextStyle::new(11.5, 400.);
+        let font = TextStyle::new(
+            12.5,
+            if selected && pane == s.grid.focus {
+                550.
+            } else {
+                400.
+            },
+        );
         let mut b = area(key_in(id, "active-list"), k.0, p)
+            .role("tab")
+            .checked(selected)
+            .tab_index(if selected { 0 } else { -1 })
+            .tab_always(true)
             .hover_group()
             .h(26.)
             .pl(9.)
-            .pr(6.)
-            .gap(6.)
+            .pr(5.)
             .fill(if selected { p.card } else { CLEAR })
             .box_shadow(tab_shadow(selected, p))
-            .child(pic(
+            .child(el().size(14., 14.).center().child(pic(
                 kind_icon(k),
-                15.,
-                if s.topology_on(pane) || s.comparison_on(pane) {
-                    p.dim
-                } else {
-                    p.blue
-                },
-            ))
+                13.,
+                if selected { p.blue } else { p.dim },
+            )))
+            .child(el().w(7.))
             .child(
                 text(k.0)
                     .font(if pinned { font } else { font.italic() })
@@ -126,10 +140,13 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
                 }
             });
         if !pinned && selected {
-            b = b.child(
-                area(key_in(id, "pin-list"), "Pin preview", p)
-                    .size(17., 22.)
+            b = b.child(el().w(4.)).child(
+                area(key_in(id, "pin-list"), &format!("Pin preview {}", k.0), p)
+                    .help("Pin this tab to keep it open when you select another resource")
+                    .size(20., 20.)
+                    .radius(4.)
                     .center()
+                    .on_secondary_press(|_: &mut Workspace, _, _| {})
                     .child(pic(&i::PIN, 15., p.sub))
                     .on_press(move |s: &mut Workspace| {
                         s.grid.pinned.insert(id);
@@ -137,9 +154,12 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
             )
         }
         strip = strip.child(
-            b.child(
-                area(key_in(id, "close-list"), "Close list", p)
-                    .size(13., 22.)
+            b.child(el().w(3.)).child(
+                area(key_in(id, "close-list"), &format!("Close {}", k.0), p)
+                    .help("Close tab")
+                    .size(16., 16.)
+                    .radius(4.)
+                    .on_secondary_press(|_: &mut Workspace, _, _| {})
                     .group_opacity(if selected { 1. } else { 0. }, 1.)
                     .center()
                     .child(pic(&i::X, 11., p.dim))
@@ -153,7 +173,11 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
             .as_ref()
             .is_some_and(|t| t.graph.pane == pane)
     {
-        strip = strip.child(panels::graph::tab(s, p, pane));
+        strip = strip.child(tab_menu::page_trigger(
+            panels::graph::tab(s, p, pane),
+            Menu::CenterTopology(pane),
+            s.topology_on(pane),
+        ));
     }
     if s.comparison_on(pane)
         || s.grid
@@ -161,19 +185,37 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
             .as_ref()
             .is_some_and(|f| f.comparison.pane == pane)
     {
-        strip = strip.child(panels::selection_view::tab(s, p, pane));
+        strip = strip.child(tab_menu::page_trigger(
+            panels::selection_view::tab(s, p, pane),
+            Menu::CenterComparison(pane),
+            s.comparison_on(pane),
+        ));
     }
     for image in s.grid.images.values().filter(|t| t.pane == pane) {
-        strip = strip.child(image_view::tab(s, p, image));
+        strip = strip.child(tab_menu::page_trigger(
+            image_view::tab(s, p, image),
+            Menu::CenterImage(image.id),
+            image.active
+                && !s.comparison_on(pane)
+                && !s.topology_on(pane)
+                && s.grid.image_on(pane).is_some(),
+        ));
     }
     if s.detail_pane() == Some(pane)
         && let Some(b) = s.grid.detail_tab.clone()
         && let Some(item) = s.list(b.id).inventory.rows.get(&b.key)
     {
         let close = b.clone();
+        let detail_id = b.id;
         let sidebar = b.clone();
         strip = strip.child(
             area("center-detail", &item.name, p)
+                .role("tab")
+                .checked(showing_detail)
+                .tab_index(if showing_detail { 0 } else { -1 })
+                .on_secondary_press(move |s: &mut Workspace, pos, _| {
+                    s.menu = Some((Menu::CenterDetail(detail_id), pos.x, pos.y))
+                })
                 .h(27.)
                 .gap(6.)
                 .px(8.)
@@ -218,6 +260,9 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
             p,
             strip,
             area("center-log", "Logs", p)
+                .role("tab")
+                .checked(log_front)
+                .tab_index(if log_front { 0 } else { -1 })
                 .h(27.)
                 .w(188.)
                 .px(8.)
@@ -234,7 +279,7 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
                 )
                 .on_press(move |s: &mut Workspace| s.grid.move_logs(Some(pane)))
                 .on_secondary_press(|s: &mut Workspace, pos, _| {
-                    s.menu = Some((Menu::LogTab, pos.x, pos.y))
+                    s.menu = Some((Menu::CenterStream(s.grid.logs), pos.x, pos.y))
                 })
                 .on_drag(move |s: &mut Workspace, g, _| {
                     let pt = g.window_point();
@@ -696,14 +741,13 @@ pub(super) fn menu(s: &Workspace, p: P, kind: Menu, x: f32, y: f32, w: f32, h: f
                 ("Close".into(), false),
             ]
         }
-        Menu::List(id) => {
-            entries = vec![
-                ("Pin tab".into(), s.grid.pinned.contains(&id)),
-                ("Close".into(), false),
-                ("Close Others".into(), false),
-                ("Split Right".into(), false),
-                ("Split Down".into(), false),
-            ]
+        Menu::List(_)
+        | Menu::CenterDetail(_)
+        | Menu::CenterStream(_)
+        | Menu::CenterTopology(_)
+        | Menu::CenterComparison(_)
+        | Menu::CenterImage(_) => {
+            return tab_menu::popup(s, p, kind, x, y, w, h);
         }
     }
     let bulk = matches!(kind, Menu::Bulk(_));
@@ -794,27 +838,12 @@ pub(super) fn menu(s: &Workspace, p: P, kind: Menu, x: f32, y: f32, w: f32, h: f
                         s.close_logs()
                     }
                 }
-                Menu::List(id) => {
-                    if let Some(pane) = s.grid.pane_of(id) {
-                        match n {
-                            0 => {
-                                if !s.grid.pinned.remove(&id) {
-                                    s.grid.pinned.insert(id);
-                                }
-                            }
-                            1 => s.close_list(id),
-                            2 => {
-                                for other in s.grid.leaves[&pane].tabs.clone() {
-                                    if other != id {
-                                        s.close_list(other)
-                                    }
-                                }
-                            }
-                            3 | 4 => s.split(pane, n == 4),
-                            _ => {}
-                        }
-                    }
-                }
+                Menu::List(_)
+                | Menu::CenterDetail(_)
+                | Menu::CenterStream(_)
+                | Menu::CenterTopology(_)
+                | Menu::CenterComparison(_)
+                | Menu::CenterImage(_) => unreachable!(),
             }
         }))
     }

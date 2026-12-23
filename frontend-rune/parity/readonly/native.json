@@ -233,7 +233,7 @@
       "namespace"
     ],
     "checks": {
-      "choice-All namespaces": "ns="
+      "ns-choice-all": "ns="
     }
   },
   {
@@ -262,7 +262,12 @@
   {
     "name": "promoted-pane",
     "scene": "pods",
-    "via": ["split-v", "list-1-close-pane", "split-h", "@focus-source"],
+    "via": [
+      "split-v",
+      "list-1-close-pane",
+      "split-h",
+      "@focus-source"
+    ],
     "checks": {
       "close-pane": "panes=1",
       "list-2-close-pane": "panes=1",
@@ -4600,6 +4605,151 @@
     ],
     "checks": {
       "repository-clear": "review-file=Some(0)"
+    }
+  },
+  {
+    "name": "stale-retry",
+    "scene": "stale",
+    "via": [],
+    "checks": {
+      "retry-list-now": "-retry-list-now"
+    }
+  },
+  {
+    "name": "quick-one",
+    "scene": "picker",
+    "via": [
+      "picker-search=demo-west"
+    ],
+    "checks": {
+      "picker-tab-1": "tab=1",
+      "cancel": "picker=None"
+    }
+  },
+  {
+    "name": "quick-miss",
+    "scene": "picker",
+    "via": [
+      "picker-search=demo-west",
+      "picker-search=404"
+    ],
+    "checks": {
+      "picker-tab-1": "tab=1",
+      "cancel": "picker=None"
+    }
+  },
+  {
+    "name": "group-one",
+    "scene": "picker",
+    "via": [
+      "picker-tab-1",
+      "group-search=demo-west"
+    ],
+    "checks": {
+      "new-group": "+group-name",
+      "picker-tab-0": "tab=0"
+    }
+  },
+  {
+    "name": "group-miss",
+    "scene": "picker",
+    "via": [
+      "picker-tab-1",
+      "group-search=demo-west",
+      "group-search=404"
+    ],
+    "checks": {
+      "new-group": "+group-name",
+      "picker-tab-0": "tab=0"
+    }
+  },
+  {
+    "name": "namespace-search",
+    "scene": "pods",
+    "via": [
+      "namespace",
+      "picker-search=shop"
+    ],
+    "checks": {
+      "choice-shop": "ns=shop"
+    }
+  },
+  {
+    "name": "palette-query",
+    "scene": "pods",
+    "via": [
+      "find",
+      "command-input=>compare"
+    ],
+    "checks": {
+      "command-filter-Commands": "paletteCategory=Commands",
+      "command-context": "+command-context-dropdown"
+    }
+  },
+  {
+    "name": "palette-category",
+    "scene": "pods",
+    "via": [
+      "find",
+      "command-input=>compare",
+      "command-filter-Commands"
+    ],
+    "checks": {
+      "command-filter-All": "paletteCategory=All",
+      "command-context": "+command-context-dropdown"
+    }
+  },
+  {
+    "name": "palette-contexts",
+    "scene": "pods",
+    "via": [
+      "find",
+      "command-input=>compare",
+      "command-context"
+    ],
+    "checks": {
+      "command-context": "-command-context-dropdown",
+      "command-context-all": "paletteScope=",
+      "command-context-0": "paletteScope=demo-west,demo-east",
+      "command-context-1": "paletteScope=demo-west,demo-local",
+      "command-context-2": "paletteScope="
+    }
+  },
+  {
+    "name": "groups-members",
+    "scene": "members",
+    "via": [
+      "picker-tab-1"
+    ],
+    "checks": {
+      "group-7": "-open-demo-east",
+      "group-8": "+group-placeholder-8",
+      "alias-demo-east": "aliasDraft=East lab",
+      "rename-7": "groupDraft=Engineering",
+      "rename-8": "groupDraft=Empty"
+    }
+  },
+  {
+    "name": "groups-members-close",
+    "scene": "members",
+    "via": [
+      "picker-tab-1",
+      "group-8"
+    ],
+    "checks": {
+      "group-8": "-group-placeholder-8"
+    }
+  },
+  {
+    "name": "palette-registry",
+    "scene": "pods",
+    "via": [
+      "find",
+      "command-input=>"
+    ],
+    "checks": {
+      "command-filter-Network": "paletteResults=4",
+      "command-filter-Commands": "paletteCategory=Commands"
     }
   }
 ]

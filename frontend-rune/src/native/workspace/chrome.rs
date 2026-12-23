@@ -250,14 +250,13 @@ pub(super) fn cluster_error<'a>(s: &'a Workspace, cluster: &str) -> Option<&'a s
     if let Some((_, message)) = local_issue(s, cluster) {
         return Some(message);
     }
-    let grid = if s.desk.current().cluster == cluster {
-        &s.grid
-    } else {
-        s.saved.get(cluster)?
-    };
+    if s.desk.current().cluster == cluster {
+        return s.grid.watch_errors.keys().find_map(|&id| s.watch_error(id));
+    }
+    let grid = s.saved.get(cluster)?;
     grid.watch_errors
         .iter()
-        .find_map(|(&id, reason)| grid.pane_of(id).is_some().then_some(reason.as_str()))
+        .find_map(|(&id, (_, reason))| grid.pane_of(id).is_some().then_some(reason.as_str()))
 }
 
 // A failed watch on a healthy local service can recover independently of
@@ -267,24 +266,26 @@ pub(super) fn connection(s: &Workspace, p: P) -> Option<El> {
     if s.demo {
         return None;
     }
-    let (title, ink, reason) =
-        if !d.ready {
-            if d.backend == "Starting local backend…" {
-                ("Connecting", p.blue, d.backend.as_str())
-            } else {
-                ("Backend offline", p.red, d.backend.as_str())
-            }
-        } else if s.grid.watch_errors.iter().any(|(&id, reason)| {
-            s.grid.pane_of(id).is_some() && reason == "Disconnected · retrying"
-        }) {
-            (
-                "Reconnecting",
-                p.orange,
-                "Backend connected, resource stream reconnecting",
-            )
+    let (title, ink, reason) = if !d.ready {
+        if d.backend == "Starting local backend…" {
+            ("Connecting", p.blue, d.backend.as_str())
         } else {
-            return None;
-        };
+            ("Backend offline", p.red, d.backend.as_str())
+        }
+    } else if s
+        .grid
+        .watch_errors
+        .keys()
+        .any(|&id| s.watch_error(id) == Some("Disconnected · retrying"))
+    {
+        (
+            "Reconnecting",
+            p.orange,
+            "Backend connected, resource stream reconnecting",
+        )
+    } else {
+        return None;
+    };
     Some(
         row()
             .key("connection-status")

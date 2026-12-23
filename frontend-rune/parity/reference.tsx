@@ -112,6 +112,23 @@ const client = apiClient.getAxios();
 const realGet = client.get.bind(client);
 const navigation: unknown[] = [];
 client.get = (async (path, config) => {
+  if (path === '/search') {
+    // Serve only the fixture's Pod index. Honor repeated cluster parameters.
+    const params = config.params as URLSearchParams;
+    const query = params.get('q')?.trim().toLowerCase();
+    const scope = params.getAll('clusters');
+    const included = !scope.length || scope.includes(cluster);
+    const results = pods.filter(p => included && query && p.metadata.name.toLowerCase().includes(query))
+      .map(({metadata}) => ({
+        resource: {
+          id: metadata.uid, cluster, name: metadata.name, namespace: metadata.namespace,
+          group: '', version: 'v1', kind: 'Pod', resource: 'pods', apiVersion: 'v1',
+          category: 'Workloads', createdAt: metadata.creationTimestamp, updatedAt: data.now,
+        },
+        matches: [], score: 1, indexedAt: now,
+      }));
+    return { data: { results } };
+  }
   if (path === '/changes/resource') {
     // Match the native Pod fixture. Never fall through to a real history request.
     const subject = config?.params;
@@ -179,7 +196,8 @@ const events = [
     lastTimestamp: data.now,
   },
 ];
-const statuses = Object.fromEntries(
+const members = scene === 'members' ? data.members : null;
+const statuses = members?.statuses ?? Object.fromEntries(
   data.clusters.map((name) => [
     name,
     { healthy: true, status: 'connected', name },
@@ -192,12 +210,17 @@ Object.assign(api, {
   getNamespaces: async () => data.namespaces,
   getResourceDetails: async () => selected,
   getResourceEvents: async () => events,
-  getClusters: async () => data.clusters.map((name) => ({ name })),
-  getClusterStatus: async () => statuses[cluster],
-  getClusterAliases: async () => ({}),
-  getClustersByGroup: async () => ({}),
-  getClusterGroups: empty,
-  getClusterAssignments: async () => ({}),
+  getClusters: async () => data.clusters.map((name) => members ? {
+    name, disabled: members.disabled.includes(name), kubeconfig: members.kubeconfigs[name] ?? '',
+  } : { name }),
+  getClusterStatus: async (name) => statuses[name ?? cluster],
+  getClusterAliases: async () => members?.aliases ?? {},
+  getClustersByGroup: async () => members ? Object.fromEntries(
+    members.groups.map(({name, id}) => [name, Object.keys(members.assignments)
+      .filter(ctx => members.assignments[ctx] === id)])
+  ) : {},
+  getClusterGroups: async () => members?.groups ?? [],
+  getClusterAssignments: async () => members?.assignments ?? {},
   getResources: async (_, cat) => asRows(cat).map(row=>({...row.data,count:row.count})),
   getRecentClusters: empty,
 });
@@ -297,12 +320,14 @@ const treeData = [
   page('helm-releases', 'Helm Releases', 'helm', 'integrations'),
   page('cluster-settings', 'Cluster settings', 'cluster-settings', 'bottom'),
 ];
+// Exercise actual list and overlay components with an in-memory interruption.
+const interruption = ['offline', 'dropped', 'syncing', 'stale'].includes(scene);
 const list = {
   id: 'pods',
   title: 'Pods',
   resource: resources[0].data,
   items: pods,
-  selectedItem: ['pods', 'split', 'stack'].includes(scene) ? null : selected,
+  selectedItem: interruption || ['pods', 'split', 'stack'].includes(scene) ? null : selected,
   cluster,
   selectedNamespaces: [],
   sortBy: 'name',
@@ -337,17 +362,24 @@ const tab = {
       },
       focusedCenterPaneId: 'pane-1',
     } : {}),
-    hasReceivedInitialListData: true,
+    hasReceivedInitialListData: scene !== 'syncing',
+    ...(scene === 'stale' ? { loadError: 'Watch failed.' } : {}),
   },
 };
-const activeTabs = scene === 'picker' || scene === 'empty' ? [] : [tab];
+const activeTabs = members || scene === 'picker' || scene === 'empty' ? [] : [tab];
 useStore.setState({
   activeTabs,
   currentTab: activeTabs.length ? cluster : null,
   tabIndexMap: rebuildTabIndex(activeTabs),
   clusters: data.clusters,
-  backendState: 'connected',
-  websocketState: 'connected',
+  backendState: scene === 'offline' ? 'disconnected' : 'connected',
+  websocketState: scene === 'dropped' ? 'disconnected' : 'connected',
+  ...(interruption ? {
+    // The real store action clears the list on Retry. The transport stays offline.
+    startRealtime: nil,
+    releaseRealtimeTopics: () => {},
+    topicHealth: { ['items:' + cluster + '::v1:pods:']: { live: false, lastSyncAt: now - 305000 } },
+  } : {}),
   clusterStatuses: statuses,
   hydrateFromStorage: () => {},
   loadClusterAliases: nil,

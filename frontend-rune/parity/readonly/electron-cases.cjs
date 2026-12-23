@@ -23,6 +23,77 @@ const profile = '.cloud-profile-item input';
 const aws = '.cloud-profile-group .cloud-profile-item';
 const logs = '.lv-root ';
 
+route('picker', 'quick', 'QuickClusterSearch.tsx', (s) => {
+  s('one', '.quick-search-input', n('.quick-search-name', 1), 'picker-search', { type: 'demo-west' });
+  s('empty', '.quick-search-input', txt('.quick-search-empty', 'No matching clusters'), 'picker-search', { type: '404' });
+  s('groups', modal('Manage Groups'), n('.cluster-item', 3), 'picker-tab-1');
+  s('available', '.cluster-search-input', txt('.unassigned-count', '1'), 'group-search', { type: 'demo-west' });
+  s('none', '.cluster-search-input', txt('.no-unassigned', 'No matching clusters'), 'group-search', { type: '404' });
+  s('reset', modal('Quick Find'), n('.quick-search-name', 3), 'picker-tab-0');
+});
+route('members', 'members', 'ClusterGroup.tsx', (s) => {
+  const groups = '.cluster-group';
+  s('open', modal('Manage Groups'), n(groups, 2), 'picker-tab-1');
+  s('fold', groups + ' .group-header', gone(groups + ' .cluster-item'), 'group-7', {index: 0});
+  s('empty', groups + ' .group-header', txt(groups + ' .group-clusters', 'Drag clusters here'), 'group-8', {index: 1});
+  s('close', groups + ' .group-header', gone(groups + ' .group-clusters'), 'group-8', {index: 1});
+  s('unfold', groups + ' .group-header', n(groups + ' .cluster-item', 2), 'group-7', {index: 0});
+  s('alias', groups + ' .cluster-edit-btn', attr('.cluster-name-input', 'value', 'East lab'), 'alias-demo-east', {index: 0, hover: true});
+});
+// Each draft is the final action in its own window. Never blur, submit, or edit.
+route('members', 'rename', 'ClusterGroup.tsx', (s) => {
+  s('open', modal('Manage Groups'), n('.cluster-group', 2), 'picker-tab-1');
+  s('edit', '.cluster-group .group-edit-btn', attr('.group-name-input', 'value', 'Engineering'), 'rename-7', {index: 0, hover: true});
+});
+route('pods', 'namespace', 'common/NamespaceSelector.tsx', (s) => {
+  const trigger = '.ns-trigger-input', rows = '.ns-options-scroll .ns-option';
+  s('open', trigger, n(rows, 5), 'namespace');
+  s('search', trigger, n(rows, 1), 'picker-search', { type: 'shop' });
+  s('choose', rows, attr(trigger, 'placeholder', 'shop'), 'choice-shop');
+  s('reopen', trigger, exists('.ns-option.selected .ns-option-text|shop'), 'namespace');
+  s('all', '.ns-option.all', attr(trigger, 'placeholder', 'All namespaces'), 'ns-choice-all');
+});
+route('pods', 'palette', 'CommandPalette.tsx', (s) => {
+  const chips = '.command-palette-filter-chip';
+  s('open', '.tab-bar [aria-label="Search"]', exists('.command-palette-input'), 'find');
+  s('query', '.command-palette-input', n(chips, 2), 'command-input', { type: '>compare' });
+  s('commands', chips + ':last-child', exists(chips + ':last-child.active'), 'command-filter-Commands');
+  s('all', chips + ':first-child', exists(chips + ':first-child.active'), 'command-filter-All');
+  s('contexts', '.command-palette-context-button', n('.command-palette-context-option', 4), 'command-context');
+  s('hide', '.command-palette-context-button', gone('.command-palette-context-dropdown'), 'command-context');
+});
+route('pods', 'categories', 'CommandPalette.tsx', (s) => {
+  const chip = '.command-palette-filter-chip';
+  s('open', '.tab-bar [aria-label="Search"]', exists('.command-palette-input'), 'find');
+  s('list', '.command-palette-input', n(chip, 3), 'command-input', { type: '>' });
+  s('network', chip + ':last-child', n('.command-palette-result', 4), 'command-filter-Network');
+  s('all', chip + ':first-child', exists(chip + ':first-child.active'), 'command-filter-All');
+});
+route('pods', 'indexed', 'CommandPalette.tsx', (s) => {
+  const context = '.command-palette-context-option';
+  s('open', '.tab-bar [aria-label="Search"]', exists('.command-palette-input'), 'find');
+  s('query', '.command-palette-input', n('.command-palette-result-name', 2), 'command-input', { type: 'checkout' });
+  s('contexts', '.command-palette-context-button', n(context, 4), 'command-context');
+  s('east', 'label' + context + '|demo-east', checked('label' + context + ':has([title="demo-east"]) input', true), 'command-context-0');
+  s('reset', 'div' + context, checked('div' + context + ' input', true), 'command-context-all');
+  s('hide', '.command-palette-context-button', gone('.command-palette-context-dropdown'), 'command-context');
+});
+route('pods', 'tabmenu', 'common/TabContextMenu.tsx', (s) => {
+  s('open', '.resource-list-tab-wrapper .resource-list-tab', n('.tab-context-menu .context-menu-item', 8),
+    'active-list', { activation: 'contextmenu' });
+  s('split', '.tab-context-menu .context-menu-item|Split Right', n('.center-pane-split-leaf', 2), 'tab-split-right');
+  s('close', '.close-pane-button', n('.center-pane-split-leaf', 1), 'list-1-close-pane');
+});
+// The category remains clickable while disconnection masks the resource list.
+// Check the actual message separately so a usable sidebar cannot hide a missing overlay.
+for (const scene of ['offline', 'dropped', 'syncing', 'stale']) {
+  route(scene, scene, 'TreeNode.tsx', (s) => {
+    s('collapse', '.tree-node-level-0 .tree-node-label|Workloads', gone('.tree-node-label|pods'), 'workloads');
+    if (scene === 'stale') {
+      s('retry', '.list-freshness-retry', exists('.list-freshness-banner--syncing'), 'retry-list-now');
+    }
+  });
+}
 route('picker', 'groups', 'ClusterSelector.tsx', (s) => {
   s('open', modal('Manage Groups'), n('.cluster-item', 3), 'picker-tab-1');
   s('form', 'button.add-group-btn', exists('.new-group-form input'), 'new-group');
@@ -382,12 +453,17 @@ route('logs', 'review', 'logs/LogViewer.tsx', (s) => {
 // Components responsible for targets outside a route's default source.
 const sources = {
   'TreeNode.tsx': ['network.open', 'path.open'],
+  'ListFreshnessBanner.tsx': ['stale.retry'],
   'network/PortForwards.tsx': ['network.create', 'network.cancel'],
   'network/TargetPicker.tsx': ['network.find', 'network.service', 'network.reopen', 'network.pod', 'network.clear'],
   'network/PathChecker.tsx': ['path.check', 'path.review', 'path.labels'],
   'common/Dialog.tsx': ['path.cancel'],
-  'ClusterSelector.tsx': ['cloud.open', 'cloud.close', 'new-tab.dismiss'],
-  'TabBar.tsx': ['shortcuts.show', 'shortcuts.open'],
+  'ClusterItem.tsx': ['members.alias'],
+  'ClusterSelectorModal.tsx': ['members.open', 'rename.open', 'quick.groups', 'quick.reset', 'groups.open', 'groups.quick', 'cloud.open', 'cloud.close', 'new-tab.dismiss'],
+  'ClusterSelector.tsx': ['quick.available', 'quick.none'],
+  'GroupForm.tsx': ['groups.cancel'],
+  'ResourceList.tsx': ['tabmenu.open', 'tabmenu.close'],
+  'TabBar.tsx': ['indexed.open', 'categories.open', 'palette.open', 'shortcuts.show', 'shortcuts.open'],
   'common/ResourceControlsBar.tsx': ['filter.checkout', 'filter.clear'],
   'ResourceTable.tsx': ['compare.first', 'compare.second'],
   'compare/CompareResourcePicker.tsx': plan.flatMap((r) => r.actions.map((a) => a.id)).filter((id) => id.startsWith('compare.source-')),

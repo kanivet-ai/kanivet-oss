@@ -32,6 +32,11 @@ enum Menu {
     Bulk(Id),
     Environment(usize),
     List(Id),
+    CenterDetail(Id),
+    CenterStream(Id),
+    CenterTopology(Id),
+    CenterComparison(Id),
+    CenterImage(u64),
     Container,
     Limit,
     LogTab,
@@ -121,8 +126,12 @@ struct Workspace {
     shortcut_query: TextEdit,
     commands: Option<TextEdit>,
     command_index: usize,
+    palette: view::palette::State,
     wrap: bool,
     highlight: usize,
+    ns_cursor: Option<String>,
+    ns_owner: Option<(Id, u64)>,
+    ns_resume: Option<(Id, u64, String)>,
     collapsed: bool,
     permissions_open: bool,
     hidden_metrics: std::collections::BTreeSet<String>,
@@ -152,7 +161,17 @@ impl Workspace {
         s
     }
     fn pick(&mut self, which: Picker) {
+        self.ns_owner = if which == Picker::Namespace {
+            let Some(target) = self.namespace_target() else {
+                return;
+            };
+            Some(target)
+        } else {
+            None
+        };
         self.desk.open(which);
+        self.ns_resume = None;
+        self.ns_cursor = None;
         if which == Picker::Cluster {
             self.reopen_find();
         }
@@ -184,8 +203,18 @@ impl Workspace {
             v
         };
         if self.desk.picker == Some(Picker::Namespace) {
+            self.invalidate_namespace();
+            if self.desk.picker.is_none() {
+                return;
+            }
             self.desk.picker = None;
+            self.ns_owner = None;
+            self.ns_cursor = None;
+            self.desk.filter = TextEdit::default();
             let Some(id) = self.grid.active() else { return };
+            if !self.list(id).current().kind.namespaced() || self.list(id).current().ns == v {
+                return;
+            }
             self.grid.inspection.leave();
             self.list_mut(id).open(Picker::Namespace);
             self.list_mut(id).choose(v);
@@ -326,6 +355,7 @@ impl Workspace {
     }
     fn refresh_list(&mut self, id: Id) {
         self.list_mut(id).retry_list();
+        self.invalidate_namespace();
         self.grid.sidebar.refresh();
         self.refresh_vclusters();
         self.sync_counts();
@@ -384,7 +414,7 @@ impl Workspace {
     fn search_commands(&mut self) {
         self.menu = None;
         self.notice = None;
-        self.command_index = 0;
+        self.reset_palette();
         self.commands = Some(TextEdit::default());
     }
     fn key(&mut self, e: &rune::KeyEvent) -> bool {
@@ -405,28 +435,7 @@ impl Workspace {
             return false;
         }
         if self.commands.is_some() {
-            match e.key {
-                Key::Escape => self.commands = None,
-                Key::Down => {
-                    self.command_index =
-                        (self.command_index + 1).min(view::commands(self).len().saturating_sub(1))
-                }
-                Key::Up => self.command_index = self.command_index.saturating_sub(1),
-                Key::Enter => {
-                    if let Some(action) = view::commands(self).get(self.command_index) {
-                        action.run(self)
-                    }
-                }
-                Key::Tab => {
-                    let query = self.commands.take().unwrap_or_default();
-                    self.open_panel(Page::Chat);
-                    if self.panel.page == Page::Chat {
-                        self.panel.first = query
-                    }
-                }
-                _ => return false,
-            }
-            return true;
+            return self.palette_key(e);
         }
         if e.key == Key::Escape && self.menu.take().is_some() {
             return true;
@@ -434,6 +443,9 @@ impl Workspace {
         if self.notice.is_some() && e.key == Key::Escape {
             self.notice = None;
             return true;
+        }
+        if self.desk.picker == Some(Picker::Namespace) {
+            return self.namespace_key(e, None);
         }
         if self.desk.picker.is_some() {
             if self.picker_page != 0 && self.desk.picker == Some(Picker::Cluster) {
@@ -470,7 +482,7 @@ impl Workspace {
                 Some("app.search" | "app.palette") => self.search_commands(),
                 Some("app.switch") => {
                     self.search_commands();
-                    self.commands = Some(TextEdit::new(">switch cluster "));
+                    self.commands = Some(TextEdit::new("> switch cluster "));
                 }
                 Some("app.compare") => self.compare_empty(),
                 Some("app.create") if !self.desk.current().cluster.is_empty() => {
@@ -526,6 +538,9 @@ impl Workspace {
         let Some(id) = self.grid.active() else {
             return false;
         };
+        if self.list_blocked(id) {
+            return false;
+        }
         let key = tx.focused().unwrap_or_default();
         let in_search = key == view::key_in(id, "resource-search");
         let in_row = key.starts_with(&view::key_in(id, "res-"));
@@ -612,6 +627,7 @@ fn main() {
         setup: Some(|s, wake| s.space_images = Some(rune::ImageCache::new(wake))),
         scenes: &[
             ("stress", fixture::stress),
+            ("members-dark", |w| fixture::open(w, "members", true)),
             ("picker-dark", |w| fixture::open(w, "picker", true)),
             ("picker-light", |w| fixture::open(w, "picker", false)),
             ("split-dark", |w| fixture::open(w, "split", true)),
@@ -620,6 +636,10 @@ fn main() {
             ("stack-light", |w| fixture::open(w, "stack", false)),
             ("pods-dark", |w| fixture::open(w, "pods", true)),
             ("pods-light", |w| fixture::open(w, "pods", false)),
+            ("offline-dark", |w| fixture::open(w, "offline", true)),
+            ("dropped-dark", |w| fixture::open(w, "dropped", true)),
+            ("syncing-dark", |w| fixture::open(w, "syncing", true)),
+            ("stale-dark", |w| fixture::open(w, "stale", true)),
             ("detail-dark", |w| fixture::open(w, "detail", true)),
             ("detail-light", |w| fixture::open(w, "detail", false)),
             ("logs-dark", |w| fixture::open(w, "logs", true)),
@@ -628,11 +648,17 @@ fn main() {
         #[cfg(target_os = "macos")]
         families: ("System Font", "Menlo"),
         poll: Some(|s, clock, tx| {
+            let palette = s.poll_palette(clock, tx);
             let picker = s.poll_topology_picker(clock, tx);
             let comparison = s.poll_comparison(clock, tx);
             let changed = s.poll_cluster_click(clock, tx);
             let prompt = s.poll_star(clock, tx);
-            prompt || (!s.star.open && s.poll_tour(clock, tx)) || changed || picker || comparison
+            prompt
+                || (!s.star.open && s.poll_tour(clock, tx))
+                || changed
+                || picker
+                || comparison
+                || palette
         }),
         on_key: Some(|s, e, tx| {
             s.star.touched();
@@ -648,6 +674,16 @@ fn main() {
                     return true;
                 }
                 return false;
+            }
+            if s.commands.is_some() {
+                let used = s.palette_key(e);
+                if used
+                    && s.commands.is_some()
+                    && matches!(e.key, Key::Up | Key::Down | Key::Home | Key::End)
+                {
+                    tx.scroll_into_view(format!("command-{}", s.command_index));
+                }
+                return used;
             }
             if s.panel.page == Page::Rightsizing
                 && s.panel.cost.evidence.is_none()
@@ -721,6 +757,9 @@ fn main() {
                     tx.focus("tree-search", false);
                     return true;
                 }
+            }
+            if s.desk.picker == Some(Picker::Namespace) {
+                return s.namespace_key(e, Some(tx));
             }
             let used = s.key(e);
             if used && s.desk.picker.is_some() && matches!(e.key, Key::Up | Key::Down) {

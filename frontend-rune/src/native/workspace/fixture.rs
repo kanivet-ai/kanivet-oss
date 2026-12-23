@@ -28,12 +28,43 @@ pub fn open(s: &mut Workspace, view: &str, dark: bool) {
     let mut contexts: Vec<String> = serde_json::from_value(DATA["clusters"].clone()).unwrap();
     contexts.sort();
     s.desk.receive(Update::Ready(contexts));
+    if view == "members" {
+        let data = &DATA["members"];
+        s.manager.groups = data["groups"].as_array().unwrap().clone();
+        s.manager.assigned = data["assignments"].clone();
+        s.manager.aliases = data["aliases"].clone();
+        s.manager.kubeconfigs = serde_json::from_value(data["kubeconfigs"].clone()).unwrap();
+        s.manager
+            .initial_disabled(serde_json::from_value(data["disabled"].clone()).unwrap());
+        s.managed(manager::Task::Statuses, Ok(data.clone()));
+        return;
+    }
     if view == "picker" {
         return;
     }
     s.choose("demo-west");
     if matches!(view, "split" | "stack") {
         s.split(0, view == "stack");
+        return;
+    }
+    if matches!(view, "offline" | "dropped" | "stale" | "syncing") {
+        let id = s.desk.watch_id;
+        match view {
+            "offline" => s.receive(vec![Update::Reset("Local service exited".into())]),
+            "dropped" => s.receive(vec![Update::Stream(
+                id,
+                Err("Disconnected · retrying".into()),
+            )]),
+            _ => {
+                let inv = &mut s.desk.inventory;
+                let now = std::time::Instant::now();
+                inv.stale("Watch failed.");
+                inv.last_sync = Some(now - Duration::from_secs(305));
+                if view == "syncing" {
+                    inv.sync_started = Some(now - Duration::from_secs(2));
+                }
+            }
+        }
         return;
     }
     if view == "pods" {

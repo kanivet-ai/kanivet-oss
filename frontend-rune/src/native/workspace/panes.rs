@@ -204,7 +204,7 @@ pub struct Grid {
     pub diagnosis: Option<Box<actions::Panel>>,
     pub sidebar: counts::Sidebar,
     // Preserve watch failures while this cluster is parked. Never persist them.
-    pub watch_errors: BTreeMap<Id, String>,
+    pub watch_errors: BTreeMap<Id, (u64, String)>,
     pub root: Node,
     // Electron gives a promoted leaf its split parent's identity. Keep
     // stable Rune keys and watch owners even when leaf zero stops being root.
@@ -308,6 +308,11 @@ impl Grid {
     pub fn close_empty(&mut self, pane: Id) {
         if self.can_close(pane)
             && self.centered != Some(pane)
+            && !self.topology.as_ref().is_some_and(|t| t.graph.pane == pane)
+            && !self
+                .comparison
+                .as_ref()
+                .is_some_and(|t| t.comparison.pane == pane)
             && !self.images.values().any(|t| t.pane == pane)
             && self.leaves.get(&pane).is_some_and(|l| l.tabs.is_empty())
             && let Some(sibling) = self.root.sibling(pane)
@@ -426,6 +431,22 @@ impl Workspace {
         } else {
             &self.grid.lists[&id]
         }
+    }
+    /// Only the subscription that failed may block the current list. An old
+    /// error remains useful on a parked cluster until its watch is replaced.
+    pub fn watch_error(&self, id: Id) -> Option<&str> {
+        let (watch, reason) = self.grid.watch_errors.get(&id)?;
+        self.grid.pane_of(id)?;
+        (*watch == self.list(id).watch_id).then_some(reason.as_str())
+    }
+    pub fn list_blocked(&self, id: Id) -> bool {
+        let d = self.list(id);
+        !d.current().cluster.is_empty()
+            && if d.ready {
+                !d.inventory.live && self.watch_error(id) == Some("Disconnected · retrying")
+            } else {
+                d.backend != "Starting local backend…"
+            }
     }
     pub fn list_mut(&mut self, id: Id) -> &mut Desk {
         if id == 0 {
@@ -565,6 +586,7 @@ impl Workspace {
                 self.grid.sidebar.suspend();
                 self.grid.inspection.suspend();
                 self.reset_vcluster_requests();
+                self.cancel_palette_pick();
                 self.manager.reset();
                 if let Some(disabled) = disabled {
                     self.manager.initial_disabled(disabled);
@@ -612,10 +634,14 @@ impl Workspace {
                     self.grid.watch_errors.remove(&id);
                 } else if inv.sync_started.is_none() && !inv.note.is_empty() {
                     let note = inv.note.clone();
-                    self.grid.watch_errors.insert(id, note);
+                    self.grid
+                        .watch_errors
+                        .insert(id, (self.list(id).watch_id, note));
                 }
             }
         }
+        self.invalidate_namespace();
+        self.finish_palette_pick();
         // Old preview settings still require an explicit first restore. Newly
         // saved sessions reopen only after their context is discovered.
         if self.desk.ready
@@ -694,7 +720,9 @@ impl Workspace {
         self.grid.filters.retain(|(n, _), _| *n != id);
         self.grid.pinned.remove(&id);
         self.grid.pins.retain(|b| b.id != id);
-        self.grid.close_empty(pane);
+        if !self.topology_on(pane) && !self.comparison_on(pane) {
+            self.grid.close_empty(pane);
+        }
         if self.grid.highlighted == id {
             let next = self
                 .grid
@@ -773,6 +801,9 @@ impl Workspace {
         };
         self.grid.focus_list(id);
         self.grid.range_anchor = None;
+        // An existing list returned above with its own selection. Reusing the
+        // preview slot creates a new list, initially showing every namespace.
+        self.list_mut(id).tab().ns.clear();
         self.list_mut(id).category(k);
         if self.demo {
             fixture::populate_list(self.list_mut(id))

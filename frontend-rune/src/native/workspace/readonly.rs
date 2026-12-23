@@ -23,7 +23,17 @@ fn frame(rt: &mut Rt) {
 fn open(scene: &str, compact: bool) -> Rt {
     assert!(matches!(
         scene,
-        "picker" | "pods" | "detail" | "logs" | "split" | "stack"
+        "picker"
+            | "members"
+            | "pods"
+            | "detail"
+            | "logs"
+            | "split"
+            | "stack"
+            | "offline"
+            | "dropped"
+            | "syncing"
+            | "stale"
     ));
     let mut s = Workspace::default();
     fixture::open(&mut s, scene, !compact);
@@ -202,6 +212,13 @@ fn enter(rt: &mut Rt, step: &str) -> Result<(), String> {
         frame(rt);
         return Ok(());
     }
+    if step == "secondary+active-list" {
+        let (x, y) = target(rt, "active-list")?;
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        frame(rt);
+        return Ok(());
+    }
     if let Some(key) = step.strip_prefix("shift+") {
         assert!(matches!(key, "check-0" | "check-2" | "check-4" | "check-6"));
         let pos = target(rt, key)?;
@@ -223,6 +240,7 @@ fn enter(rt: &mut Rt, step: &str) -> Result<(), String> {
                 | "tree-search"
                 | "log-search"
                 | "picker-search"
+                | "group-search"
                 | "yaml-find"
                 | "topo-search"
                 | "shortcut-search"
@@ -329,6 +347,9 @@ fn facts(rt: &Rt) -> Map {
         "chooser":f.space.chooser,"selectionMode":s.manager.assign.as_deref().unwrap_or(""),
         "projects":f.argo.project_menu,"grouping":f.argo.group_menu,
         "shortcuts":s.shortcuts_open,"palette":s.commands.is_some(),
+        "paletteCategory":s.palette.category,"paletteScope":s.palette.clusters.join(","),
+        "paletteResults": if s.commands.is_some() {view::commands(s).len()} else {0},
+        "groupDraft":s.manager.name.text,"aliasDraft":s.manager.alias_text.text,
         "draft":if f.page == actions::Page::Chat {f.first.text.as_str()} else {""},
         "fixMode":format!("{:?}",f.fix_mode),
     }

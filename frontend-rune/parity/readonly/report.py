@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import sys
 from run import ROOT, OUT
+from badges import verify as verify_badges, interruptions
 
 HERE = Path(__file__).resolve().parent
 DEST = Path(sys.argv[1]) if len(sys.argv) > 1 else OUT / 'report'
@@ -75,7 +76,13 @@ paired = []
 expected_ids = [(width,r['scene'],r['id']) for width in (1440,900) for r in electron['results']]
 if expected_ids != [(r['width'],r['scene'],r['id']) for r in journeys]:
     raise SystemExit('Reference journeys changed. Recheck the ordered mapping.')
+badges = verify_badges(electron['results'], journeys, read(ROOT/'parity/fixture.json'))
+failures = interruptions(electron['results'], journeys)
+table('list-states.csv', ['Step', 'Rune width', 'Title', 'Description', 'Status banner', 'Rows retained', 'Header'], failures)
+table('badges.csv', ['Step', 'Rune width', 'Visible Pods', 'Number of badges', 'Matched resource counts'], badges)
 for left,right in zip(electron['results']*2, journeys, strict=True):
+    if (left.get('activation') == 'contextmenu') != right['key'].startswith('secondary+'):
+        raise SystemExit('Secondary button mismatch for ' + left['id'])
     if bool(left.get('shift')) != right['key'].startswith('shift+'):
         raise SystemExit('Shift modifier mismatch for ' + left['id'])
     paired.append((right['width'],left['id'],left['scene'],left['selector'],left['prop'],
@@ -107,6 +114,12 @@ def classify(key):
         return 'Only mounted disabled'
     if any(actual(r)==key and r['status']=='observed' for r in rr):
         return 'Click only'
+    # The member controls call PUT cluster-groups/order, DELETE cluster-aliases
+    # or the assignment endpoint directly. Only inspect the controls and drafts.
+    if key.startswith(('unassign-', 'reset-alias-')) or (
+        key.partition('-')[0] in ('up','down') and key.partition('-')[2].isdigit()
+    ):
+        return 'Excluded settings, edit or operation'
     if key in {'system','light','dark','reset-layout'}:
         return 'Excluded settings, edit or operation'
     if key.startswith(('pin-', 'context-toggle-', 'mcp-', 'argo-bulk-', 'argo-sync', 'argo-hard-', 'argo-refresh',
@@ -284,7 +297,7 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 </div>
 <h2>How to read the counts</h2>
 <p>Rune replayed {len(rr)//2} cases at 1440 × 900 in dark mode and 900 × 560 in light mode. {len(passes)} distinct keys passed in at least one route. The starting views contain {len(mounted_keys)} distinct keys. Of those, {len(verified_mounted)} have a verified transition. An additional {len(other_hits)} successful keys appear outside the starting inventory. Fixtures, widths and repeated rows contribute separate checks. Keys can repeat on different screens. Each transition starts from a fresh workspace, uses actual pointer events and verifies the state change.</p>
-<p>Electron replayed {ref['confirmedClicks']} clicks and {ref['confirmedPointerDownOnly']} pointer-down activations at 1440 × 900. Its isolated renderer blocked {safety['blockedReads']} reads, {safety['blockedContextSync']} MCP context updates and {safety['blockedStatusQueries']} batch health requests before transport. Rune ran without networking or subprocesses. No production or lab cluster was contacted.</p>
+<p>Electron replayed {ref['confirmedClicks']} clicks, {ref['confirmedPointerDownOnly']} pointer-down activations and {ref['confirmedSecondary']} context menus at 1440 × 900. Its isolated renderer blocked {safety['blockedReads']} reads, {safety['blockedContextSync']} MCP context updates and {safety['blockedStatusQueries']} batch health requests before transport. Rune ran without networking or subprocesses. No production or lab cluster was contacted.</p>
 <p>The independent button suites have different scopes. The continuous replay pairs the same tasks across both clients. Each captured reference frame has a corresponding Rune screenshot. Many individual steps have state assertions only. Neither covers every workflow, platform or data source.</p>
 <h2>Continuous journeys</h2>
 <p>Rune replayed {ref['journeys']} reference journeys twice, once in each layout. Each starts from fresh synthetic data. Later steps inherit state from every earlier step in that journey. Both clients passed their own assertions on {sequence_ok} of {len(paired)} paired rows. The compact run reuses the 1440-pixel Electron reference. These checks are separate from the independent button count.</p>
@@ -315,6 +328,10 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <p><strong>Source review</strong> · {len(components)} Electron files · {' · '.join(f'{v} {escape(k.lower())}' for k,v in sorted(review_counts.items()))}. <a href="components.csv">Open the component backlog</a>.{source_link}</p>
 <details {'' if review_counts['Missing'] else 'hidden'}><summary>Show the {review_counts['Missing']} files with missing workflows</summary><table><thead><tr><th>Electron source</th><th>Outstanding work</th></tr></thead><tbody>{missing}</tbody></table></details>
 <p>Partial files can also contain missing controls. The component report tracks each named renderer separately. No entire application workflow has been certified from these counts.</p>
+<h2>Sidebar counts and namespace selection</h2>
+<p>All {len(badges)} paired states matched the fixture and each other at the two Rune widths. They include {sum(r[3] for r in badges)} count badges across repeated views. The resource list changes from 13 Pods to 9 in shop and returns to 13. The sidebar stays at 13 for Pods and 7 for deployments. A known zero for secrets stays distinct from a missing count. <a href="badges.csv">Inspect counts by step</a></p>
+<h2>Disconnected and stale lists</h2>
+<p>Both clients showed the same title, message and 13 cached rows across {len(failures)} paired states. These cover service loss, a dropped stream, syncing, a failed watch and Retry now. On retry the header changes to 0 items, all 13 cached rows stay visible and the syncing notice appears after the quiet period. No live reconnect was attempted. <a href="list-states.csv">Inspect matched messages</a></p>
 <h2>Pointer replay results</h2>
 <p>{states['failed']} failed · {states['preexisting']} already true · {states['blocked']} blocked · {states['preserved']} focus checks with preserved content · {states['observed']} clicks without a verified transition · {states['disabled']} disabled-state checks without clicks.</p>
 <section {'hidden' if not unresolved else ''}><table><thead><tr><th>Route</th><th>Control</th><th>Width</th><th>Result</th><th>Expected or reason</th></tr></thead><tbody>{samples}</tbody></table></section>

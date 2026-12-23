@@ -1,4 +1,71 @@
 [
+  {"name": "quick", "scene": "picker", "steps": [
+    ["quick.one", "picker-search=demo-west", "choices=demo-west"],
+    ["quick.empty", "picker-search=404", "choices="],
+    ["quick.groups", "picker-tab-1", "tab=1"],
+    ["quick.available", "group-search=demo-west", "available=demo-west"],
+    ["quick.none", "group-search=404", "available="],
+    ["quick.reset", "picker-tab-0", "choiceCount=3"]
+  ]},
+  {"name": "members", "scene": "members", "steps": [
+    ["members.open", "picker-tab-1", "+open-demo-east"],
+    ["members.fold", "group-7", "-open-demo-east"],
+    ["members.empty", "group-8", "+group-placeholder-8"],
+    ["members.close", "group-8", "-group-placeholder-8"],
+    ["members.unfold", "group-7", "+open-demo-west"],
+    ["members.alias", "alias-demo-east", "aliasDraft=East lab"]
+  ]},
+  {"name": "rename", "scene": "members", "steps": [
+    ["rename.open", "picker-tab-1", "+group-7"],
+    ["rename.edit", "rename-7", "groupDraft=Engineering"]
+  ]},
+  {"name": "namespace", "scene": "pods", "steps": [
+    ["namespace.open", "namespace", "picker=Some(Namespace)"],
+    ["namespace.search", "picker-search=shop", "choices=All namespaces,shop"],
+    ["namespace.choose", "choice-shop", "ns=shop"],
+    ["namespace.reopen", "namespace", "picker=Some(Namespace)"],
+    ["namespace.all", "ns-choice-all", "ns="]
+  ]},
+  {"name": "palette", "scene": "pods", "steps": [
+    ["palette.open", "find", "+command-input"],
+    ["palette.query", "command-input=>compare", "+command-filter-Commands"],
+    ["palette.commands", "command-filter-Commands", "paletteCategory=Commands"],
+    ["palette.all", "command-filter-All", "paletteCategory=All"],
+    ["palette.contexts", "command-context", "+command-context-dropdown"],
+    ["palette.hide", "command-context", "-command-context-dropdown"]
+  ]},
+  {"name": "categories", "scene": "pods", "steps": [
+    ["categories.open", "find", "+command-input"],
+    ["categories.list", "command-input=>", "+command-filter-Network"],
+    ["categories.network", "command-filter-Network", "paletteResults=4"],
+    ["categories.all", "command-filter-All", "paletteCategory=All"]
+  ]},
+  {"name": "indexed", "scene": "pods", "steps": [
+    ["indexed.open", "find", "+command-input"],
+    ["indexed.query", "command-input=checkout", "paletteResults=2"],
+    ["indexed.contexts", "command-context", "+command-context-dropdown"],
+    ["indexed.east", "command-context-0", "paletteScope=demo-west,demo-east"],
+    ["indexed.reset", "command-context-all", "paletteScope="],
+    ["indexed.hide", "command-context", "-command-context-dropdown"]
+  ]},
+  {"name": "tabmenu", "scene": "pods", "steps": [
+    ["tabmenu.open", "secondary+active-list", "+tab-split-right"],
+    ["tabmenu.split", "tab-split-right", "panes=2"],
+    ["tabmenu.close", "list-1-close-pane", "panes=1"]
+  ]},
+  {"name": "offline", "scene": "offline", "steps": [
+    ["offline.collapse", "workloads", "-pods"]
+  ]},
+  {"name": "dropped", "scene": "dropped", "steps": [
+    ["dropped.collapse", "workloads", "-pods"]
+  ]},
+  {"name": "syncing", "scene": "syncing", "steps": [
+    ["syncing.collapse", "workloads", "-pods"]
+  ]},
+  {"name": "stale", "scene": "stale", "steps": [
+    ["stale.collapse", "workloads", "-pods"],
+    ["stale.retry", "retry-list-now", "-retry-list-now"]
+  ]},
   {"name": "groups", "scene": "picker", "steps": [
     ["groups.open", "picker-tab-1", "tab=1"],
     ["groups.form", "new-group", "+group-name"],

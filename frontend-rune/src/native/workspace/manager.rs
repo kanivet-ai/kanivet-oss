@@ -8,6 +8,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 #[path = "reconnect.rs"]
 mod reconnect;
 
+#[cfg(test)]
+#[path = "picker_tests.rs"]
+mod picker_tests;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Task {
     Groups,
@@ -53,6 +57,13 @@ enum LoginTarget {
 }
 
 #[derive(Default)]
+pub struct GroupDrag {
+    pub session: std::sync::Arc<()>,
+    pub source: Option<String>,
+    pub target: Option<u64>,
+}
+
+#[derive(Default)]
 pub struct Manager {
     pub pending: BTreeMap<u64, Task>,
     loaded: bool,
@@ -71,7 +82,8 @@ pub struct Manager {
     pub name: TextEdit,
     pub search: TextEdit,
     pub remove: Option<u64>,
-    pub collapsed: BTreeSet<u64>,
+    pub group_expansion: BTreeMap<u64, bool>,
+    pub group_drag: GroupDrag,
     pub assign: Option<String>,
     pub alias: Option<String>,
     pub alias_text: TextEdit,
@@ -160,17 +172,16 @@ pub struct ContextName<'a> {
     pub name: &'a str,
     pub region: &'a str,
 }
+fn virtual_context(context: &str) -> Option<(&str, &str)> {
+    let (parent, name) = context.strip_prefix("vcluster:")?.rsplit_once(':')?;
+    let (host, ns) = parent.rsplit_once(':')?;
+    (!host.is_empty() && !ns.is_empty() && !name.is_empty()).then_some((host, name))
+}
 impl Manager {
     // Match parseClusterName in the Electron renderer. Display names must never
     // be used as kubeconfig identities (two accounts may share the same name).
     pub fn parse<'a>(&'a self, context: &'a str) -> ContextName<'a> {
-        if let Some(raw) = context.strip_prefix("vcluster:")
-            && let Some((parent, name)) = raw.rsplit_once(':')
-            && let Some((host, ns)) = parent.rsplit_once(':')
-            && !host.is_empty()
-            && !ns.is_empty()
-            && !name.is_empty()
-        {
+        if let Some((_, name)) = virtual_context(context) {
             return ContextName {
                 provider: "vcluster",
                 name,
@@ -231,6 +242,52 @@ impl Manager {
             .iter()
             .find(|r| r["id"] == id)
             .map_or("", |r| val(r, "name"))
+    }
+    // Quick Find intentionally shows the short name. Manage Groups expands
+    // a virtual context to its host and guest unless the user supplied an alias.
+    pub fn member_name(&self, context: &str) -> String {
+        if let Some(alias) = self.aliases[context].as_str().filter(|v| !v.is_empty()) {
+            return alias.to_owned();
+        }
+        if let Some((host, name)) = virtual_context(context) {
+            return format!("{} › {name}", self.parse(host).name);
+        }
+        self.parse(context).name.to_owned()
+    }
+    pub fn member_metadata<'a>(&'a self, context: &'a str) -> (&'a str, &'a str) {
+        let parsed = self.parse(context);
+        let status = self.status(context);
+        let provider = val(status, "provider");
+        let region = val(status, "region");
+        (
+            if PROVIDERS.contains(&provider) {
+                provider
+            } else {
+                parsed.provider
+            },
+            if region.is_empty() {
+                parsed.region
+            } else {
+                region
+            },
+        )
+    }
+    pub fn member_has_alias(&self, context: &str) -> bool {
+        self.aliases[context].as_str().is_some_and(|alias| {
+            !alias.is_empty() && alias != context && alias != self.parse(context).name
+        })
+    }
+    fn clear_group_view(&mut self) {
+        self.cluster_click = None;
+        self.group_drag = GroupDrag::default();
+        self.search = TextEdit::default();
+        self.edit = None;
+        self.name = TextEdit::default();
+        self.alias = None;
+        self.alias_text = TextEdit::default();
+        self.remove = None;
+        self.assign = None;
+        self.group_expansion.clear();
     }
     pub fn status(&self, context: &str) -> &Value {
         &self.statuses[context]
@@ -421,6 +478,7 @@ impl Manager {
     }
 
     pub fn reset(&mut self) {
+        self.clear_group_view();
         if self.busy() {
             self.error = "Backend restarted. Refresh to check the operation.".into();
         }
@@ -556,15 +614,20 @@ impl Manager {
         req
     }
 }
+pub struct QuickRow {
+    pub context: String,
+    // Render disabled results in their normal position while skipping them
+    // during keyboard navigation and never treating one as the active row.
+    pub choice: Option<usize>,
+}
 impl Workspace {
-    pub fn quick_choices(&self) -> Vec<String> {
+    pub fn quick_rows(&self) -> Vec<QuickRow> {
         let q = self.desk.filter.text.to_lowercase();
         let m = &self.manager;
         let mut choices: Vec<_> = self
             .desk
             .clusters
             .iter()
-            .filter(|name| !m.context_disabled(name))
             .filter(|name| {
                 q.is_empty()
                     || name.to_lowercase().contains(&q)
@@ -577,7 +640,27 @@ impl Workspace {
             let healthy = self.connected(name) == Some(true);
             (!opened, !healthy, m.sort_name(name).to_lowercase())
         });
-        choices.into_iter().cloned().collect()
+        let mut next = 0;
+        choices
+            .into_iter()
+            .map(|name| {
+                let choice = (!m.context_disabled(name)).then(|| {
+                    let index = next;
+                    next += 1;
+                    index
+                });
+                QuickRow {
+                    context: name.clone(),
+                    choice,
+                }
+            })
+            .collect()
+    }
+    pub fn quick_choices(&self) -> Vec<String> {
+        self.quick_rows()
+            .into_iter()
+            .filter_map(|row| row.choice.map(|_| row.context))
+            .collect()
     }
     pub fn connected(&self, name: &str) -> Option<bool> {
         if self.manager.context_disabled(name) {
@@ -668,7 +751,11 @@ impl Workspace {
 
     pub fn open_member(&mut self, context: &str) {
         self.cancel_cluster_click();
-        if self.manager.context_disabled(context) {
+        if self.desk.picker != Some(Picker::Cluster)
+            || self.picker_page != 1
+            || self.manager.context_disabled(context)
+            || !self.desk.clusters.iter().any(|name| name == context)
+        {
             return;
         }
         self.picker_page = 0;
@@ -683,7 +770,7 @@ impl Workspace {
         }
         m.edit = None;
         m.alias = Some(context.to_owned());
-        m.alias_text = TextEdit::new(m.caption(context));
+        m.alias_text = TextEdit::new(m.member_name(context));
         m.alias_text.set_selection(0, m.alias_text.text.len());
     }
 
@@ -707,26 +794,43 @@ impl Workspace {
 
     pub fn reopen_find(&mut self) {
         self.cancel_cluster_click();
-        self.manager.search = TextEdit::default();
-        self.manager.edit = None;
-        self.manager.remove = None;
-        self.manager.assign = None;
-        self.manager.alias = None;
+        self.manager.clear_group_view();
         self.highlight = 0;
         self.manager.keyboard(false);
         self.desk.filter = TextEdit::default();
         self.manager.last_status = None;
+        self.load_picker_data();
+    }
+    fn load_picker_data(&mut self) {
         if !self.demo && self.desk.ready && self.desk.tx.is_some() {
             self.load_groups();
-            self.read_picker(Metadata, "clusters");
+            // The mounted tab needs a full list, including any contexts added
+            // or removed since the service announced its initial inventory.
+            self.manager
+                .pending
+                .retain(|_, task| !matches!(task, Metadata));
+            self.read_picker(Contexts, "clusters");
             self.cached_statuses();
         }
     }
+    pub fn cancel_alias(&mut self) {
+        self.manager.alias = None;
+        self.manager.alias_text = TextEdit::default();
+    }
+    pub fn cancel_group_name(&mut self) {
+        self.manager.edit = None;
+        self.manager.name = TextEdit::default();
+    }
     pub fn cancel_group_edit(&mut self) -> bool {
-        self.manager.alias.take().is_some()
-            || self.manager.edit.take().is_some()
-            || self.manager.assign.take().is_some()
-            || self.manager.remove.take().is_some()
+        if self.manager.alias.is_some() {
+            self.cancel_alias();
+            return true;
+        }
+        if self.manager.edit.is_some() {
+            self.cancel_group_name();
+            return true;
+        }
+        self.manager.assign.take().is_some() || self.manager.remove.take().is_some()
     }
     pub fn close_picker(&mut self) {
         self.cancel_cluster_click();
@@ -740,13 +844,19 @@ impl Workspace {
         self.manager.portal_menu = None;
     }
     pub fn picker_tab(&mut self, page: usize) {
+        // React preserves the mounted tab on repeated activation. In particular,
+        // re-clicking the cloud tab must not cause another provider refresh.
+        if page == self.picker_page || page > 2 {
+            return;
+        }
         self.cancel_cluster_click();
         self.manager.region_choice = None;
         self.manager.role_choice = None;
-        if self.picker_page != page {
-            self.stop_discovery();
+        self.stop_discovery();
+        if self.picker_page == 1 || page == 1 {
+            self.manager.clear_group_view();
         }
-        if page == 2 && self.picker_page != page {
+        if page == 2 {
             // CloudDiscovery remounts on tab entry. Preserve cached results and
             // pending browser logins, never carry scope choices across visits.
             let m = &mut self.manager;
@@ -774,7 +884,7 @@ impl Workspace {
         self.manager.error.clear();
         self.manager.importing = None;
         match page {
-            1 => self.load_groups(),
+            1 => self.load_picker_data(),
             2 => self.cloud_load(),
             _ => self.reopen_find(),
         }
@@ -782,7 +892,12 @@ impl Workspace {
     pub fn sync_groups(&mut self) {
         if !self.demo && self.desk.tx.is_some() && self.desk.ready && !self.manager.loaded {
             self.load_groups();
-            self.read_picker(Metadata, "clusters");
+            let task = if self.desk.picker == Some(Picker::Cluster) {
+                Contexts
+            } else {
+                Metadata
+            };
+            self.read_picker(task, "clusters");
             self.cached_statuses();
         }
     }
@@ -870,7 +985,13 @@ impl Workspace {
         )
     }
     pub fn assign_group(&mut self, cluster: &str, id: u64) {
-        if !self.desk.clusters.iter().any(|c| c == cluster) {
+        if !self.desk.clusters.iter().any(|c| c == cluster)
+            || (id != 0 && !self.manager.groups.iter().any(|g| g["id"] == id))
+        {
+            return;
+        }
+        if self.manager.group(cluster) == id {
+            self.manager.assign = None;
             return;
         }
         if id == 0 {
@@ -894,7 +1015,10 @@ impl Workspace {
         let alias = self.manager.alias_text.text.trim();
         // Empty edits are cancelled. Reset is explicit or performed by restoring
         // the original display name, with the full context retained as the key.
-        if alias.is_empty() || alias == self.manager.caption(&name) {
+        if alias.is_empty()
+            || !self.desk.clusters.contains(&name)
+            || alias == self.manager.member_name(&name)
+        {
             self.manager.alias = None;
             return;
         }
@@ -1279,6 +1403,75 @@ impl Workspace {
             self.picker_tab(1)
         }
     }
+    fn picker_inventory(&mut self, value: &Value, full: bool) {
+        let Some(rows) = value["clusters"].as_array() else {
+            return;
+        };
+        // A malformed list must not wipe existing identities or lift a
+        // disabled-context preference. Empty lists, however, are valid.
+        let mut names = Vec::with_capacity(rows.len());
+        for row in rows {
+            let Some(name) = row["name"].as_str().filter(|n| !n.is_empty()) else {
+                return;
+            };
+            names.push(name.to_owned());
+        }
+        let m = &mut self.manager;
+        let mut changed = false;
+        if full {
+            m.pending.retain(|_, task| !matches!(task, Metadata));
+            m.kubeconfigs.clear();
+            m.providers.clear();
+        }
+        for (row, name) in rows.iter().zip(&names) {
+            let disabled = row["disabled"] == true;
+            if m.context_disabled(name) != disabled {
+                changed = true;
+                if let Some(statuses) = m.statuses.as_object_mut() {
+                    statuses.remove(name);
+                }
+            }
+            if disabled {
+                m.disabled_contexts.insert(name.clone());
+            } else {
+                m.disabled_contexts.remove(name);
+            }
+            if let Some(path) = row["kubeconfig"].as_str() {
+                m.kubeconfigs.insert(name.clone(), path.to_owned());
+            }
+            if let Some(provider) = row["provider"].as_str() {
+                m.providers.insert(name.clone(), provider.to_owned());
+            }
+        }
+        if full {
+            names.sort();
+            names.dedup();
+            changed |= self.desk.clusters != names;
+            self.desk.clusters = names;
+            let present = |name: &String| self.desk.clusters.binary_search(name).is_ok();
+            m.disabled_contexts.retain(present);
+            if let Some(statuses) = m.statuses.as_object_mut() {
+                statuses.retain(|name, _| present(name));
+            }
+            if m.alias.as_ref().is_some_and(|name| !present(name)) {
+                m.alias = None;
+                m.alias_text = TextEdit::default();
+            }
+            if m.assign.as_ref().is_some_and(|name| !present(name)) {
+                m.assign = None;
+            }
+        }
+        if changed {
+            m.cluster_click = None;
+            m.group_drag = GroupDrag::default();
+            m.pending
+                .retain(|_, t| !matches!(t, Statuses | CurrentStatus(_)));
+            m.last_status = None;
+            m.last_current_status = None;
+            self.cached_statuses();
+        }
+    }
+
     pub fn managed(&mut self, t: Task, res: Response) {
         let m = &mut self.manager;
         let v = match res {
@@ -1309,56 +1502,42 @@ impl Workspace {
                 return;
             }
         };
+        if matches!(t, Groups | Assignments | Contexts | Change) {
+            m.group_drag = GroupDrag::default();
+        }
+        let picker_data = matches!(
+            t,
+            Groups
+                | Assignments
+                | Aliases
+                | Statuses
+                | CurrentStatus(_)
+                | SetDisabled(_, _)
+                | Contexts
+                | Metadata
+        );
         match t {
-            Groups => m.groups = list(&v, "groups").to_vec(),
+            Groups => {
+                m.groups = list(&v, "groups").to_vec();
+                let present = |id| m.groups.iter().any(|g| g["id"] == id);
+                m.group_expansion.retain(|id, _| present(*id));
+                if m.edit.is_some_and(|id| id != 0 && !present(id)) {
+                    m.edit = None;
+                    m.name = TextEdit::default();
+                }
+                if m.remove.is_some_and(|id| !present(id)) {
+                    m.remove = None;
+                }
+            }
             Assignments => m.assigned = v["assignments"].clone(),
             Aliases => m.aliases = v["aliases"].clone(),
             Statuses => m.cached_response(&v, None),
             CurrentStatus(name) => m.cached_response(&v, Some(&name)),
             ManualLogin(name) => self.context_result(&name, None, Ok(v)),
             SetDisabled(name, off) => self.context_result(&name, Some(off), Ok(v)),
-            Contexts | Metadata => {
-                m.initial_disabled(
-                    list(&v, "clusters")
-                        .iter()
-                        .filter(|r| r["disabled"] == true)
-                        .filter_map(|r| r["name"].as_str().map(str::to_owned))
-                        .collect(),
-                );
-                m.kubeconfigs = list(&v, "clusters")
-                    .iter()
-                    .filter_map(|r| {
-                        Some((
-                            r["name"].as_str()?.to_owned(),
-                            r["kubeconfig"].as_str()?.to_owned(),
-                        ))
-                    })
-                    .collect();
-                m.providers = list(&v, "clusters")
-                    .iter()
-                    .filter_map(|r| {
-                        Some((
-                            r["name"].as_str()?.to_owned(),
-                            r["provider"].as_str()?.to_owned(),
-                        ))
-                    })
-                    .collect();
-                if t == Metadata {
-                    return;
-                }
-                m.pending.retain(|_, a| !matches!(a, Metadata | Statuses));
-                self.desk.clusters = list(&v, "clusters")
-                    .iter()
-                    .filter_map(|r| r["name"].as_str().map(str::to_owned))
-                    .collect();
-                self.desk.clusters.sort();
-                self.desk.clusters.dedup();
-                self.highlight = 0;
-                m.last_status = None;
-                m.statuses = Value::Null;
-                self.cached_statuses();
-            }
+            Contexts | Metadata => self.picker_inventory(&v, t == Contexts),
             Change => {
+                m.group_expansion.clear();
                 m.alias = None;
                 m.remove = None;
                 m.edit = None;
@@ -1547,6 +1726,15 @@ impl Workspace {
                     }
                 }
             }
+        }
+        if picker_data
+            && self.desk.picker == Some(Picker::Cluster)
+            && self.picker_page == 0
+            && self.highlight != 0
+        {
+            self.highlight = self
+                .highlight
+                .min(self.quick_choices().len().saturating_sub(1));
         }
     }
 }

@@ -235,6 +235,41 @@ impl Workspace {
         };
         self.add_image_tab(tab)
     }
+    // A reference typed into the palette has no Pod or template pull context.
+    // Called only on explicit selection, never while filtering suggestions.
+    pub fn inspect_image_reference(&mut self, reference: &str) {
+        let cluster = &self.desk.current().cluster;
+        if cluster.is_empty()
+            || reference.is_empty()
+            || reference.len() > 1024
+            || reference
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control())
+        {
+            return;
+        }
+        if let Some(id) = self
+            .grid
+            .images
+            .values()
+            .find(|t| {
+                t.reference == reference
+                    && t.cluster == *cluster
+                    && t.pod.is_empty()
+                    && t.template.is_none()
+            })
+            .map(|t| t.id)
+        {
+            self.focus_image(id);
+            return;
+        }
+        self.add_image_tab(ImageTab {
+            pane: self.grid.focus,
+            reference: reference.to_owned(),
+            cluster: cluster.clone(),
+            ..Default::default()
+        });
+    }
     fn add_image_tab(&mut self, mut tab: ImageTab) {
         self.operation_id += 1;
         let id = self.operation_id;

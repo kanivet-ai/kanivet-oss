@@ -173,6 +173,7 @@ function renderer() {
   };
   let clicked = false,
     pressed = false,
+    contextMenu = false,
     armed = null;
   const effects = [];
   const deny = () => {
@@ -192,7 +193,7 @@ function renderer() {
       },
       true,
     );
-  for (const name of ['pointerdown', 'mousedown', 'mouseup', 'pointerup', 'click']) {
+  for (const name of ['pointerdown', 'mousedown', 'mouseup', 'pointerup', 'click', 'contextmenu']) {
     window.addEventListener(
       name,
       (e) => {
@@ -208,6 +209,7 @@ function renderer() {
           e.stopImmediatePropagation();
           return;
         }
+        if (name === 'contextmenu' && e.button === 2) contextMenu = true;
         if (name === 'click') clicked = true;
         if (name === 'pointerdown') pressed = true;
       },
@@ -264,6 +266,7 @@ function renderer() {
       return { blocked: 'not hittable', label: label(e) };
     clicked = false;
     pressed = false;
+    contextMenu = false;
     armed = e;
     if (action.check[1] === 'preserve-tab') {
       // Only a second close in the one-pane Pods fixture is safe here.
@@ -292,6 +295,7 @@ function renderer() {
     effects,
     clicked: () => clicked,
     pressed: () => pressed,
+    contextMenu: () => contextMenu,
     disarm: () => {
       armed = null;
     },
@@ -370,14 +374,16 @@ async function play(route) {
         assert.match(step.id, /^selection\.(forward|backward)$/);
         row.shift = true;
       }
+      const secondary = step.activation === 'contextmenu';
+      if (secondary) assert.equal(id, 'tabmenu.open');
       for (const type of ['mouseDown', 'mouseUp'])
-        wc.sendInputEvent({ type, x, y, button: 'left', clickCount: 1,
+        wc.sendInputEvent({ type, x, y, button: secondary ? 'right' : 'left', clickCount: 1,
           ...(step.shift ? { modifiers: ['shift'] } : {}) });
       await sleep(78);
       row.clicked = await call('clicked');
       row.pressed = await call('pressed');
       row.activation = step.activation || 'click';
-      row.activated = row.clicked || (step.activation === 'pointerdown' && row.pressed);
+      row.activated = secondary ? await call('contextMenu') : row.clicked || (step.activation === 'pointerdown' && row.pressed);
       await call('disarm');
       if (row.clicked && step.type) await wc.insertText(step.type);
       for (let i = 0; i < 30; i++) {
@@ -395,6 +401,38 @@ async function play(route) {
         predecessor = id;
         console.log('failed', id, row.reason, row.observed, 'expected', expected);
       }
+      if (['offline', 'dropped', 'syncing', 'stale'].includes(scope)) {
+        // React reserves the banner height first. Wait through its 500 ms
+        // quiet period and 150 ms fade before sampling the visible state.
+        if (id === 'stale.retry' || scope === 'syncing') await sleep(740);
+        row.interruption = await wc.executeJavaScript(`(() => {
+          const read = sel => document.querySelector(sel)?.textContent?.trim() || '';
+          const strip = document.querySelector('.list-freshness-banner');
+          if (strip && !strip.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))
+            throw Error('List banner did not finish appearing');
+          return {
+            header: read('.resource-controls .item-count'),
+            title: read('.disconnected-overlay-title'),
+            description: read('.disconnected-overlay-message'),
+            freshness: read('.list-freshness-text'),
+            rows: document.querySelectorAll('tr.resource-row').length
+          };
+        })()`);
+      }
+      if (scope === 'tree' || scope === 'namespace') {
+        // Read the labels and counts from painted nodes. A selected list's row count
+        // is separate from the cluster total shown beside its resource kind.
+        row.sidebar = await wc.executeJavaScript(`(() => {
+          const badges = [...document.querySelectorAll('.tree-node-count')].filter(e =>
+            e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
+          return badges.map(e => ({
+            name: e.closest('.tree-node-content').querySelector('.tree-node-label').textContent.trim(),
+            count: e.textContent.trim(),
+          }));
+        })()`);
+        if (scope === 'namespace')
+          row.visibleRows = await wc.executeJavaScript("document.querySelectorAll('tr.resource-row').length");
+      }
       const effects = await wc.executeJavaScript('window.__probe.effects');
       if (effects.length || isolation.rejectedEffects.length !== effectsBefore)
         throw Error('blocked side effect in ' + id + ': ' + effects);
@@ -403,6 +441,26 @@ async function play(route) {
         step === actions.at(-1) ||
         row.status !== 'passed' ||
         [
+          'stale.collapse',
+          'quick.one',
+          'quick.empty',
+          'quick.available',
+          'quick.none',
+          'namespace.open',
+          'namespace.search',
+          'namespace.choose',
+          'namespace.reopen',
+          'members.open',
+          'members.empty',
+          'categories.list',
+          'categories.network',
+          'indexed.query',
+          'indexed.east',
+          'tabmenu.open',
+          'tabmenu.split',
+          'palette.query',
+          'palette.commands',
+          'palette.contexts',
           'compare.open',
           'baseline.choose',
           'compare.inline',
@@ -480,7 +538,8 @@ app
       blocked: results.filter((x) => x.status === 'blocked').length,
       confirmedClicks: results.filter((x) => x.clicked).length,
       distinctTargets: new Set(results.filter((x) => x.activated).map((x) => x.selector)).size,
-      confirmedPointerDownOnly: results.filter((x) => x.activated && !x.clicked).length,
+      confirmedPointerDownOnly: results.filter((x) => x.activated && !x.clicked && x.activation === 'pointerdown').length,
+      confirmedSecondary: results.filter((x) => x.activated && x.activation === 'contextmenu').length,
       journeys: inventory.length,
     };
     console.log(summary, isolation);

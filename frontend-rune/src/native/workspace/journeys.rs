@@ -13,6 +13,21 @@ fn state(rt: &Rt) -> Snapshot {
     );
     snap.facts
         .insert("visible".into(), s.visible().len().to_string());
+    if s.desk.picker.is_some() {
+        let options = s.options();
+        snap.facts.insert("choices".into(), options.join(","));
+        snap.facts
+            .insert("choiceCount".into(), options.len().to_string());
+        if s.picker_page == 1 {
+            let names = snap
+                .keys
+                .iter()
+                .filter_map(|k| k.strip_prefix("open-demo-"))
+                .map(|k| format!("demo-{k}"))
+                .collect::<Vec<_>>();
+            snap.facts.insert("available".into(), names.join(","));
+        }
+    }
     if s.panel.network.picker.is_some() {
         snap.facts.insert(
             "netChoices".into(),
@@ -117,6 +132,11 @@ fn continuous() {
                 } else {
                     actions.iter().try_for_each(|a| enter(&mut rt, a)).err()
                 };
+                if matches!(id, "stale.retry" | "syncing.collapse") {
+                    for _ in 0..60 {
+                        rt.frame(1. / 60.);
+                    }
+                }
                 let mut after = state(&rt);
                 if let Some((saved, watch)) = prior_tab {
                     let kept = rt.state.grid.active() == Some(0)
@@ -138,7 +158,38 @@ fn continuous() {
                 } else {
                     "passed"
                 };
-                let row = json!({"id":id,"actions":actions,"width":if compact{900}else{1440},"scene":scene,"key":key,"status":status,"before":outcome(&before,rule),"observed":outcome(&after,rule),"expected":rule,"error":error});
+                let mut row = json!({"id":id,"actions":actions,"width":if compact{900}else{1440},"scene":scene,"key":key,"status":status,"before":outcome(&before,rule),"observed":outcome(&after,rule),"expected":rule,"error":error});
+                if matches!(scope, "offline" | "dropped" | "syncing" | "stale") {
+                    let text = |key| {
+                        after
+                            .facts
+                            .get(&format!("text:{key}"))
+                            .cloned()
+                            .unwrap_or_default()
+                    };
+                    row["interruption"] = json!({
+                        "header":text("list-item-count"),
+                        "title":text("connection-title"),
+                        "description":text("connection-description"),
+                        "freshness":text("freshness-description"),
+                        "rows":rt.state.visible().len(),
+                    });
+                }
+                if matches!(scope, "namespace" | "tree") {
+                    let badges = after
+                        .facts
+                        .iter()
+                        .filter_map(|(k, v)| {
+                            let name = k.strip_prefix("text:sidebar-count-")?;
+                            let name = name.strip_prefix("cluster-").unwrap_or(name);
+                            Some(json!({"name": name, "count": v}))
+                        })
+                        .collect::<Vec<_>>();
+                    row["sidebar"] = json!(badges);
+                    if scope == "namespace" {
+                        row["visibleRows"] = json!(rt.state.visible().len());
+                    }
+                }
                 if status != "passed" {
                     println!("Mismatch {row}")
                 }

@@ -377,7 +377,13 @@ impl Workspace {
             panel.target = Value::Null;
         }
         if page == Access && !panel.target.is_null() {
-            panel.section = "subject".into();
+            match val(&panel.target, "paletteSection") {
+                section @ ("who-can" | "self" | "subjects" | "risks") => {
+                    panel.section = section.to_owned();
+                    panel.target = Value::Null;
+                }
+                _ => panel.section = "subject".into(),
+            }
         }
         if page == Network {
             crate::inspection::network::prefill(&mut panel);
@@ -1038,7 +1044,7 @@ impl Workspace {
         self.dispatch(Stage::Port, path, Some(body))
     }
     pub fn panel_response(&mut self, id: u64, res: Response) {
-        if self.topology_picker_response(id, &res) {
+        if self.palette_response(id, &res) || self.topology_picker_response(id, &res) {
             return;
         }
         if self.panel.page == Appearance && self.panel.updates.state == updates::State::Checking(id)

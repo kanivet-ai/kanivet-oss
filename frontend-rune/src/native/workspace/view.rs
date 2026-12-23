@@ -508,117 +508,28 @@ fn titlebar(s: &Workspace, p: P, w: f32) -> El {
     bar
 }
 #[path = "commands.rs"]
-mod palette;
+pub(super) mod palette;
+#[cfg(test)]
 pub(super) use palette::commands;
 #[path = "tree.rs"]
 mod tree;
 use tree::sidebar;
-fn ns_menu(s: &Workspace, p: P, w: f32, h: f32, x: f32, cw: f32, y: f32) -> El {
-    let id = s.grid.active().unwrap_or(0);
-    let d = s.list(id);
-    let names = Rc::new(s.options());
-    let n = names.len();
-    let selected = s.highlight.min(n.saturating_sub(1));
-    let width = if cw > 450. { 187. } else { 161. };
-    let input = field(
-        &s.desk.filter,
-        "picker-search",
-        if d.current().ns.is_empty() {
-            "All namespaces"
-        } else {
-            &d.current().ns
-        },
-        p,
-        28.,
-    )
-    .on_mount_any(|tx| tx.focus("picker-search", false))
-    .on_edit(|s: &mut Workspace| {
-        s.highlight = 1;
-        &mut s.desk.filter
-    })
-    .on_submit(move |s: &mut Workspace, _| {
-        if let Some(v) = s.options().get(selected) {
-            s.choose(v)
-        }
-    });
-    let ids = names.clone();
-    let content = col()
-        .w_full()
-        .growth(rune::GrowthSpec::default())
-        .virtual_rows(
-            n,
-            30.,
-            move |_: &Workspace, n| format!("choice-{}", ids[n]).into(),
-            move |s: &Workspace, idx| {
-                let v = names[idx].clone();
-                let checked = if idx == 0 {
-                    s.list(id).current().ns.is_empty()
-                } else {
-                    v == s.list(id).current().ns
-                };
-                let active = idx == selected && !checked;
-                let fg = if active { WHITE } else { p.fg };
-                let mut b = area("ns-option", &v, p)
-                    .w_full()
-                    .h(30.)
-                    .px(10.)
-                    .fill(if active { p.blue } else { CLEAR })
-                    .child(label(&v, 13., if checked { 500. } else { 400. }, fg))
-                    .child(space());
-                if checked {
-                    b = b.child(label("✓", 12., 500., fg))
-                }
-                b.on_press(move |s: &mut Workspace| s.choose(&v))
-            },
-        );
-    el().absolute(0., 0.)
-        .size(w, h)
-        .on_background_press(|s: &mut Workspace| s.desk.picker = None)
-        .child(
-            col()
-                .key("namespaces")
-                .absolute(x.min(w - 184.), y.min(h - 100.))
-                .gap(4.)
-                .role("dialog")
-                .modal(true, |s: &mut Workspace| s.desk.picker = None)
-                .child(
-                    row()
-                        .w(width)
-                        .h(28.)
-                        .radius(7.)
-                        .fill(p.card)
-                        .border(2., p.blue)
-                        .px(10.)
-                        .child(input),
-                )
-                .child(
-                    col()
-                        .w(width.max(180.))
-                        .h((n as f32 * 30. + 10.).min(300.))
-                        .padding(5.)
-                        .fill(p.win)
-                        .shadow(8., 22., Color::BLACK.alpha(0.26))
-                        .radius(10.)
-                        .child(
-                            fill()
-                                .key(format!("ns-choices-{}", s.desk.filter.text))
-                                .scroll(ScrollSpec {
-                                    stick_bottom: false,
-                                })
-                                .child(content),
-                        ),
-                ),
-        )
-}
+#[path = "namespace.rs"]
+mod namespace;
 fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
     let d = &s.desk;
 
     let choices = if s.picker_page == 0 {
-        s.options()
+        s.quick_rows()
     } else {
         Vec::new()
     };
-    let selected = s.highlight.min(choices.len().saturating_sub(1));
+    let last = choices
+        .iter()
+        .rev()
+        .find_map(|row| row.choice)
+        .unwrap_or_default();
+    let selected = s.highlight.min(last);
     let compact = width <= 900.;
     let mw = if compact {
         width
@@ -641,6 +552,18 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
             .center()
             .radius(5.)
             .fill(if idx == s.picker_page { p.card } else { CLEAR })
+            .box_shadow(tab_shadow(idx == s.picker_page, p))
+            .box_shadow(rune::Shadow {
+                spread: 0.5,
+                color: if idx != s.picker_page {
+                    CLEAR
+                } else if p.dark {
+                    WHITE.alpha(0.08)
+                } else {
+                    Color::BLACK.alpha(0.05)
+                },
+                ..Default::default()
+            })
             .hover(CLEAR)
             .child(label(
                 label_str,
@@ -651,11 +574,8 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
         tabs = tabs.child(b.on_press(move |s: &mut Workspace| s.picker_tab(idx)))
     }
     let input = field(&d.filter, "picker-search", "Search clusters...", p, 32.)
-        .on_edit(|s: &mut Workspace| {
-            s.highlight = 0;
-            s.manager.keyboard(true);
-            &mut s.desk.filter
-        })
+        .on_input_change(|s: &mut Workspace, _| s.highlight = 0)
+        .on_edit(|s: &mut Workspace| &mut s.desk.filter)
         .on_mount_any(|tx| tx.focus("picker-search", false))
         .on_submit(move |s: &mut Workspace, _| {
             let v = s.options();
@@ -803,7 +723,7 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
             && let Some(previous) = &s.previous_session
         {
             let name = previous["active"].as_str().unwrap_or_default();
-            if d.clusters.iter().any(|c| c == name) {
+            if d.clusters.iter().any(|c| c == name) && !s.manager.context_disabled(name) {
                 sheet = sheet.child(
                     area("restore-session", "Restore previous workspace", p)
                         .w_full()
@@ -829,8 +749,8 @@ fn modal(s: &Workspace, p: P, width: f32, height: f32) -> El {
                 .virtual_rows(
                     keys.len(),
                     44.,
-                    move |_: &Workspace, n| format!("choice-{}", keys[n]).into(),
-                    move |s: &Workspace, n| picker::choice(s, &vals[n], n, selected, p),
+                    move |_: &Workspace, n| format!("choice-{}", keys[n].context).into(),
+                    move |s: &Workspace, n| picker::choice(s, &vals[n], selected, p),
                 );
             sheet = sheet.child(
                 fill().px(10.).pt(8.).pb(10.).child(
@@ -917,14 +837,13 @@ fn selection_tools(count: usize, id: Id, p: P, open: bool) -> El {
 }
 fn controls(s: &Workspace, p: P, w: f32, n: usize, id: Id) -> El {
     let t = s.list(id).current();
-    let shown = n;
-    let n = s.list(id).inventory.visible.len();
-    let filtered = s.filter(id).is_some_and(|f| !f.query.text.is_empty());
-    let name = if t.ns.is_empty() {
-        "All namespaces"
+    let inventory = &s.list(id).inventory;
+    let (shown, n) = if inventory.awaiting_replacement {
+        (0, 0)
     } else {
-        t.ns.as_str()
+        (n, inventory.visible.len())
     };
+    let filtered = s.filter(id).is_some_and(|f| !f.query.text.is_empty());
     let query = field(
         s.filter(id)
             .map(|f| &f.query)
@@ -955,7 +874,7 @@ fn controls(s: &Workspace, p: P, w: f32, n: usize, id: Id) -> El {
         return compact.child(search(query, p, 28.).grow(1.).min_w(0.));
     }
     let squeeze = (588. - w).max(0.);
-    let ns_width = (186. - 0.85 * squeeze).max(160.);
+    let ns_width = namespace::width(w);
     let mut r = row()
         .key(key_in(id, "controls"))
         .size(w, 39.)
@@ -964,47 +883,19 @@ fn controls(s: &Workspace, p: P, w: f32, n: usize, id: Id) -> El {
         .gap(10.)
         .clip_rounded(0.);
     if t.kind.namespaced() {
-        r = r.child(
-            row()
-                .center_y()
-                .gap(8.)
-                .child(
-                    text("Namespaces:")
-                        .font(TextStyle::new(12., 400.).lh(18.))
-                        .color(p.sub)
-                        .w(76.46875),
-                )
-                .child(
-                    area(key_in(id, "namespace"), "Namespaces", p)
-                        .h(28.)
-                        .w(ns_width)
-                        .pl(11.)
-                        .pr(5.)
-                        .fill(p.card)
-                        .border(1., p.line)
-                        .child(label(name, 12.5, 500., p.fg).grow(1.))
-                        .child(
-                            el().size(18., 18.)
-                                .center()
-                                .radius(5.)
-                                .fill(p.blue)
-                                .child(pic(&i::DOWN, 12., WHITE)),
-                        )
-                        .on_press(move |s: &mut Workspace| {
-                            s.grid.focus_list(id);
-                            s.pick(Picker::Namespace)
-                        }),
-                ),
-        );
+        r = r.child(namespace::trigger(s, id, p, ns_width));
     }
+    let unit = if n == 1 { "item" } else { "items" };
     r = r.child(if squeeze > 0. {
         col()
             .w((w - 364.5 - ns_width).clamp(30., 47.5))
             .gap(3.)
             .child(label(n.to_string(), 11.5, 400., p.sub))
-            .child(label("items", 11.5, 400., p.sub))
+            .child(label(unit, 11.5, 400., p.sub))
     } else {
-        label(format!("{n} items"), 11.5, 400., p.sub).min_w(47.53125)
+        label(format!("{n} {unit}"), 11.5, 400., p.sub)
+            .key(key_in(id, "list-item-count"))
+            .min_w(47.53125)
     });
     if selected > 0 {
         r = r.child(selection_tools(selected, id, p, open));
@@ -1465,13 +1356,21 @@ fn table(s: &Workspace, p: P, w: f32, h: f32, id: Id, head: El) -> El {
     let n = keys.len();
     let cols = columns(d.current().kind, s, w - 8.);
     let cw = cols.iter().map(|c| c.2).sum::<f32>();
+    let overlay = table_view::connection_overlay(s, id, p, w, h);
+    let muted = |el: El, opacity| {
+        if overlay.is_some() {
+            el.inert().opacity(opacity)
+        } else {
+            el
+        }
+    };
     let mut table = col()
         .key(key_in(id, "resource-list"))
         .size(w, h)
         .clip_rounded(0.)
         .child(head)
         .child(hline(p))
-        .child(controls(s, p, w, n, id))
+        .child(muted(controls(s, p, w, n, id), 0.6))
         .child(thin_line(hair(p)));
     let mut banner_height = 0.;
     if let Some(status) = table_view::lost(s, id, p) {
@@ -1479,6 +1378,7 @@ fn table(s: &Workspace, p: P, w: f32, h: f32, id: Id, head: El) -> El {
         table = table.child(status);
     }
     if n > 0
+        && overlay.is_none()
         && let Some(banner) = table_view::banner(d, id, p)
     {
         banner_height += table_view::BANNER_HEIGHT;
@@ -1572,20 +1472,23 @@ fn table(s: &Workspace, p: P, w: f32, h: f32, id: Id, head: El) -> El {
                 }),
         );
     }
-    table.child(
-        row()
-            .w_full()
-            .grow(1.)
-            .min_h(0.)
-            .shrink()
-            .clip_rounded(0.)
-            .child(if overflow {
-                columns.scroll_bar_styled(bar)
-            } else {
-                columns
-            })
-            .child(gutter),
-    )
+    let rows = row()
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .shrink()
+        .clip_rounded(0.)
+        .child(if overflow {
+            columns.scroll_bar_styled(bar)
+        } else {
+            columns
+        })
+        .child(gutter);
+    table = table.child(muted(rows, 0.5));
+    if let Some(overlay) = overlay {
+        table = table.child(overlay);
+    }
+    table
 }
 fn action(key: &str, name: &str, svg: Option<&'static Icon>, p: P) -> El {
     area(key, name, p)
@@ -2060,6 +1963,12 @@ fn stream_tabs(s: &Workspace, p: P, mut strip: El, active_tab: El) -> El {
             .map_or(tab.key.as_str(), |(_, name)| name);
         strip = strip.child(
             area(format!("stream-{id}"), &tab.key, p)
+                .role(if s.grid.centered.is_some() {
+                    "tab"
+                } else {
+                    "button"
+                })
+                .tab_index(if s.grid.centered.is_some() { -1 } else { 0 })
                 .h(24.)
                 .w(176.)
                 .px(8.)
@@ -2078,6 +1987,11 @@ fn stream_tabs(s: &Workspace, p: P, mut strip: El, active_tab: El) -> El {
                         .on_press(move |s: &mut Workspace| s.close_stream(id)),
                 )
                 .on_press(move |s: &mut Workspace| s.activate_stream(id))
+                .on_secondary_press(move |s: &mut Workspace, pos, _| {
+                    if s.grid.centered.is_some() {
+                        s.menu = Some((Menu::CenterStream(id), pos.x, pos.y))
+                    }
+                })
                 .on_middle_press(move |s: &mut Workspace| s.close_stream(id)),
         );
     }
@@ -2806,6 +2720,19 @@ fn empty_cluster(s: &Workspace, p: P, width: f32) -> El {
 pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     let (w, h) = cx.window_size();
     let p = colors(s.dark.unwrap_or(cx.system_dark()));
+    // A disconnected socket has no incoming messages to drive the spinner.
+    // Once the last visible watch recovers, Rune drops this wall-clock wake.
+    if !s.demo
+        && !cx.is_reduced_motion()
+        && !s.grid.watch_errors.is_empty()
+        && s.grid
+            .leaves
+            .values()
+            .filter_map(|leaf| leaf.active)
+            .any(|id| s.list(id).ready && s.list_blocked(id))
+    {
+        cx.wake_at_unix(cx.unix_ms() + 33);
+    }
     let h0 = h - 44.;
     let left = s.sidebar.unwrap_or((w * 0.2).floor()).clamp(160., w * 0.38);
     let d = &s.desk;
@@ -2974,7 +2901,7 @@ pub fn render(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
                     .find(|(id, _)| *id == s.grid.focus)
                     .unwrap()
                     .1;
-                ns_menu(s, p, w, h, b.x + 94., b.w, b.y + 42.)
+                namespace::ns_menu(s, p, w, h, b.w)
             }
         } else {
             modal(s, p, w, h)

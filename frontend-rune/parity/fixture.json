@@ -8,6 +8,18 @@
     "path": {"summary":"Checkout can reach cart over TCP port 80.","verdict":"allowed","pairs":6,"pairsAllowed":6,"port":80,"protocol":"TCP","sourcePods":[],"destPods":[],"hops":[{"id":"source","kind":"source","title":"Source","status":"pass","detail":"3 checkout pods."},{"id":"service","kind":"service","title":"Service","status":"pass","detail":"Port 80 maps to 8080."},{"id":"endpoints","kind":"endpoints","title":"Endpoints","status":"pass","detail":"2 ready endpoints."}]}
   },
   "clusters":["demo-west","demo-east","demo-local"],
+  "members": {
+    "groups": [{"id":7,"name":"Engineering","order":1},{"id":8,"name":"Empty","order":2}],
+    "assignments": {"demo-east":7,"demo-west":7},
+    "aliases": {"demo-east":"East lab"},
+    "kubeconfigs": {"demo-east":"config.lab"},
+    "disabled": ["demo-west"],
+    "statuses": {
+      "demo-east":{"name":"demo-east","healthy":true,"responseTimeMs":8,"provider":"aws","region":"us-east-1"},
+      "demo-west":{"name":"demo-west","healthy":false,"errorCode":"context_disabled","responseTimeMs":0},
+      "demo-local":{"name":"demo-local","healthy":false,"errorCode":"login_required","responseTimeMs":0}
+    }
+  },
   "namespaces":["default","kube-system","monitoring","platform","shop"],
   "cloud":{
     "auth":{"aws":{"profiles":[],"ssoSessions":[],"sessions":[]},"gcp":{"cliName":"gcloud","signedIn":true,"state":"active","account":"demo@example.invalid"},"azure":{"cliName":"Azure CLI","signedIn":true,"state":"active","account":"demo@example.invalid"}},

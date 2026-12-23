@@ -72,6 +72,7 @@ pub struct State {
     pub preview: bool,
     pub watch: Option<i64>,
     detached_note: TextEdit,
+    refresh_summary: Option<u64>,
 }
 impl State {
     pub fn data(&self, key: &str) -> &Value {
@@ -288,13 +289,32 @@ impl Workspace {
         self.operation_id += 1;
         slot.waiting = Some(self.operation_id);
         slot.error.clear();
-        let path = if force && key == "cis" {
+        let path = if force && matches!(key, "cis" | "summary") {
             format!("{query}&refresh=1")
         } else {
             query
         };
         self.desk
             .send(Request::Operation(self.operation_id, path, None));
+    }
+    pub fn refresh_issues(&mut self) {
+        self.health.scope(&self.desk.current().cluster);
+        if self.demo {
+            self.notice = Some("Issues refreshed".into());
+            return;
+        }
+        let query = format!(
+            "cluster-health/issues?cluster={}",
+            enc(&self.health.cluster)
+        );
+        // Supersede an ordinary poll. Its late response cannot satisfy a force refresh.
+        let slot = self.health.slots.entry("summary").or_default();
+        if slot.waiting.is_some() && self.health.refresh_summary == slot.waiting {
+            return;
+        }
+        slot.waiting = None;
+        self.health_fetch("summary", query, true, 30);
+        self.health.refresh_summary = self.health.slots["summary"].waiting;
     }
     pub fn health_cis(&mut self, force: bool) {
         self.health.scope(&self.desk.current().cluster);
@@ -343,6 +363,20 @@ impl Workspace {
         match &mut result {
             Ok(data) => slot.data = data.take(),
             Err(msg) => slot.error = std::mem::take(msg),
+        }
+        if self.health.refresh_summary == Some(id) {
+            self.health.refresh_summary = None;
+            if result.is_ok() {
+                if self.panel.page == Page::Issues
+                    && self.panel.cluster == self.health.cluster
+                    && self.panel.pending.is_none()
+                {
+                    self.panel.data = slot.data.clone();
+                }
+                self.notice = Some("Issues refreshed".into());
+            } else {
+                self.notice = Some("Could not refresh issues.".into());
+            }
         }
         true
     }
