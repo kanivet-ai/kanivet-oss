@@ -1,6 +1,6 @@
 {
   "revision": "dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45",
-  "nativeRevision": "667047a5a380a79041a20f394be5d3e43c6126ba",
+  "nativeRevision": "f1ce7eed6c54168d68f6c3edeae45ed7ded30c2d",
   "nativeBlobs": {
     "backend/actions.go": "eb928eda85f5bad973bcf79092733a2697bec392",
     "backend/argo.go": "29d1d150db6cb2e7cf41b2a38c7e458b69bd609d",
@@ -51,7 +51,7 @@
     "src/native/workspace/argo_widget.rs": "1ebbe284fde0c8741be674afb8963cb32b6321c5",
     "src/native/workspace/benchmark.rs": "45c6fbf079b58243e3fabd1ad89587b2df216b18",
     "src/native/workspace/bindings.rs": "89e009147f534c32ea0ea759571be01aba0021a0",
-    "src/native/workspace/center.rs": "f94bf9e26134edebf4098a7a502d6dcfaed62816",
+    "src/native/workspace/center.rs": "c60f09b0760673fe167a0e2e3e218212511493dc",
     "src/native/workspace/certificate.rs": "a26976d5c3ab5a31ed76764ca8d2520d1300afdb",
     "src/native/workspace/changes.rs": "3f0ab3fb3e740881f6957bee12d254640889bf99",
     "src/native/workspace/changes_clock.rs": "e1cd7b393985aef96593f56e9dd6c9ad1c04e053",
@@ -130,7 +130,7 @@
     "src/native/workspace/inspector_templates.rs": "f9d406e4e59f86eb347d2294076513eb3e79546c",
     "src/native/workspace/inspector_view.rs": "3c08d7d98da64fa47984052726f824cd5ae4617e",
     "src/native/workspace/integration.rs": "f57e065e67fc2d6b5ffe67f3034a2d807eff671a",
-    "src/native/workspace/journeys.rs": "5aec8bf5a4f7f19909af29b251c3a78048025e01",
+    "src/native/workspace/journeys.rs": "4123e5a904ee76b17aa961654e0b527abfe65416",
     "src/native/workspace/kube_icons.rs": "bc00ebd00d25de6d632763e0b1c21351fd865cd7",
     "src/native/workspace/layout.rs": "a3f502f436cce4e72191cafc39e0b931c622f47d",
     "src/native/workspace/log_review.rs": "01dfdcff39c5875d44a8527d90ae5bd9af9cbadf",
@@ -144,7 +144,7 @@
     "src/native/workspace/node_actions_view.rs": "02ad41241d4f0ab903aa6a3398268eba39cb30e2",
     "src/native/workspace/node_load.rs": "2c0fc90a71a74a20121d088e0fdeb299a7dcf60c",
     "src/native/workspace/panels.rs": "2dc636a866137ee573b79f035027fdbad6e3c112",
-    "src/native/workspace/panes.rs": "4af01c9ffbcb0355722a39043a72c937010b21fa",
+    "src/native/workspace/panes.rs": "dc7348d86fe1a1b6887fb73f3e82711de8d0bb97",
     "src/native/workspace/picker.rs": "276873511679b951c4b6e5d59048534b972a0832",
     "src/native/workspace/readonly.rs": "efda1d1352b918727de5b0dc4a7a7e470a5787f2",
     "src/native/workspace/reconnect.rs": "ec1a4a9f68f70016196920986086e0ae33d7ffbd",
@@ -152,13 +152,13 @@
     "src/native/workspace/reports.rs": "38389270794f5dc066e7d224bbb5ad9b855c5a92",
     "src/native/workspace/reports_security.rs": "5f2bc61fc01a146b6a14364f289e7e6d4f514c79",
     "src/native/workspace/reports_security_tests.rs": "5b11e6fb79938d0fb62ba232c4dce96d84275320",
-    "src/native/workspace/resilience.rs": "4c4d8a0d0224b063551e8bb1ee0ccb274ebf5481",
+    "src/native/workspace/resilience.rs": "79c4ea6d356dd96b7dd2f5df71701d0094df45b3",
     "src/native/workspace/resource_columns.rs": "17fe9e829e782615eebfd2c80ae72b3b64029add",
     "src/native/workspace/resources.rs": "c9e936672f86532735e75f69f0ebbd6a84725add",
-    "src/native/workspace/restore_review.rs": "44aa7e85460f509702988e22a55cd02eb3468d82",
+    "src/native/workspace/restore_review.rs": "1b3fa104d79552ee18386a3e79fea84d035c508e",
     "src/native/workspace/selection.rs": "a15bae1b78a2779e32848a1750bedef59f9f32b2",
     "src/native/workspace/selection_view.rs": "1c4cf365c7c79aadf7b47028d866454a756dd169",
-    "src/native/workspace/session.rs": "8aa02947ebebe32af40171455cebdb20e3a13a91",
+    "src/native/workspace/session.rs": "f3901090d4e410e75cc74aeff3c9fc6cc8cacb4b",
     "src/native/workspace/sidebar.json": "5776e72f64215478b80dea0c6652cbcbd27a0077",
     "src/native/workspace/spaces.rs": "24961b390dbc734ef7382391e7548d806360b7a1",
     "src/native/workspace/spaces_comparison.rs": "64749323862228bb92c72ae2de684560f72bb632",
@@ -170,7 +170,7 @@
     "src/native/workspace/spaces_session.rs": "5a37df7c10af1f6b4abb84fd9d953a0c47c8d9a1",
     "src/native/workspace/table_view.rs": "9ae957b2f683bd441c40362a8e13a64bdb700a3f",
     "src/native/workspace/terminal_search.rs": "faac0696423c0af5c501525b0363d4e859ec1ffd",
-    "src/native/workspace/terminal_split.rs": "f93dc248663b301ef493e334e5cc86b216585760",
+    "src/native/workspace/terminal_split.rs": "691b068129a27a9486e56e72d9f0a55c87b3c04a",
     "src/native/workspace/terminal_split_view.rs": "4f51dedbbf83788a6c8c28cf19fe3dd990815fbc",
     "src/native/workspace/terminal_view.rs": "872c9566dee6cb7397b904f5a2801a6df31f6476",
     "src/native/workspace/tests.rs": "1506164eedf182dff13ee9e69371283fbd18a542",
@@ -178,7 +178,7 @@
     "src/native/workspace/topology_layout.rs": "4403225997e24cd5eed6c446cd6670804a1a9054",
     "src/native/workspace/topology_picker.rs": "5381e939ab149c6639f2307dadf39e44e4c94fc1",
     "src/native/workspace/transport.rs": "259f0defff9c883389cfbe75b0e020c44d6c67bc",
-    "src/native/workspace/tree.rs": "128d599d8c5258be980f5efc7dc8243dfb7d3967",
+    "src/native/workspace/tree.rs": "6c91cad5bda3427ae69edc416fe44505629e659e",
     "src/native/workspace/updates.rs": "cd7be1f961292cc54eaa645d500187da5898bd1c",
     "src/native/workspace/upgrade.rs": "3e44da35f0231201fb77e9947d087ae352edecf1",
     "src/native/workspace/vclusters.rs": "928fc654b2cb488e81e97ef1f1721130d856238a",
@@ -385,14 +385,18 @@
         [
           "src/native/workspace/center.rs",
           "fn detail_header("
+        ],
+        [
+          "src/native/workspace/restore_review.rs",
+          "fn surviving_pane_keeps_tabs_and_close_semantics_across_reopen("
         ]
       ],
-      "finding": "Rune creates and focuses nested panes and moves list and log tabs but lacks center-pane transfers for inspector detail tabs.",
+      "finding": "After a split collapses, the surviving leaf keeps a Close control. A second close leaves its tab and watch intact. Both split orientations, resplitting and closing the original side have paired replays. In-memory restore covers promoted leaves and nested focus. Inspector detail transfers still need work.",
       "check": "Drag a pinned detail alongside a list, close its source and verify active content and focus after restore."
     },
     "components/CenterPaneSplitPane.tsx": {
       "oid": "8d3cfd67f16394bf1d0bdce56e029a6cb4184297",
-      "state": "Unverified",
+      "state": "Partial",
       "anchors": [
         [
           "src/native/workspace/panes.rs",
@@ -405,9 +409,17 @@
         [
           "src/native/workspace/center.rs",
           "fn drop_overlay("
+        ],
+        [
+          "src/native/workspace/center.rs",
+          "fn group("
+        ],
+        [
+          "src/native/workspace/restore_review.rs",
+          "fn nested_splits_restore_list_focus_filters_and_pins("
         ]
       ],
-      "finding": "Rune uses a 40-pixel tab strip, 20 percent edge targets and the same 20–80 percent divider limits.",
+      "finding": "Paired vertical and horizontal split journeys cover opening and closing each side. The native nested replay resizes both axes, restores the layout and checks the adjacent deployment list becomes active. Compare all drag overlays with Electron.",
       "check": "Compare same-pane top and center suppression and all four edge overlays during resource and tab drags."
     },
     "components/CloudAccountsMenu.tsx": {
@@ -1253,9 +1265,13 @@
         [
           "src/native/workspace/readonly.rs",
           "fn shift_checks_only_extend_between_visible_current_identities("
+        ],
+        [
+          "src/native/workspace/panes.rs",
+          "fn shows_close("
         ]
       ],
-      "finding": "Shift-click extends the previous checkbox in filtered order and unions the interval with the selection. Changed identities, sort and list changes isolate the range. Check tab moves and list updates during live watch traffic.",
+      "finding": "Shift-click extends the previous checkbox in filtered order and unions the interval with the selection. Changed identities, sort and list changes isolate the range. Check tab moves and list updates during live watch traffic. The three header actions now follow the pane width, hover colors and surviving pane identity. Confirm native tooltip timing and keyboard focus at the compact breakpoint.",
       "check": "Shift-select a filtered interval, switch panes and verify selection stays scoped to its tab."
     },
     "components/ResourceListDialogs.tsx": {
@@ -1631,9 +1647,13 @@
         [
           "src/native/workspace/vclusters.rs",
           "fn connect_vcluster("
+        ],
+        [
+          "src/native/workspace/restore_review.rs",
+          "fn closing_last_list_retains_only_sidebar_selection("
         ]
       ],
-      "finding": "The six default categories open their lists, with keyboard navigation, counts, pins and split shortcuts. Verify live counts, context menus and extension routes.",
+      "finding": "The six default categories open their lists, with keyboard navigation, counts, pins and split shortcuts. The selected resource kind now survives an empty list area and restores with no resource watch requested. Recheck live numbers, context menus and extension routes.",
       "check": "Check disabled integration explanations, filter expansion and arrow-key navigation through collapsed sections."
     },
     "components/UpdateBanner.tsx": {

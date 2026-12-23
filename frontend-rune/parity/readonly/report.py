@@ -180,6 +180,7 @@ links = ' · '.join(f'<a href="{f.name}">{escape(f.stem)}</a>' for f in sorted(H
 ids = sorted(todo)
 source = ROOT/'target/component-audit/source'
 source_link = ''
+file_evidence = ''
 if (source/'summary.json').is_file():
     summary = read(source/'summary.json')
     if (summary['reference'], summary['native']) == (review['revision'], review['nativeRevision']):
@@ -194,12 +195,78 @@ if (source/'summary.json').is_file():
                        + str(summary['owners'].get('Support', 0)) + ' support · '
                        + format(summary['candidates'], ',') + ' potential interaction sites. '
                        + 'These are source counts. Several sites can render the same button.')
+        # A reviewed owner in the action manifest is a file association.
+        # Never spread a click to every renderer or handler in that file.
+        with (source/'files.csv').open(newline='') as stream:
+            files = {r['Electron source']: r for r in csv.DictReader(stream)}
+        by_file = defaultdict(list)
+        replay = {(r['id'], r['width']): r for r in journeys}
+        for action in electron['results']:
+            file = 'components/' + action['source']
+            if file not in files:
+                raise SystemExit('Unknown source for ' + action['id'] + ' — ' + file)
+            by_file[file].append(action)
+        evidence, sections = [], []
+        for file in sorted(files, key=lambda name: (-len(by_file.get(name, [])), name)):
+            row, actions = files[file], by_file.get(file, [])
+            status, next_check = row['Review'], row['Next check']
+            checks, successful, images = [], 0, 0
+            for action in actions:
+                step = action['id']
+                desktop, compact = (replay[step, width] for width in (1440, 900))
+                success = all(r['status'] == 'passed' for r in [action, desktop, compact])
+                successful += int(success)
+                title = escape(step)
+                if step in paired_ids:
+                    title = f'<button type="button" data-frame="{title}">{title}</button>'
+                    images += 1
+                cells = [action.get('label', ''), action['status'], desktop['status'], compact['status']]
+                checks.append('<tr><td>' + title + '</td>' +
+                              ''.join('<td>' + escape(str(v)) + '</td>' for v in cells) + '</tr>')
+            evidence.append((file, status, row['Interaction candidates'], len(actions), successful,
+                             images, ' '.join(x['id'] for x in actions), next_check))
+            category = 'paired' if actions else 'support' if status == 'Support' else 'gap'
+            body = ('<section><table><thead><tr><th>Step</th><th>Control</th><th>Electron</th>'
+                    '<th>Rune 1440</th><th>Rune 900</th></tr></thead><tbody>' +
+                    ''.join(checks) + '</tbody></table></section>') if actions else ''
+            sections.append(f'<details data-group="{category}"><summary>{escape(file)} '
+                            f'<small> · {escape(status)} · {successful}/{len(actions)} paired · {images} captures</small></summary>'
+                            f'<p>{escape(row["Finding"])}</p>{body}' +
+                            (f'<p><strong>Next check</strong> &nbsp; {escape(next_check)}</p>' if next_check else '') +
+                            '</details>')
+        table('file-evidence.csv', ['Electron source','Review','Candidate sites','Assigned steps',
+              'Steps passed on both widths and Electron','Captures','Action IDs','Next check'], evidence)
+        file_evidence = f"""
+<h2 id="by-file">Evidence by component file</h2>
+<p>Paired steps are assigned to {len(by_file)} of {len(files)} source files. A step counts once when Electron and both Rune layouts pass. Other files may have native tests or appear in screenshots. A passing step does not verify every control in a file. <a href="file-evidence.csv">Download the table</a></p>
+<div class="spot-row"><input id="file-query" type="search" aria-label="Find a source file or action" placeholder="Find a file or action">
+<select id="file-group" aria-label="Filter by replay coverage"><option value="">All files</option><option value="paired">Paired steps</option><option value="gap">Needs paired steps</option><option value="support">Support files</option></select>
+<output id="file-count" aria-live="polite"></output></div>
+<div id="files">{''.join(sections)}</div>
+""" + """<script>
+const search = document.querySelector('#file-query'), group = document.querySelector('#file-group');
+function filterFiles() {
+ let count = 0;
+ const query = search.value.toLowerCase().trim();
+ for (const row of document.querySelectorAll('#files details')) {
+   row.hidden = (group.value && row.dataset.group !== group.value) || !row.textContent.toLowerCase().includes(query);
+   if (!row.hidden) count++;
+ }
+ document.querySelector('#file-count').textContent = count + (count === 1 ? ' file' : ' files');
+}
+search.oninput = group.onchange = filterFiles;
+filterFiles();
+</script>"""
 html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kanivet • Desktop transition review</title>
 <style>
 *{{box-sizing:border-box}}body{{margin:0 auto;max-width:1220px;padding:38px 4vw 100px;color:#192c33;background:#f6f7f4;font:16px/1.53 -apple-system,BlinkMacSystemFont,Arial,sans-serif}}h1,h2,h3{{letter-spacing:-.03em;line-height:1.13}}h1{{font-size:clamp(34px,4vw,54px);max-width:850px;margin:16px 0}}h2{{margin:34px 0 14px;padding-top:22px;border-top:1px solid #c9d6d3;font-size:26px}}a{{color:#075b74;text-underline-offset:3px}}small,.muted{{color:#49656f}}strong{{font-weight:620}}p{{max-width:85ch}}.eyebrow{{font-size:12px;letter-spacing:1.6px;color:#116861;font-weight:bold}}.stats,.photos{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:14px}}.stats div{{background:white;border:1px solid #d5dfdc;border-radius:10px;padding:14px}}.stats b{{display:block;font-weight:600;font-size:32px;line-height:1.4}}section{{overflow-x:auto}}table{{border-collapse:collapse;width:100%;font-size:14px}}td,th{{text-align:left;padding:8px 11px;border-bottom:1px solid #d8e0de}}th{{font-size:13px;font-weight:600;background:#e8efec}}select{{font:inherit;background:white;color:inherit;padding:8px;border:1px solid #aebebd;border-radius:6px;max-width:100%}}img{{display:block;width:100%;margin:7px 0;border-radius:6px}}.photos{{margin-top:16px}}li{{margin:7px 0}}summary{{cursor:pointer;font-weight:600}}code{{font-size:13px}}
 .swipe{{position:relative;overflow:hidden;border:1px solid #d2dcd8;border-radius:10px;aspect-ratio:8/5;background:#101923}}.swipe img{{display:block;width:100%;height:100%;position:absolute;inset:0}}.swipe #front{{clip-path:inset(0 50% 0 0)}}.swipe #divider{{position:absolute;left:50%;height:100%;width:2px;background:#fcba74}}.drag{{display:flex;gap:14px;align-items:center;margin:14px 0}}.drag input{{flex:1;accent-color:#147264}}.mask img{{display:block;width:100%;height:auto;border-radius:10px}}.mask summary{{cursor:pointer;font-weight:600}}.swipe img,.mask img{{max-width:none}}
 .swipe{{cursor:crosshair;touch-action:pan-y}}.lens{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;font-size:13px;font-weight:600}}.lens div div{{margin-top:5px;width:100%;aspect-ratio:1;border:1px solid #879aa1;border-radius:6px;image-rendering:pixelated;background-size:2400% 1500%;background-repeat:no-repeat}}.spot-row{{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:15px 0}}.spot-row select{{width:auto;max-width:100%;margin:0}}#position{{font-variant-numeric:tabular-nums;font-size:13px}}
+#file-query{{padding:8px;font:inherit;border:1px solid #aebebd;border-radius:6px;max-width:100%}}
+#files{{max-height:440px;overflow:auto;background:white;border-radius:10px;border:1px solid #d5dfdc}}
+#files details{{padding:10px 14px;overflow-wrap:anywhere;border-bottom:1px solid #d5dfdc}}#files details[open]{{background:#f0f7f5}}
+#files button{{font:inherit;color:#075b74;cursor:pointer;background:none;border:0;text-decoration:underline;padding:0;text-align:left}}
 </style>
 <div class="eyebrow">KANIVET / NATIVE DESKTOP &nbsp; • &nbsp; OFFLINE REVIEW</div>
 <h1>What changed when we clicked</h1>
@@ -220,9 +287,11 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <details><summary>Inspect all paired steps</summary><div style="overflow:auto;max-height:560px">
 <table style="min-width:880px;overflow-wrap:anywhere"><thead><tr><th>Width</th><th>Step</th><th>Electron observation</th><th>Rune actions</th><th>Rune check</th><th>Result</th></tr></thead><tbody>{table_rows}</tbody></table>
 </div></details>
+{file_evidence}
 {trend}
 <h2>Corrections and follow-up</h2>
 <ol>
+<li><strong>Pane controls.</strong> Split, close, try to close the remaining pane, then split again and close the original side. Both orientations have a five-step journey. Click a captured step under ResourceList.tsx to inspect the controls and sidebar.</li>
 <li><strong>Compare.</strong> The inspector chooser opens an empty second reference or the same object in another available fixture context. Test the live availability of Last applied and Helm in a disposable lab. Paired captures include drift on both sides, Inline and the empty selector.</li>
 <li><strong>Changes.</strong> The offline cases cover five ranges, four filters, pausing and opening resource history. Check localization, real service timing, focus order and list scrolling with long groups.</li>
 <li><strong>Spaces.</strong> Search across soft-wrapped terminal text and local image previews use synthetic data. Test remote sessions, reconnection, worktrees, image protocols and large repositories separately.</li>

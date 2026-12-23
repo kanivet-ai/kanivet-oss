@@ -1,6 +1,6 @@
 # Read-only desktop transition plan
 
-The [current review](status-016.md) compares Electron 0.9.2 at `dd6e982` with the Rune workspace at `667047a`. The initial baseline used Electron 0.9.1 at `8c80f71` and native `d4068de`. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
+The [current review](panes-0161.md) compares Electron 0.9.2 at `dd6e982` with the Rune workspace at `f1ce7ee`. The initial baseline used Electron 0.9.1 at `8c80f71` and native `d4068de`. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
 
 ## Scope and isolation
 
@@ -26,9 +26,15 @@ The [current review](status-016.md) compares Electron 0.9.2 at `dd6e982` with th
 | Inspectors | Resource drilldowns | Read-only details and regression tests |
 | Terminal | Search within captured output | Search and navigation with a synthetic buffer only |
 
+## 0.16.1 work and evidence
+
+[Pane lifecycle](panes-0161.md) extends both split journeys through a protected second close, a second split and removal of the original side. The protected step has a different postcondition from ordinary transitions. Require a real activation, a populated single pane before and after it and the same resource tab. Compare the native watch identifier and the serialized session before and after the click. Verify the empty sibling in the final frame. Recheck the separate nested restoration case and all ten fixed simulation seeds.
+
+The interactive report joins the reviewed Electron source on each paired step with the component inventory. Use **Evidence by component file** to filter by file name or step, review the next manual check and jump to a captured state. The file receives one step when Electron and both native sizes pass their own assertions. A file with no assigned steps may have independent native tests. Only count direct evidence for its assigned source. Never credit neighboring files, all child components or all potential interactions in that file.
+
 ## 0.16 work and evidence
 
-[The work order](continuation16b.md) covers the gaps selected after the [0.15 review](status-015.md). The [current report](status-016.md) records the source revision, results and unresolved checks. Read the focused notes for [Changes and History](history16b.md), [AI proposal review](proposal16b.md) and [Spaces](spaces16b.md).
+[The work order](continuation16b.md) covers the gaps selected after the [0.15 review](status-015.md). The [0.16 report](status-016.md) records the source revision, results and unresolved checks. Read the focused notes for [Changes and History](history16b.md), [AI proposal review](proposal16b.md) and [Spaces](spaces16b.md).
 
 - Start from the checkout Pod. Open More, select Compare and inspect both choices. Verify the blank B side, disabled source selectors, the namespace menus and the source retained after selecting a result. Test stale replies with in-memory operations. Keep live requests out of the replay.
 - Start from a two-row selection. Swap the two targets, toggle normalizations, compare both layouts, select Helm and toggle Undeclared on each side. Check that the drift control disappears when both sides return to Live.
@@ -75,7 +81,7 @@ python3 parity/readonly/report.py
 
 Open `target/readonly/report/index.html`. Set `KANIVET_NATIVE_BIN` for screenshots of a packaged binary. Keep the tests and screenshots from the same revision together. The component inventory step validates the source and adds a searchable index. When the revision changes, review the source and refresh the component evidence before publishing a report.
 
-The continuous replay uses a second, fixed manifest in `journeys.json`. It opens one fresh Rune scene per reference journey and window size. Each step must hit the reviewed control and change the observed state. Preserve the order of the Electron actions. Stop that route on an unavailable target. The manifest is static and never generated from runtime observations during testing. The report verifies the ID and scene of every step against the independent Electron replay. Compare each side's assertion in `journeys.csv`. The clients sometimes reach a similar state through different controls.
+The continuous replay uses a second, fixed manifest in `journeys.json`. It opens one fresh Rune scene per reference journey and window size. Each step must hit the reviewed control and satisfy its transition or explicit preservation check. Preserve the order of the Electron actions. Stop that route on an unavailable target. The manifest is static and never generated from runtime observations during testing. The report verifies the ID and scene of every step against the independent Electron replay. Compare each side's assertion in `journeys.csv`. The clients sometimes reach a similar state through different controls.
 
 To measure changes since another build, set `KANIVET_PREVIOUS_REPORT` to an earlier report directory when running `visual.py`. The two builds must share the same Electron revision. The comparison verifies the prior native image hashes, then measures both builds against the exact same new Electron image. The report lists comparable frames in `before-after.csv`. A new frame has no historical baseline.
 
