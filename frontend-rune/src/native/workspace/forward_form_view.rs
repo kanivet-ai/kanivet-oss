@@ -59,6 +59,7 @@ fn search(form: &Form, p: P) -> El {
     let change = key.clone();
     let focus = key.clone();
     let pointer = key.clone();
+    let layout = key.clone();
     field(&form.query, "pf-query", "Service or pod…", p, 28.)
         .role("combobox")
         .label("Destination")
@@ -66,6 +67,13 @@ fn search(form: &Form, p: P) -> El {
         .fill(p.ctrl)
         .radius(7.)
         .on_mount_any(|tx| tx.focus("pf-query", false))
+        .on_layout(move |s: &mut Workspace, [_, _, width, _]| {
+            if current(s, &layout)
+                && let Some(form) = &mut s.panel.network.forwards.form
+            {
+                form.query_width = width;
+            }
+        })
         .on_pressing_change(move |s: &mut Workspace, down, _| {
             if down
                 && current(s, &pointer)
@@ -162,23 +170,45 @@ fn destination(form: &Form, p: P) -> El {
         .child(line)
 }
 
-fn menu(form: &Form, targets: &Value, p: P, width: f32) -> El {
-    let choices = form.choices(targets);
+// Mount after the table so the menu paints above rows and receives their pointer hits.
+pub(super) fn with_menu(body: El, f: &Panel, p: P, width: f32) -> El {
+    let Some(form) = f
+        .network
+        .forwards
+        .form
+        .as_ref()
+        .filter(|form| form.editing.is_empty() && form.picker)
+    else {
+        return body;
+    };
+    let choices = form.choices(&f.network.targets);
+    if choices.is_empty() {
+        return body;
+    }
     let count = choices.len();
-    let mut rows = col().w_full().padding(4.).gap(1.);
+    let mut rows = col().w_full().padding(5.);
     for (index, item) in choices.into_iter().enumerate() {
+        let active = form.choice == index;
+        let tint = if active { WHITE.alpha(0.75) } else { p.dim };
+        let colors = if active {
+            P {
+                fg: WHITE,
+                blue: tint,
+                dim: tint,
+                ..p
+            }
+        } else {
+            p
+        };
         let mut option = area(format!("pf-target-{index}"), &title(&item["ref"]), p)
             .role("option")
-            .h(29.)
-            .px(8.)
+            .h(28.2)
+            .px(10.)
             .gap(6.)
             .w_full()
-            .fill(if form.choice == index {
-                p.blue.alpha(0.20)
-            } else {
-                CLEAR
-            })
-            .child(target_text(&item["ref"], true, p));
+            .hover(p.blue)
+            .fill(if active { p.blue } else { CLEAR })
+            .child(target_text(&item["ref"], true, colors));
         let ports = list(&item, "ports");
         if !ports.is_empty() {
             let mut shown = ports
@@ -190,7 +220,7 @@ fn menu(form: &Form, targets: &Value, p: P, width: f32) -> El {
             if ports.len() > 3 {
                 shown.push('…');
             }
-            option = option.child(label(shown, 11., 400., p.dim))
+            option = option.child(label(shown, 11., 400., tint))
         }
         let token = form.token.clone();
         let hover = token.clone();
@@ -218,20 +248,36 @@ fn menu(form: &Form, targets: &Value, p: P, width: f32) -> El {
                 }),
         );
     }
-    if count == 0 {
-        rows = rows.child(label("No matching targets", 12., 400., p.sub).h(29.).px(8.));
-    }
-    col()
-        .key("pf-targets")
-        .role("listbox")
-        .label("Destination")
-        .w(width)
-        .h((8. + 30. * count.max(1) as f32).min(188.))
-        .radius(8.)
-        .fill(p.win)
-        .border(1., p.line)
-        .scroll(ScrollSpec::default())
-        .child(rows)
+    body.child(
+        col()
+            .key("pf-targets")
+            .anchored_fit("pf-query", rune::Side::Bottom, rune::Align::Start, 4.)
+            .anchored_in("workspace-panel")
+            .role("listbox")
+            .label("Destination")
+            .w(form.query_width.max(280.).min(width))
+            .h((10. + 28.2 * count as f32).min(280.))
+            .radius(10.)
+            .fill(if p.dark { p.card } else { p.win })
+            .box_shadow(rune::Shadow {
+                y: 24.,
+                blur: 60.,
+                spread: -10.,
+                color: Color::BLACK.alpha(if p.dark { 0.7 } else { 0.35 }),
+                ..Default::default()
+            })
+            .box_shadow(rune::Shadow {
+                spread: 0.5,
+                color: if p.dark {
+                    WHITE.alpha(0.12)
+                } else {
+                    Color::BLACK.alpha(0.15)
+                },
+                ..Default::default()
+            })
+            .scroll(ScrollSpec::default())
+            .child(rows),
+    )
 }
 
 pub(super) fn render(f: &Panel, p: P, width: f32) -> El {
@@ -240,7 +286,6 @@ pub(super) fn render(f: &Panel, p: P, width: f32) -> El {
     };
     let new = form.editing.is_empty();
     let narrow = width < 660.;
-    let inner = (width - 28.).max(1.);
     let mut body = col()
         .key("pf-form")
         .w_full()
@@ -310,14 +355,6 @@ pub(super) fn render(f: &Panel, p: P, width: f32) -> El {
     } else {
         actions = actions.pt(21.);
         body = body.child(fields.child(actions));
-    }
-    if new && form.picker {
-        let w = if narrow {
-            inner
-        } else {
-            (inner - 380.).max(280.).min(inner)
-        };
-        body = body.child(menu(form, &f.network.targets, p, w));
     }
     if let Err(message) = result
         && (!form.remote.text.is_empty() || !form.local.text.is_empty())

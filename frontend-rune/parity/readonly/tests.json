@@ -93,6 +93,7 @@
   "readonly::endpoint_search_accepts_hover_then_enter_and_escape_keeps_the_selection",
   "readonly::endpoint_search_keeps_addresses_out_of_source_and_does_not_infer_ports",
   "readonly::environment_filter_is_local_and_tracks_container_identity",
+  "readonly::forward_destination_menu_follows_input_without_moving_the_form",
   "readonly::forward_filters_and_destination_keyboard_are_local",
   "readonly::inspector_drafts_preserve_identity_and_never_submit",
   "readonly::inspector_overflow_only_contains_the_secondary_pod_actions",

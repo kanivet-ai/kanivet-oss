@@ -1432,3 +1432,51 @@ fn forward_filters_and_destination_keyboard_are_local() {
         assert!(rt.state.panel.network.forwards.query.text.is_empty());
     }
 }
+
+#[test]
+fn forward_destination_menu_follows_input_without_moving_the_form() {
+    fn rect(rt: &Rt, key: &str) -> [f32; 4] {
+        rt.elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"))
+            .rect
+    }
+    for compact in [false, true] {
+        let mut rt = open("pods", compact);
+        for step in [
+            "Network",
+            "net-forwards",
+            "pf-new",
+            "pf-query=cart",
+            "pf-target-0",
+        ] {
+            enter(&mut rt, step).unwrap();
+        }
+        let closed = rect(&rt, "pf-form");
+        for pick in [false, true] {
+            enter(&mut rt, "pf-destination").unwrap();
+            let input = rect(&rt, "pf-query");
+            let menu = rect(&rt, "pf-targets");
+            assert_eq!(rect(&rt, "pf-form"), closed);
+            assert!((menu[0] - input[0]).abs() < 1.);
+            assert!((menu[1] - input[1] - input[3] - 4.).abs() < 1.);
+            assert!((menu[2] - input[2]).abs() < 1.);
+            for key in ["pf-target-0", "pf-target-1"] {
+                target(&mut rt, key).unwrap();
+            }
+            if pick {
+                enter(&mut rt, "pf-target-1").unwrap();
+            } else {
+                rt.key(KeyEvent::from(Key::Escape));
+                frame(&mut rt);
+            }
+            assert!(rt.find("pf-targets").is_none());
+            assert_eq!(rect(&rt, "pf-form"), closed);
+            let f = rt.state.panel.network.forwards.form.as_ref().unwrap();
+            assert_eq!(f.target["name"], if pick { "auth" } else { "cart" });
+        }
+        enter(&mut rt, "pf-cancel").unwrap();
+        assert!(rt.state.panel.pending.is_none());
+    }
+}

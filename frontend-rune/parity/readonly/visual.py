@@ -52,6 +52,7 @@ JOURNEY_FRAMES = {
     'tree.cluster-close': ('pods', 'nodes'),
     'network.create': ('pf-query', 'pf-clear'),
     'network.service': ('pf-destination', 'pf-query'),
+    'network.reopen': ('pf-target-1', 'pf-destination'),
     'network.pod': ('pf-destination', 'pf-query'),
     'network.path': ('net-source', None),
     'path.cancel': ('net-verdict', 'probe-dialog'),

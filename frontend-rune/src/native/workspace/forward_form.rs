@@ -9,6 +9,7 @@ pub struct Form {
     pub local: TextEdit,
     pub picker: bool,
     pub query: TextEdit,
+    pub query_width: f32,
     pub choice: usize,
     pub active: bool,
     // Events queued for a prior draft must not edit a new one.

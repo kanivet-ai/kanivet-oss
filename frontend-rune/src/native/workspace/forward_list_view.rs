@@ -89,6 +89,7 @@ fn toolbar(f: &Panel, p: P, active: usize, total: usize, selected: &str) -> El {
             .px(9.)
             .gap(6.)
             .fill(p.blue)
+            .hover(p.blue)
             .disabled(busy)
             .opacity(if busy { 0.4 } else { 1. })
             .child(pic(&i::PLUS, 14., WHITE))
@@ -494,7 +495,7 @@ pub(super) fn render(f: &Panel, p: P, width: f32) -> El {
         panel = panel.child(forward_form_view::render(f, p, width));
     }
     let items = f.forward_rows();
-    panel.child(if items.is_empty() {
+    let body = panel.child(if items.is_empty() {
         empty(
             f.data["portForwards"].is_array() || !f.error.is_empty(),
             total,
@@ -502,5 +503,6 @@ pub(super) fn render(f: &Panel, p: P, width: f32) -> El {
         )
     } else {
         table(f, p, width, items)
-    })
+    });
+    forward_form_view::with_menu(body, f, p, width)
 }

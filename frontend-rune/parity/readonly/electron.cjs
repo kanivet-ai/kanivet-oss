@@ -431,6 +431,7 @@ async function play(route) {
           'network.forwards',
           'network.create',
           'network.service',
+          'network.reopen',
           'network.pod',
           'accounts.open',
           'groups.form',
