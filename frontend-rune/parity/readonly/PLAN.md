@@ -1,6 +1,6 @@
 # Read-only desktop transition plan
 
-The [current review](navigation-017.md) compares Electron 0.9.2 at `dd6e982` with the Rune workspace at `7cdf896`. The initial baseline used Electron 0.9.1 at `8c80f71` and native `d4068de`. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
+The [current review](network-views-018.md) compares Electron 0.9.2 at `dd6e982` with the Rune workspace at `9b9f30f`. The initial baseline used Electron 0.9.1 at `8c80f71` and native `d4068de`. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
 
 ## Scope and isolation
 
@@ -25,6 +25,12 @@ The [current review](navigation-017.md) compares Electron 0.9.2 at `dd6e982` wit
 | Reference | Electron desktop | Isolated interactions with a reviewed action list and observed postconditions |
 | Inspectors | Resource drilldowns | Read-only details and regression tests |
 | Terminal | Search within captured output | Search and navigation with a synthetic buffer only |
+
+## 0.18.0 work and evidence
+
+[Network reports and path handoff](network-views-018.md) adds eight continuous journeys. The reference uses the actual Coverage, Traffic, Path, combobox, AI draft and pane controls. Tests compare rendered cells, destination chips, empty scopes, retained ports, review and cancellation. The native run also tests restoration and rejects stale replies. See the [common shell and panes](network-018.md), [Coverage and target inputs](coverage-018.md), [Traffic](traffic-018.md) and [Port chooser](ports-018.md) notes.
+
+The independent checks include a double press on the Network preview and a click followed by typing checkout in the source and destination queries. The native CSV records these gestures. No clipboard or cluster operation is part of these cases. The new Go helper tests are limited to `^TestMCPNetworkAttachment` in the staged backend package. They validate new chat evidence without opening a conversation store, invoking a provider or sending a message.
 
 ## 0.17.0 work and evidence
 
@@ -86,6 +92,8 @@ On macOS, run from `frontend-rune` with the locked Rust dependencies cached, Pyt
 node parity/check-main.cjs
 bash parity/build-reference.sh
 bash parity/readonly/electron.sh
+python3 parity/readonly/test_badges.py
+python3 parity/readonly/test_network_reports.py
 python3 parity/readonly/run.py
 cargo build --offline --release --locked --bin kanivet-workspace
 python3 parity/readonly/visual.py

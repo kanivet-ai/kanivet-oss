@@ -1,8 +1,16 @@
 # Kanivet Workspace
 
-Local Apple silicon preview 0.17.0 for the native port of Kanivet OSS at `dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
+Local Apple silicon preview 0.18.0 for the native port of Kanivet OSS at `dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
 
 **Use a disposable context.** The standalone live app can create, update and delete resources. It runs terminals with your local or pod permissions. Cloud Discovery can use installed credentials, start sign-in helpers, change saved portal settings and write kubeconfig entries on import. Use the offline launch below for a walkthrough without kubeconfig, terminal sessions, agent CLIs, or cluster requests.
+
+## Review changes in 0.18.0
+
+- In the offline demo, choose Network → Policy coverage. Select Open and confirm that the policy remains below the empty workload section. Choose Partly isolated and follow checkout into Path check. Only From should be populated.
+- In Traffic, select 15m, 1h and 5m. Check the empty platform namespace and then shop. The sample flow should lead to checkout → cart on TCP port 80. Choose Explain with AI and remove the path attachment. Close the drawer and check the same verdict. No prompt needs to be sent.
+- For a multi-port destination, choose auth as the source and checkout as the destination. Select 9090 metrics, open the Port suggestions and choose 8080 http. Swap the endpoints. The port should still be 8080.
+- Pin Network and test both split directions on fresh previews. A pinned resource tab stays in the pane. Closing a replacement for the only unpinned preview leaves an empty pane. The current model retains a single promoted Network tab per cluster.
+- The [Network review](parity/readonly/network-views-018.md) records the measurements and remaining differences. These are isolated macOS checks. Release acceptance remains blocked.
 
 ## Review changes in 0.17.0
 

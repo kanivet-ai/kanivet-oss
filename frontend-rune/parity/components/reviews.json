@@ -1,13 +1,13 @@
 {
   "revision": "dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45",
-  "nativeRevision": "7cdf896eb36ded6f867f72d94f829b47dfc65883",
+  "nativeRevision": "9b9f30f298fd27ee21c5fd1010a2664522edbef5",
   "nativeBlobs": {
     "backend/actions.go": "eb928eda85f5bad973bcf79092733a2697bec392",
     "backend/argo.go": "29d1d150db6cb2e7cf41b2a38c7e458b69bd609d",
     "backend/argo_test.go": "66ae433fb58e99ada68ee55b5af7a563c40809cc",
     "backend/bulk.go": "a368338ebc7f9e22837dbd3acff8c8c49b687850",
     "backend/catalog.go": "67fe768b1c3ef567e20ab3710b0061106960318d",
-    "backend/chat.go": "d0dacb450903cf810dc80f322e41e7dfd25edb50",
+    "backend/chat.go": "181a52f782a181a9cef6980ca229bbda98a9fe50",
     "backend/cnpg.go": "c88896b33ab3d26b2bfb0d5acd09fdd6b4841804",
     "backend/cnpg_test.go": "f47c5cb7b413b727b36f0dd127d3f5e67c7b2b7b",
     "backend/code.go": "10aaa75ada975e0d013109dc0e55ddb0439407f6",
@@ -21,6 +21,8 @@
     "backend/main.go": "9239ef8ab7465af3d50e4189eecd0c4e741aa336",
     "backend/mcp_clients.go": "d0797d3f81a18e849e0a65bdfdd139bda4562ef0",
     "backend/mcp_clients_test.go": "cd85d1c54aebcb92be91a9b5798c2f09b354a6ab",
+    "backend/network_context.go": "3a8587a68789e4fc3dd6a3c83f962394694b8a54",
+    "backend/network_context_test.go": "0c963449690107382b50fe141dc841d8b430c745",
     "backend/node_actions.go": "5ca2ce4630f923e1eae5450d772dbe02b1a21e2d",
     "backend/node_actions_test.go": "27f8bedfd338278859e2fadd9bbc8cb12a961f7a",
     "backend/node_session_test.go": "4f88a0d3fe32ca8104a5d63d3536cd2adbbc22f3",
@@ -37,10 +39,10 @@
     "src/native/engine.rs": "792d0313925fbe857f3b8b2a3f0c726f1191290e",
     "src/native/inventory.rs": "61c55e7f893fd98de3db4bb336e4aca35e72ac6e",
     "src/native/state.rs": "c745d311d9a02adff0307095b9f288609915aee4",
-    "src/native/workspace.rs": "4a377734601b163ab2315a63ad3044d6d87f95c6",
+    "src/native/workspace.rs": "afe22a3b551b631e8a182bd1ece146cd6387fabe",
     "src/native/workspace/accounts.rs": "501ac18c0bc9d26c0a4f2ba4d5274489d0b84e23",
-    "src/native/workspace/actions.rs": "01bccb7e7237153c9faa5a91390c691ba3ad1155",
-    "src/native/workspace/application.rs": "d2acca6b875c150ca0b267c3fa01288ad88084bd",
+    "src/native/workspace/actions.rs": "22ad61883f7b4efa24cdbcc3be21a3050aa78485",
+    "src/native/workspace/application.rs": "01b913e37edff0fe8ef7b2fbe6b21135cd1eea01",
     "src/native/workspace/argo.rs": "32cc9ae4c7e8d9eb0e76bcfc76cb5a6a91e9a1ab",
     "src/native/workspace/argo_navigation.rs": "ceb03e6d7696b3610685f8601c421264a7ed72f6",
     "src/native/workspace/argo_row.rs": "4e9ef06cba816629ee5fc90cffc3becdcc23d9d8",
@@ -51,7 +53,7 @@
     "src/native/workspace/argo_widget.rs": "1ebbe284fde0c8741be674afb8963cb32b6321c5",
     "src/native/workspace/benchmark.rs": "45c6fbf079b58243e3fabd1ad89587b2df216b18",
     "src/native/workspace/bindings.rs": "89e009147f534c32ea0ea759571be01aba0021a0",
-    "src/native/workspace/center.rs": "dabd16c3739b4e5d6de7ef1defd01d13b76e4efd",
+    "src/native/workspace/center.rs": "f2f487ab5efe6046587cfc33e527ca132539ea07",
     "src/native/workspace/certificate.rs": "a26976d5c3ab5a31ed76764ca8d2520d1300afdb",
     "src/native/workspace/changes.rs": "3f0ab3fb3e740881f6957bee12d254640889bf99",
     "src/native/workspace/changes_clock.rs": "e1cd7b393985aef96593f56e9dd6c9ad1c04e053",
@@ -63,7 +65,7 @@
     "src/native/workspace/chat_inline_tests.rs": "11554042e73a8923d3eda2c0c6ecc33433317d0d",
     "src/native/workspace/chat_proposals.rs": "b14b27511afcd8e130ea758ccba7a9ae818bf4c2",
     "src/native/workspace/chat_steps.rs": "67cafcda00493438ce92494657e4acc4e351d8c7",
-    "src/native/workspace/chat_view.rs": "e8cbf1a79247407fb629758fb4e3f9d981151264",
+    "src/native/workspace/chat_view.rs": "4d6694890fe0d03aad54e4f49e64422302848c38",
     "src/native/workspace/chrome.rs": "1c81d1e5d691d003a170276596f865e42582ff5e",
     "src/native/workspace/client_install.rs": "bfff2c4795e5dc7c5aa8b8f50c278a0c6ce6401d",
     "src/native/workspace/cluster_prompt.rs": "447eaf856415c3956d1188ba0ff91120da18ecde",
@@ -110,7 +112,7 @@
     "src/native/workspace/helm_view.rs": "99be8a9093ca7e2095b4b27bc56306fd51544c94",
     "src/native/workspace/icons.rs": "423c630b9ad462166372459161eee4c85ab113d4",
     "src/native/workspace/image_view.rs": "b71423208b411a527e8ff4a6480030d0ae39a0bb",
-    "src/native/workspace/images.rs": "13a0828576a3d4482aaa21c770ab153b0f79866f",
+    "src/native/workspace/images.rs": "c1809067fc7c0b06db50e78633071e06afc72b62",
     "src/native/workspace/inline_forwards.rs": "4e75f8adda46d98cbe9787a53a38154f4f57e377",
     "src/native/workspace/inspection.rs": "c791d72c1d56ddd60e1a90a41991156e0954e3b0",
     "src/native/workspace/inspector_charts.rs": "0a10b9dd6601033406277bd26306331fc6a9718c",
@@ -134,7 +136,7 @@
     "src/native/workspace/inspector_templates.rs": "f9d406e4e59f86eb347d2294076513eb3e79546c",
     "src/native/workspace/inspector_view.rs": "3c08d7d98da64fa47984052726f824cd5ae4617e",
     "src/native/workspace/integration.rs": "f57e065e67fc2d6b5ffe67f3034a2d807eff671a",
-    "src/native/workspace/journeys.rs": "8e38d8983f6a8b679505026b5e0e37b4b6ca5775",
+    "src/native/workspace/journeys.rs": "b280512681f4121b9bb3a842acc81c2ff09cc2d4",
     "src/native/workspace/kube_icons.rs": "bc00ebd00d25de6d632763e0b1c21351fd865cd7",
     "src/native/workspace/layout.rs": "a3f502f436cce4e72191cafc39e0b931c622f47d",
     "src/native/workspace/log_review.rs": "01dfdcff39c5875d44a8527d90ae5bd9af9cbadf",
@@ -142,8 +144,14 @@
     "src/native/workspace/markdown.rs": "cb5c22bf40a34e71f97df0407dd196a26cec30a3",
     "src/native/workspace/metric_icons.rs": "7d1ee33d965b455cdd132c271a10dbd1d0051837",
     "src/native/workspace/namespace.rs": "f8ba5e568d43335653e99e84d727651ce8ebd300",
-    "src/native/workspace/network.rs": "4bf35cac7f00322c3e8bc609d9170a2d6e87de29",
-    "src/native/workspace/network_view.rs": "6b9fd5b0a8d9948b366652af3c58e828a08e7844",
+    "src/native/workspace/network.rs": "a88625425bf4ed16aa1a55b38a9ece70c4358ab0",
+    "src/native/workspace/network_coverage.rs": "6a377c8a122f15de33bf77fbc164731b16280ea5",
+    "src/native/workspace/network_draft.rs": "cf04258126089ee9a82cef84a47452cde7465e96",
+    "src/native/workspace/network_picker.rs": "eb238956857659d5a49821c1a8c4b9181f5256a0",
+    "src/native/workspace/network_ports.rs": "970f0e94ef8705f174fd4bd3517807fcaba25a40",
+    "src/native/workspace/network_tabs.rs": "2a83dac8b47ac58aa9718ff0cbfe4253700aa216",
+    "src/native/workspace/network_traffic.rs": "3a5531a58f157bce4d583a5d4e36da794d96b17d",
+    "src/native/workspace/network_view.rs": "57a13781d2bd5d8f5c25179c74aece1189194617",
     "src/native/workspace/node_actions.rs": "ecd759cf703dbc5410a6ca90a8aa3ece0edc0d53",
     "src/native/workspace/node_actions_tests.rs": "2fd64571b8409ebc56a8b9f92a5003f1f0396f3c",
     "src/native/workspace/node_actions_view.rs": "02ad41241d4f0ab903aa6a3398268eba39cb30e2",
@@ -152,12 +160,12 @@
     "src/native/workspace/palette_query.rs": "3a59ba35ce769e8f983836681d3c0b7adb44a5f2",
     "src/native/workspace/palette_search.rs": "870a4da7882b248fe874016c9a30ee16383e3ea7",
     "src/native/workspace/palette_view.rs": "54c26b420e8521bc24bde21d18c1de63ba23930f",
-    "src/native/workspace/panels.rs": "bb1da1df7de0362c39635f4b6340f3a4ee802c0c",
-    "src/native/workspace/panes.rs": "9b8df37739dd09e9b668e92082ddcecc4f3a352f",
+    "src/native/workspace/panels.rs": "69e2ac7167071f83fb317c0b7bc86cdfdd97abd4",
+    "src/native/workspace/panes.rs": "1e20d0fc072ecd08d8875ca27681fc5b23686a1f",
     "src/native/workspace/picker.rs": "458059fb061c9ac67239d9e644d7e35a39f6d143",
     "src/native/workspace/picker_drag.rs": "aa2b69f300c1089681b7c7cec29cf7edaaeda8a7",
     "src/native/workspace/picker_tests.rs": "3709c1a037657fc828f169199fa001d5854a1dbb",
-    "src/native/workspace/readonly.rs": "93def1c5a5a697f344b9c3b7a02950e0f64ae13d",
+    "src/native/workspace/readonly.rs": "c239184a98631198f5f54a15178330c4d23aefee",
     "src/native/workspace/reconnect.rs": "ec1a4a9f68f70016196920986086e0ae33d7ffbd",
     "src/native/workspace/report_links.rs": "64a0463931de0b81c758d8d203f06fea1188a0e0",
     "src/native/workspace/reports.rs": "38389270794f5dc066e7d224bbb5ad9b855c5a92",
@@ -167,9 +175,9 @@
     "src/native/workspace/resource_columns.rs": "17fe9e829e782615eebfd2c80ae72b3b64029add",
     "src/native/workspace/resources.rs": "c9e936672f86532735e75f69f0ebbd6a84725add",
     "src/native/workspace/restore_review.rs": "1b3fa104d79552ee18386a3e79fea84d035c508e",
-    "src/native/workspace/selection.rs": "a15bae1b78a2779e32848a1750bedef59f9f32b2",
+    "src/native/workspace/selection.rs": "172bb93aba5ecf734828363bfa6b88e9313485b4",
     "src/native/workspace/selection_view.rs": "1c4cf365c7c79aadf7b47028d866454a756dd169",
-    "src/native/workspace/session.rs": "8f430b453a00cd70d8c2f467fcb1e566c73176f2",
+    "src/native/workspace/session.rs": "a22492f271ff69c3f434b071a8e2c56c4519dccb",
     "src/native/workspace/sidebar.json": "5776e72f64215478b80dea0c6652cbcbd27a0077",
     "src/native/workspace/spaces.rs": "24961b390dbc734ef7382391e7548d806360b7a1",
     "src/native/workspace/spaces_comparison.rs": "64749323862228bb92c72ae2de684560f72bb632",
@@ -179,22 +187,22 @@
     "src/native/workspace/spaces_review.rs": "4b2ec46f8f91f9beb1380b074b978732b2266cdf",
     "src/native/workspace/spaces_search.rs": "b0f8cef6bb8bc16a50380f802fa6b40a4d8d19a0",
     "src/native/workspace/spaces_session.rs": "5a37df7c10af1f6b4abb84fd9d953a0c47c8d9a1",
-    "src/native/workspace/tab_menu.rs": "6ccf66c52c441018f035be0631255eef61881c9b",
+    "src/native/workspace/tab_menu.rs": "300f0d7befa22b07fd7539ec3437e6a3029a9de6",
     "src/native/workspace/table_view.rs": "c8fcf8e079d8befd879c586cf857fada57ab0004",
     "src/native/workspace/terminal_search.rs": "faac0696423c0af5c501525b0363d4e859ec1ffd",
     "src/native/workspace/terminal_split.rs": "691b068129a27a9486e56e72d9f0a55c87b3c04a",
     "src/native/workspace/terminal_split_view.rs": "4f51dedbbf83788a6c8c28cf19fe3dd990815fbc",
     "src/native/workspace/terminal_view.rs": "872c9566dee6cb7397b904f5a2801a6df31f6476",
     "src/native/workspace/tests.rs": "506905d99d1969343c7cb34bf625b160f550cd4f",
-    "src/native/workspace/topology.rs": "a49b81f0dd3db2b457ace915e383d8ccea14213b",
+    "src/native/workspace/topology.rs": "eb02e7f9f3f8523d910c8249c645a8fb599cc28c",
     "src/native/workspace/topology_layout.rs": "4403225997e24cd5eed6c446cd6670804a1a9054",
     "src/native/workspace/topology_picker.rs": "5381e939ab149c6639f2307dadf39e44e4c94fc1",
     "src/native/workspace/transport.rs": "259f0defff9c883389cfbe75b0e020c44d6c67bc",
-    "src/native/workspace/tree.rs": "6c91cad5bda3427ae69edc416fe44505629e659e",
+    "src/native/workspace/tree.rs": "b9ac906fbc4c22d30cd4bbc33c981f632c7d1df4",
     "src/native/workspace/updates.rs": "cd7be1f961292cc54eaa645d500187da5898bd1c",
     "src/native/workspace/upgrade.rs": "3e44da35f0231201fb77e9947d087ae352edecf1",
     "src/native/workspace/vclusters.rs": "928fc654b2cb488e81e97ef1f1721130d856238a",
-    "src/native/workspace/view.rs": "defef1dea153895551fe0612905a3a941751a7ce",
+    "src/native/workspace/view.rs": "370388019331bb15585bcf80b3ebb3191f97ecca",
     "src/native/workspace/yaml.rs": "181c3b4fc4952af64a4061800ba9d8328db09fea"
   },
   "files": {
@@ -1899,10 +1907,22 @@
         [
           "src/native/workspace/view.rs",
           "action(\"ask\", \"Ask AI\""
+        ],
+        [
+          "src/native/workspace/network_draft.rs",
+          "fn evidence("
+        ],
+        [
+          "src/native/workspace/readonly.rs",
+          "fn path_draft_evidence_can_be_reviewed_and_removed_without_sending("
+        ],
+        [
+          "backend/network_context.go",
+          "func checkedNetworkChip("
         ]
       ],
-      "finding": "The inspector opens a draft but equivalent context buttons are absent from several report rows.",
-      "check": "Open Ask on a risk row and verify it attaches that risk without navigating or sending."
+      "finding": "Opening Explain with AI from the path result seeds a question and a removable attachment. The independent navigation test checks returning to the path after closing.",
+      "check": "Review all seed sources separately. No chat was sent."
     },
     "components/ai/AIIcons.tsx": {
       "oid": "9b7d4bcb6ac51242602184ff79019930e8d910ef",
@@ -2751,10 +2771,18 @@
         [
           "src/native/workspace/actions.rs",
           "let resource = enc(&f.doc.text);"
+        ],
+        [
+          "src/native/workspace/network_ports.rs",
+          "fn port_combobox_keyboard_and_filter("
+        ],
+        [
+          "src/native/workspace/network_ports.rs",
+          "fn popup("
         ]
       ],
-      "finding": "The comparison picker supports arrow selection but the Access panel lacks Electron’s grouped editable combobox.",
-      "check": "Test filtering by label and value, free text, highlighted option and Escape in Access."
+      "finding": "The network port field opens named suggestions, filters typed values and accepts keyboard and pointer selection. The comparison picker supports arrow selection.",
+      "check": "Check grouped Access suggestions and other combobox consumers independently."
     },
     "components/common/Dialog.tsx": {
       "oid": "c1e0e82fb15e8609c66ccf5f4c4408d30f70d162",
@@ -5178,28 +5206,40 @@
       "state": "Partial",
       "anchors": [
         [
-          "src/native/workspace/network_view.rs",
-          "fn coverage("
+          "src/native/workspace/network.rs",
+          "fn network_detail("
+        ],
+        [
+          "src/native/workspace/network_coverage.rs",
+          "fn render("
+        ],
+        [
+          "src/native/workspace/network_coverage.rs",
+          "fn isolation_keeps_policy_links_and_original_row_identity("
+        ],
+        [
+          "src/native/workspace/network_coverage.rs",
+          "fn coverage_links_open_scoped_inspector_resources("
         ],
         [
           "src/native/workspace/network.rs",
-          "fn network_detail("
+          "fn network_check_from("
         ]
       ],
-      "finding": "Scoped workload and policy views expose isolation and policy details. Verify linked identities and real policy data.",
-      "check": "Check a default-deny namespace and launch Check path from a workload.",
+      "finding": "Coverage keeps workload and policy tables together. Isolation filters preserve policy visibility. Synthetic scopes cover percentages, empty notices, links and Path check.",
+      "check": "Compare namespaces with overlapping names, nested controllers and many policies.",
       "owners": {
         "Link": [
           "Partial",
-          "Scoped workload and policy views expose isolation and policy details. Verify linked identities and real policy data."
+          "Coverage keeps workload and policy tables together. Isolation filters preserve policy visibility. Synthetic scopes cover percentages, empty notices, links and Path check."
         ],
         "PolicyList": [
           "Partial",
-          "Scoped workload and policy views expose isolation and policy details. Verify linked identities and real policy data."
+          "Coverage keeps workload and policy tables together. Isolation filters preserve policy visibility. Synthetic scopes cover percentages, empty notices, links and Path check."
         ],
         "CoverageView": [
           "Partial",
-          "Scoped workload and policy views expose isolation and policy details. Verify linked identities and real policy data."
+          "Coverage keeps workload and policy tables together. Isolation filters preserve policy visibility. Synthetic scopes cover percentages, empty notices, links and Path check."
         ]
       }
     },
@@ -5302,10 +5342,22 @@
         [
           "src/native/workspace/network.rs",
           "fn network_switch("
+        ],
+        [
+          "src/native/workspace/network_tabs.rs",
+          "fn pin_network("
+        ],
+        [
+          "src/native/workspace/network_tabs.rs",
+          "fn restore_only_network_navigation("
+        ],
+        [
+          "src/native/workspace/network.rs",
+          "fn stale_reports_and_target_refresh_are_scoped("
         ]
       ],
-      "finding": "Four tabs, refresh, scope and path handoff exist. Check navigation history and retained tab state across panes.",
-      "check": "Switch namespaces, refresh and check that a traffic row prefills the path checker."
+      "finding": "Paired steps exercise the four views, namespace changes, pin, close and both split directions. Rune also verifies operation identity, keyboard bindings and restoring the selected view.",
+      "check": "Verify multiple independent Network pages and dragging previews between panes."
     },
     "components/network/PathChecker.tsx": {
       "oid": "9f49ba862413d70a959cd6ee8c4eded9d338e6d9",
@@ -5326,14 +5378,30 @@
         [
           "backend/reports.go",
           "networkService.Probe("
+        ],
+        [
+          "src/native/workspace/network_view.rs",
+          "fn checker("
+        ],
+        [
+          "src/native/workspace/network_ports.rs",
+          "fn chips("
+        ],
+        [
+          "src/native/workspace/network_draft.rs",
+          "fn open("
+        ],
+        [
+          "src/native/workspace/readonly.rs",
+          "fn path_recheck_retains_only_the_matching_result("
         ]
       ],
-      "finding": "Cached path computation is separate from the live probe review. Only named cluster destinations over TCP are supported for an active probe. No live workload was launched.",
-      "check": "Use a mock probe to verify Run a live probe, source labels and cleanup failure feedback.",
+      "finding": "The synthetic replay covers choosing endpoints, selecting named ports, reversing workloads, clearing and reviewing a path draft. Live probes stop at review.",
+      "check": "Compare mixed endpoints, real read failures and cancellation. Check live probe behavior in a separate authorized lab.",
       "owners": {
         "PathChecker": [
           "Partial",
-          "Cached path computation is separate from the live probe review. Only named cluster destinations over TCP are supported for an active probe. No live workload was launched."
+          "The synthetic replay covers choosing endpoints, selecting named ports, reversing workloads, clearing and reviewing a path draft. Live probes stop at review."
         ],
         "ProbeCard": [
           "Partial",
@@ -5352,22 +5420,26 @@
         [
           "src/native/workspace/network_view.rs",
           "fn path_object("
+        ],
+        [
+          "src/native/workspace/readonly.rs",
+          "fn warning_hops_and_multi_object_links_follow_the_selected_resource("
         ]
       ],
-      "finding": "Ordered links and statuses, warning expansion, rule and policy details support a cached path. Check real references and long explanations.",
-      "check": "Expand a failed hop with Show details and follow its NetworkPolicy link.",
+      "finding": "Connector geometry and hop statuses use the cached result. Native tests exercise the first linked object on multi-object hops, policy rules and expanded failure reasons.",
+      "check": "Compare large graphs, skipped hops and long reasons across viewports.",
       "owners": {
         "StatusGlyph": [
           "Partial",
-          "Ordered links and statuses, warning expansion, rule and policy details support a cached path. Check real references and long explanations."
+          "Connector geometry and hop statuses use the cached result. Native tests exercise the first linked object on multi-object hops, policy rules and expanded failure reasons."
         ],
         "ObjLink": [
           "Partial",
-          "Ordered links and statuses, warning expansion, rule and policy details support a cached path. Check real references and long explanations."
+          "Connector geometry and hop statuses use the cached result. Native tests exercise the first linked object on multi-object hops, policy rules and expanded failure reasons."
         ],
         "PathDiagram": [
           "Partial",
-          "Ordered links and statuses, warning expansion, rule and policy details support a cached path. Check real references and long explanations."
+          "Connector geometry and hop statuses use the cached result. Native tests exercise the first linked object on multi-object hops, policy rules and expanded failure reasons."
         ]
       }
     },
@@ -5400,14 +5472,6 @@
       "state": "Partial",
       "anchors": [
         [
-          "src/native/workspace/network_view.rs",
-          "fn target_input("
-        ],
-        [
-          "src/native/workspace/network_view.rs",
-          "fn picker("
-        ],
-        [
           "src/native/workspace/network.rs",
           "fn choices("
         ],
@@ -5430,10 +5494,22 @@
         [
           "src/native/workspace/readonly.rs",
           "fn forward_destination_menu_follows_input_without_moving_the_form("
+        ],
+        [
+          "src/native/workspace/network_picker.rs",
+          "fn target_input("
+        ],
+        [
+          "src/native/workspace/network_picker.rs",
+          "fn picker("
+        ],
+        [
+          "src/native/workspace/network_picker.rs",
+          "fn inline_search_keeps_form_visible_and_rejects_empty_matches("
         ]
       ],
-      "finding": "The forward picker restricts choices to Pod and Service destinations, excludes typed IPs, selects the first suggested port, supports keyboard choice and discards a cleared target. The path checker permits IP destinations. The open list follows the input at both test widths. The form keeps its height across reopening, Escape and selection. Check initial focus in a foreground window, scaling and long lists on every platform.",
-      "check": "Try an IP destination and confirm the forwarding picker restricts choices to Services and pods."
+      "finding": "Anchored source and destination queries support typed search, hover, selection and dismissal. Paired replay checks the selected endpoints.",
+      "check": "Verify narrow popover placement and focus with accessibility tools and long lists."
     },
     "components/network/TrafficView.tsx": {
       "oid": "ec679d4fd56ad2b20c45502deb00899baa993494",
@@ -5442,10 +5518,22 @@
         [
           "src/native/workspace/network_view.rs",
           "fn traffic("
+        ],
+        [
+          "src/native/workspace/network_traffic.rs",
+          "fn render("
+        ],
+        [
+          "src/native/workspace/network_traffic.rs",
+          "fn traffic_sources_empty_and_unresolved_endpoints("
+        ],
+        [
+          "src/native/workspace/network.rs",
+          "fn network_check_flow("
         ]
       ],
-      "finding": "Window and namespace selectors and observed flows are wired. Check source-specific empty responses and path prefill in a lab.",
-      "check": "Check No traffic telemetry found and compare flow rate and p95 across time windows."
+      "finding": "Istio fixture reports match rates, errors, p95, time windows, empty scope and snapshot path handoff. Separate Rune checks cover unavailable sources.",
+      "check": "Compare mixed Istio and Hubble results, large datasets and transient failures."
     },
     "components/onboarding/FeatureTour.tsx": {
       "oid": "cf3f432f3016039f86722d4bc93d88a39cf246e1",
