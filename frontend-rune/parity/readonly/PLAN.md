@@ -1,6 +1,6 @@
 # Read-only desktop transition plan
 
-The [current review](panes-0161.md) compares Electron 0.9.2 at `dd6e982` with the Rune workspace at `f1ce7ee`. The initial baseline used Electron 0.9.1 at `8c80f71` and native `d4068de`. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
+The [current review](forwards-0162.md) compares Electron 0.9.2 at `dd6e982` with the Rune workspace at `24d6842`. The initial baseline used Electron 0.9.1 at `8c80f71` and native `d4068de`. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
 
 ## Scope and isolation
 
@@ -25,6 +25,10 @@ The [current review](panes-0161.md) compares Electron 0.9.2 at `dd6e982` with th
 | Reference | Electron desktop | Isolated interactions with a reviewed action list and observed postconditions |
 | Inspectors | Resource drilldowns | Read-only details and regression tests |
 | Terminal | Search within captured output | Search and navigation with a synthetic buffer only |
+
+## 0.16.2 work and evidence
+
+[Network → Port forwards](forwards-0162.md) covers empty and synthetic registry states. Open the empty list and the draft in both clients. Search for cart, select the Service, change to a Pod and clear it. Cancel and return to Path check. On synthetic native rows inspect details, search, filter, inspect the local port edit, review the scope of Stop all and cancel. Test disabled submit states without pressing the control. Use an in-memory receiver for read paths and construct expected port request bodies without sending them. See the [service map](forward-service-0162.md).
 
 ## 0.16.1 work and evidence
 

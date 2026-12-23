@@ -131,6 +131,9 @@ table('inventory.csv',['Disposition by key','Key','Label','Role','Disabled','Mou
 todo = {k for label,k,*_ in rows if label=='Needs review'}
 excluded = {k for label,k,*_ in rows if label.startswith('Excluded')}
 unkeyed = sum(not k for _,k,*_ in rows)
+mounted_keys = {k for _,k,*_ in rows if k}
+verified_mounted = {k for label,k,*_ in rows if label == 'Verified in at least one route'}
+other_hits = set(passes) - mounted_keys
 table('reference-inventory.csv',['Route','Scene','Key','Label','Role','Disabled'],
       ((x['scope'],x['scene'],b.get('key'),b['label'],b['kind'],b.get('disabled'))
        for x in electron['inventory'] for b in x['buttons']))
@@ -280,7 +283,7 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <div>Exact image matches<b>{sum(r['changed']==0 for r in frames)} / {len(frames)}</b><small>Unmasked full windows at 2×</small></div>
 </div>
 <h2>How to read the counts</h2>
-<p>Rune replayed {len(rr)//2} cases at 1440 × 900 in dark mode and 900 × 560 in light mode. {len(passes)} distinct keys passed in at least one route. Fixtures, widths and repeated rows contribute separate checks. Keys can repeat on different screens. Each transition starts from a fresh workspace, uses actual pointer events and verifies the state change.</p>
+<p>Rune replayed {len(rr)//2} cases at 1440 × 900 in dark mode and 900 × 560 in light mode. {len(passes)} distinct keys passed in at least one route. The starting views contain {len(mounted_keys)} distinct keys. Of those, {len(verified_mounted)} have a verified transition. An additional {len(other_hits)} successful keys appear outside the starting inventory. Fixtures, widths and repeated rows contribute separate checks. Keys can repeat on different screens. Each transition starts from a fresh workspace, uses actual pointer events and verifies the state change.</p>
 <p>Electron replayed {ref['confirmedClicks']} clicks and {ref['confirmedPointerDownOnly']} pointer-down activations at 1440 × 900. Its isolated renderer blocked {safety['blockedReads']} reads, {safety['blockedContextSync']} MCP context updates and {safety['blockedStatusQueries']} batch health requests before transport. Rune ran without networking or subprocesses. No production or lab cluster was contacted.</p>
 <p>The independent button suites have different scopes. The continuous replay pairs the same tasks across both clients. Each captured reference frame has a corresponding Rune screenshot. Many individual steps have state assertions only. Neither covers every workflow, platform or data source.</p>
 <h2>Continuous journeys</h2>
@@ -293,6 +296,7 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 {trend}
 <h2>Corrections and follow-up</h2>
 <ol>
+<li><strong>Port forwards.</strong> Search for <code>network.service</code> in the file view to inspect a Service draft with port 80. The comparison covers selecting and clearing a destination. Tests use synthetic registry rows. A real port listener, address launch and clipboard remain untested.</li>
 <li><strong>Pane controls.</strong> Split, close, try to close the remaining pane, then split again and close the original side. Both orientations have a five-step journey. Click a captured step under ResourceList.tsx to inspect the controls and sidebar.</li>
 <li><strong>Compare.</strong> The inspector chooser opens an empty second reference or the same object in another available fixture context. Test the live availability of Last applied and Helm in a disposable lab. Paired captures include drift on both sides, Inline and the empty selector.</li>
 <li><strong>Changes.</strong> The offline cases cover five ranges, four filters, pausing and opening resource history. Check localization, real service timing, focus order and list scrolling with long groups.</li>

@@ -1,12 +1,17 @@
 # Kanivet Workspace
 
-Local Apple silicon preview 0.16.1 for the native port of Kanivet OSS at `dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
+Local Apple silicon preview 0.16.2 for the native port of Kanivet OSS at `dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
 
 **Use a disposable context.** The standalone live app can create, update and delete resources. It runs terminals with your local or pod permissions. Cloud Discovery can use installed credentials, start sign-in helpers, change saved portal settings and write kubeconfig entries on import. Use the offline launch below for a walkthrough without kubeconfig, terminal sessions, agent CLIs, or cluster requests.
 
+## Review changes in 0.16.2
+
+- [Network forwards review](parity/readonly/forwards-0162.md) and [test plan](parity/readonly/PLAN.md). Use the offline Demo launcher. In Network, open Port forwards, choose New forward, search for cart and select the shop Service. Check port 80. Reopen the destination, select the auth Pod, clear the choice and cancel. No tunnel is needed.
+- The standalone client can create or change real forwards. Keep Start, Stop, Restart, Remove, Stop all confirmation, browser and clipboard actions outside the read-only run.
+
 ## Review changes in 0.16.1
 
-- [Split pane results and remaining checks](parity/readonly/panes-0161.md) cover the latest preview. Use the offline demo with the built-in Pods list. Split in either direction and close the new pane. The original pane keeps its Close button. A second click must leave its tab intact. Split again, open Deployments on the new side and close the Pods pane. Deployments should retain focus.
+- [Split pane results and remaining checks](parity/readonly/panes-0161.md) cover pane controls and restored sidebar selection. Use the offline demo with the built-in Pods list. Split in either direction and close the new pane. The original pane keeps its Close button. A second click must leave its tab intact. Split again, open Deployments on the new side and close the Pods pane. Deployments should retain focus.
 - This is an ad hoc signed Apple silicon build. Open the isolated Demo launcher for preview testing. Launching the application directly starts the live client.
 
 ## Review changes in 0.16
