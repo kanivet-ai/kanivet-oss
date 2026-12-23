@@ -1,8 +1,15 @@
 # Kanivet Workspace
 
-Local Apple silicon preview 0.16.3 for the native port of Kanivet OSS at `dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
+Local Apple silicon preview 0.17.0 for the native port of Kanivet OSS at `dd6e982dfad8ff7ad8931af9546eb2d4bf60ae45`. The app draws its own controls in Rune. It ships a separate authenticated Go process with live Kubernetes operations. Electron is a development dependency of the reference recorder only.
 
 **Use a disposable context.** The standalone live app can create, update and delete resources. It runs terminals with your local or pod permissions. Cloud Discovery can use installed credentials, start sign-in helpers, change saved portal settings and write kubeconfig entries on import. Use the offline launch below for a walkthrough without kubeconfig, terminal sessions, agent CLIs, or cluster requests.
+
+## Review changes in 0.17.0
+
+- [Navigation and recovery](parity/readonly/navigation-017.md) documents the action list and exact test scope. In the demo, open Manage Groups, search for a context and return to Quick Find. Type a name with no matches and clear it. Inspect the results with the arrow keys.
+- Choose Pods, filter the namespace menu to shop, then reset it. Check the six Workloads totals throughout. Right-click a list tab, split right and close the new pane. The original list should retain its rows.
+- Open Search, type `>`, select Network and return to All. Dismiss without executing a command. Reopen Search and type `checkout`. Inspect the context menu, then dismiss it.
+- Rebuild the [isolated evidence](parity/readonly/PLAN.md) to review synthetic service loss, a stale watch, an empty group, a disabled context and recovery. The offline demo intentionally leaves service-backed changes and provider sign-in unavailable.
 
 ## Review changes in 0.16.3
 

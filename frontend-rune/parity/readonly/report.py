@@ -9,6 +9,7 @@ import shutil
 import sys
 from run import ROOT, OUT
 from badges import verify as verify_badges, interruptions
+from remaining import write_remaining
 
 HERE = Path(__file__).resolve().parent
 DEST = Path(sys.argv[1]) if len(sys.argv) > 1 else OUT / 'report'
@@ -254,8 +255,10 @@ if (source/'summary.json').is_file():
                             '</details>')
         table('file-evidence.csv', ['Electron source','Review','Candidate sites','Assigned steps',
               'Steps passed on both widths and Electron','Captures','Action IDs','Next check'], evidence)
+        write_remaining(DEST, review)
         file_evidence = f"""
 <h2 id="by-file">Evidence by component file</h2>
+<p><a href="remaining.html">Remaining paired checks by area and handler</a> · <a href="remaining.csv">Download the checklist</a></p>
 <p>Paired steps are assigned to {len(by_file)} of {len(files)} source files. A step counts once when Electron and both Rune layouts pass. Other files may have native tests or appear in screenshots. A passing step does not verify every control in a file. <a href="file-evidence.csv">Download the table</a></p>
 <div class="spot-row"><input id="file-query" type="search" aria-label="Find a source file or action" placeholder="Find a file or action">
 <select id="file-group" aria-label="Filter by replay coverage"><option value="">All files</option><option value="paired">Paired steps</option><option value="gap">Needs paired steps</option><option value="support">Support files</option></select>

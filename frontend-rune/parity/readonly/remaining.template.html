@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Kanivet · Remaining paired checks</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:32px 20px 60px;max-width:1110px;font:15px/1.53 -apple-system,BlinkMacSystemFont,Arial,sans-serif;background:#f7f8fb;color:#14243a}
+a{color:#145ac8;text-underline-offset:3px}nav{display:flex;gap:19px;flex-wrap:wrap}
+h1{font-size:clamp(23px,4vw,36px);line-height:1.13;letter-spacing:-.03em;margin:28px 0 12px}
+h2{font-size:18px}p{max-width:90ch}section{overflow:auto}select,input{font:inherit;padding:9px 10px;max-width:100%;border:1px solid #bec8db;border-radius:6px;color:inherit;background:white}
+.controls{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0 12px}input{flex:1;min-width:170px}
+aside{border-left:3px solid #3780dd;padding:12px 14px;background:#e8f1ff;margin:10px 0}aside b{display:block}
+details{border-bottom:1px solid #d5deed;background:#fff;padding:0 15px;overflow-wrap:anywhere}summary{cursor:pointer;padding:12px 0}summary span{font-weight:550}small{float:right;color:#45607e}
+details[open]{padding-bottom:14px}details[open] summary{color:#1258af}table{border-collapse:collapse;font-size:13px;width:100%;text-align:left}td,th{border-bottom:1px solid #e6ecf5;vertical-align:top;padding:6px}th{background:#edf1f8}
+[hidden]{display:none!important}@media(max-width:680px){small{float:none;display:block;margin-left:17px}td{min-width:68px}body{padding:18px 12px}}
+</style>
+<nav><a href="index.html">Comparison report</a><a href="remaining.csv">Download CSV</a><a href="source/index.html">Source inventory</a></nav>
+<h1>Remaining paired checks</h1>
+<p>Kanivet · Electron $electron · Rune $native</p>
+<p>The $steps paired steps directly name $covered Electron files. These $remaining application files have no step assigned directly to them. Some appear inside other tested screens. The $support support files are excluded. A candidate site is a source location that may handle input. Several sites can belong to one interaction.</p>
+<p><strong>Safe test planning</strong> starts with cluster selection and workspace state. Read each handler before allowing it in an offline fixture. The source notes can describe external effects. Keep saves, commands, submissions, authentication, cluster calls and all other writes outside the replay.</p>
+<div class="controls"><select id="group" aria-label="Area"><option value="">All areas</option>$areas</select><select id="review" aria-label="Review"><option value="">All reviews</option><option>Unverified</option><option>Partial</option></select><input id="query" type="search" aria-label="Filter by file, symbol or handler" placeholder="Find a file, symbol or handler"></div>
+<div id="notes">$notes</div><h2 id="count" aria-live="polite"></h2><main>$details</main>
+<script>
+const group=document.querySelector('#group'), review=document.querySelector('#review'),query=document.querySelector('#query')
+const items=[...document.querySelectorAll('main details')].map(e=>[e,e.textContent.toLowerCase()])
+function update(){
+ let files=0,sites=0
+ const q=query.value.toLowerCase().trim()
+ for(const a of document.querySelectorAll('aside'))a.hidden=a.id!=='a'+group.value
+ for(const [e,t] of items){
+  e.hidden=!!((group.value&&group.value!==e.dataset.group)||(review.value&&review.value!==e.dataset.review)||!t.includes(q))
+  if(!e.hidden){files++;sites+=Number(e.dataset.count)}
+ }
+ document.querySelector('#count').textContent=files+' '+(files===1?'file':'files')+' · '+sites.toLocaleString('en-US')+' candidate sites'
+}
+group.onchange=review.onchange=query.oninput=update;update()
+</script></html>

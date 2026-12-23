@@ -1,6 +1,6 @@
 # Read-only desktop transition plan
 
-The [current review](forwards-0163.md) compares Electron 0.9.2 at `dd6e982` with the Rune workspace at `27b0121`. The initial baseline used Electron 0.9.1 at `8c80f71` and native `d4068de`. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
+The [current review](navigation-017.md) compares Electron 0.9.2 at `dd6e982` with the Rune workspace at `7cdf896`. The initial baseline used Electron 0.9.1 at `8c80f71` and native `d4068de`. Verify the upstream pin before reporting. Preserve existing behavior when a test exposes an error in the harness. Record both the initial failure and the replay after fixing it.
 
 ## Scope and isolation
 
@@ -25,6 +25,12 @@ The [current review](forwards-0163.md) compares Electron 0.9.2 at `dd6e982` with
 | Reference | Electron desktop | Isolated interactions with a reviewed action list and observed postconditions |
 | Inspectors | Resource drilldowns | Read-only details and regression tests |
 | Terminal | Search within captured output | Search and navigation with a synthetic buffer only |
+
+## 0.17.0 work and evidence
+
+[Cluster and workspace navigation](navigation-017.md) covers 38 journeys and the limits of the measurements. The focused reviews cover [Quick Find and Manage Groups](picker-017.md), [namespaces](namespace-017.md), [command search](palette-017.md) and [tab context menus](tab-menu-017.md).
+
+Use `python3 parity/readonly/test_badges.py` to test the count checks themselves. Follow the offline build and replay order below. The report now checks the header, row count and banner independently, and generates `remaining.html` and `remaining.csv` alongside the component audit. The list excludes support files and any file with a directly assigned action. Check the full component inventory for incomplete behavior within the files that already have a step.
 
 ## 0.16.3 work and evidence
 
