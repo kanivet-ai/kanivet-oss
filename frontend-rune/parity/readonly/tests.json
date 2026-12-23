@@ -197,6 +197,7 @@
   "view::panels::chat_view::inline::tests::private_events_and_safe_activity",
   "view::panels::chat_view::inline::tests::transcript_order_tables_and_more",
   "view::panels::chat_view::tests::ask_prepares_a_reviewable_draft_and_detaches_identifiers_individually",
+  "view::panels::chat_view::tests::cancelled_fix_has_no_cluster_attachment_and_ignores_blank_questions",
   "view::panels::chat_view::tests::history_rename_and_delete_keep_the_current_draft",
   "view::panels::chat_view::tests::proposal_composer_reset_cancel_validation_and_stale_target",
   "view::panels::chat_view::tests::shift_enter_adds_a_line_and_enter_validates_before_sending",

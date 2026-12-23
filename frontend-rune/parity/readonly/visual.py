@@ -61,7 +61,7 @@ JOURNEY_FRAMES = {
     'compare.drift-B': ('includeUndeclared', None),
     'compare.source-B-Live': ('compare-1-live', 'includeUndeclared'),
     'inspector.hide': ('more', 'draft-explain'),
-    'draft-fix.cancel': ('question', 'fix-chooser'),
+    'draft-fix.cancel': ('question', 'detach-cluster'),
     'chat.close': ('ask', 'review-context'),
     'topology.close': ('node-0', 'graph-dismiss-filter'),
     'pane-vertical.close': ('active-list', 'list-1-close-pane'),

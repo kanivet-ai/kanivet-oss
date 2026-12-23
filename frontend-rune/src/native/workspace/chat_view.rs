@@ -100,7 +100,13 @@ pub(super) fn header(f: &Panel, p: P) -> El {
             .h(20.25)
             .help(title.to_owned()),
     );
-    if !f.history {
+    let show_cluster = !f.history
+        && (f.fix_mode.is_some()
+            || !f.focus.is_empty()
+            || !f.chat_hide_cluster
+            || !f.target.is_null()
+            || !f.log_attachment.is_null());
+    if show_cluster {
         titles = titles.child(
             label(&f.cluster, 12., 400., p.sub)
                 .h(18.)
@@ -109,7 +115,7 @@ pub(super) fn header(f: &Panel, p: P) -> El {
     }
     let mut header = row()
         .w_full()
-        .h(if f.history { 50. } else { 60.25 })
+        .h(if show_cluster { 60.25 } else { 50. })
         .pl(14.)
         .pr(12.)
         .gap(10.)
@@ -563,6 +569,9 @@ fn attachment_review(f: &Panel, p: P, fix: bool) -> El {
 fn cancel_fix(s: &mut Workspace) {
     if s.panel.pending.is_none() && (!s.panel.diagnosis_fix || !diagnosis::resume(s)) {
         fresh(&mut s.panel);
+        // Cancelling the resource-specific Fix returns to an unseeded
+        // composer. Only an explicit New chat starts with current context.
+        s.panel.chat_hide_cluster = true;
     }
 }
 
@@ -702,8 +711,12 @@ fn composer(s: &Workspace, p: P) -> El {
             p,
         )
         .child(pic(&SEND, 16., WHITE))
-        .disabled(invalid.is_some())
-        .opacity(if invalid.is_some() { 0.45 } else { 1. })
+        .disabled(invalid.is_some() || f.first.text.trim().is_empty())
+        .opacity(if invalid.is_some() || f.first.text.trim().is_empty() {
+            0.45
+        } else {
+            1.
+        })
         .on_press(|s: &mut Workspace| s.chat_request("send"))
     };
     let mut composer = composer.child(
@@ -980,6 +993,41 @@ mod tests {
     use crate::tests::{click, settle, setup};
     use rune::KeyEvent;
     use serde_json::json;
+
+    #[test]
+    fn cancelled_fix_has_no_cluster_attachment_and_ignores_blank_questions() {
+        let mut rt = setup("detail");
+        for key in [
+            "more",
+            "draft-fix",
+            "fix-proposal",
+            "fix-code",
+            "fix-cancel",
+        ] {
+            click(&mut rt, key)
+        }
+        for key in ["detach-cluster", "detach", "review-context", "fix-chooser"] {
+            assert!(rt.find(key).is_none(), "{key}");
+        }
+        assert!(rt.state.panel.chat_hide_cluster && rt.state.panel.target.is_null());
+        let disabled = |rt: &rune::Runtime<Workspace>| {
+            rt.elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some("send-chat") && e.disabled)
+        };
+        assert!(disabled(&rt));
+        crate::tests::input(&mut rt, "question", "  ");
+        assert!(disabled(&rt));
+        crate::tests::input(&mut rt, "question", "example");
+        assert!(!disabled(&rt));
+        assert!(
+            rt.state.panel.chat_hide_cluster
+                && rt.state.panel.pending.is_none()
+                && rt.state.desk.tx.is_none()
+        );
+        click(&mut rt, "new-chat");
+        assert!(rt.find("detach-cluster").is_some() && disabled(&rt));
+    }
 
     #[test]
     fn ask_prepares_a_reviewable_draft_and_detaches_identifiers_individually() {

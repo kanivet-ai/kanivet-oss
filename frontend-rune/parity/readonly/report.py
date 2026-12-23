@@ -96,6 +96,9 @@ def classify(key):
         return 'Verified in at least one route'
     if any(actual(r)==key and r['status']=='preserved' for r in rr):
         return 'Verified focus only'
+    # A disabled blank Send button does not cover the enabled operation.
+    if key == 'send-chat' and key in enabled_keys:
+        return 'Excluded external effect'
     if any(actual(r)==key and r['status']=='disabled' for r in rr):
         return 'Verified disabled'
     if key not in enabled_keys:
@@ -220,12 +223,15 @@ html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 {trend}
 <h2>Corrections and follow-up</h2>
 <ol>
+<li><strong>Compare.</strong> The inspector chooser opens an empty second reference or the same object in another available fixture context. Test the live availability of Last applied and Helm in a disposable lab. Paired captures include drift on both sides, Inline and the empty selector.</li>
+<li><strong>Changes.</strong> The offline cases cover five ranges, four filters, pausing and opening resource history. Check localization, real service timing, focus order and list scrolling with long groups.</li>
+<li><strong>Spaces.</strong> Search across soft-wrapped terminal text and local image previews use synthetic data. Test remote sessions, reconnection, worktrees, image protocols and large repositories separately.</li>
 <li><strong>Sidebar and history.</strong> The initial replay found 25 wrong destinations. All six default categories now resolve their resource rows to lists. An in-memory receiver checks watch and detail requests, including autoscaling/v2, scoped namespaces and cluster-wide reads. Check real discovery, retries, load metrics and counts in a disposable lab.</li>
 <li><strong>Inspectors.</strong> Role and binding links, direct table selection, permission paths and rule filtering now have dedicated checks. Compare independent Access page flows, permission errors, linked Events and narrow layouts.</li>
 <li><strong>Controls.</strong> Check the revised Containers sort, compact Helm and Argo headers, shortcut filtering, Back and Forward, and the empty graph reset. Edit a shortcut and cancel capture. The replay verifies shortcut conflicts without saving and Shift-click ranges in both directions. Check context menus and tab moves under a live watch.</li>
 <li><strong>Terminal.</strong> Search, match navigation, highlights and keyboard controls run against synthetic output. Review soft wrapping, regex differences, text selection, tabs, splits and sustained throughput.</li>
 <li><strong>Reconnect.</strong> The sign-in prompt and disabled contexts have synthetic tests. Real login, disabling and watch release still need a disposable lab. No credential helper ran.</li>
-<li><strong>Inspector drafts.</strong> Explain and Optimize reproduce the initial prompt. Fix opens a separate chooser. Rune can prepare an unsent proposal and review changes in selected Spaces checkouts. Branch creation, editing and approval of patch dry-runs remain open.</li>
+<li><strong>Inspector drafts.</strong> Fix opens a chooser. Cancel returns to an unseeded message, or to the previous diagnosis. Offline tests exercise draft editing, reset, independent comparison cards, Secret masking and stale replies. Proposal submission, dry-run, approval, rejection and recovery still require work.</li>
 <li><strong>Network.</strong> Compare the path checker and its verdict for checkout to cart. Check scope, protocol, policy drilldown and traffic handoff. The review, label toggle and cancellation are local. No active probe or tunnel ran.</li>
 <li><strong>Workflows.</strong> Test the cost, sizing, certificate, upgrade and health views against synthetic data. Review Markdown, suggestions and repository diffs. The tests cover selected in-memory results, including grouped topology search, viewing renamed files and navigating multiple patch hunks. Live account access and persistence remain outside the audit.</li>
 <li><strong>Desktop recovery.</strong> The additional isolated tests cover failed-pane recovery, node action dialogs, code review, diagnosis navigation, local client setup review and terminal splits. These tests run against in-memory state and disconnected channels.</li>

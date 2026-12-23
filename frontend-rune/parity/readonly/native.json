@@ -905,6 +905,21 @@
     }
   },
   {
+    "name": "fix-cancelled",
+    "scene": "detail",
+    "via": [
+      "more",
+      "draft-fix",
+      "fix-proposal",
+      "fix-code",
+      "fix-cancel"
+    ],
+    "checks": {
+      "send-chat": "disabled",
+      "new-chat": "+detach-cluster"
+    }
+  },
+  {
     "name": "resource-draft",
     "scene": "detail",
     "via": [
