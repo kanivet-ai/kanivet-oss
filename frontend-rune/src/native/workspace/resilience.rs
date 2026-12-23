@@ -73,7 +73,12 @@ fn describe(s: &Workspace, n: &Node) -> Value {
                     ])
                 })
                 .collect();
-            json!([g.focus == *id, g.centered == Some(*id), tabs])
+            json!([
+                g.focus == *id,
+                g.centered == Some(*id),
+                g.shows_close(*id),
+                tabs
+            ])
         }
         Node::Split {
             horizontal,
@@ -104,7 +109,7 @@ fn ten_thousand_workspace_transitions() {
             let current = s.grid.active();
             match next(20) {
                 0 if ids.len() < 5 => s.split(pane, next(2) == 0),
-                1 if target != 0 => s.close_pane(target),
+                1 if s.grid.shows_close(target) => s.close_pane(target),
                 2 if current.is_some() => s.close_list(current.unwrap()),
                 3 => {
                     s.grid.focus = target;

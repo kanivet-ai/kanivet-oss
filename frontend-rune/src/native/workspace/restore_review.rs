@@ -123,8 +123,73 @@ fn nested_splits_restore_list_focus_filters_and_pins() {
         "failed to close pane {pane} at {x},{y}"
     );
     assert_eq!(second.state.visible_in(0).len(), 2);
+    assert_eq!(
+        second
+            .state
+            .list(second.state.grid.active().unwrap())
+            .current()
+            .kind
+            .1,
+        "deployments"
+    );
     click(&mut second, "tab-1");
     assert_eq!(second.state.grid.leaves.len(), 1);
+}
+#[test]
+fn surviving_pane_keeps_tabs_and_close_semantics_across_reopen() {
+    let mut rt = open("pods");
+    let initial = snapshot(&rt.state);
+    assert!(initial["session"]["tabs"][0]["originalPromoted"].is_null());
+    assert!(rt.find("close-pane").is_none());
+    click(&mut rt, "split-v");
+    // Neither a request for the original root nor a stale key may drop tabs.
+    let two = snapshot(&rt.state);
+    rt.update(|s, _| {
+        s.close_pane(0);
+        s.close_pane(999);
+    });
+    assert_eq!(snapshot(&rt.state), two);
+    click(&mut rt, "list-1-close-pane");
+    let saved = snapshot(&rt.state);
+    assert_eq!(saved["session"]["tabs"][0]["originalPromoted"], true);
+    let mut fresh = reopen(saved);
+    let protected = snapshot(&fresh.state);
+    click(&mut fresh, "close-pane");
+    assert_eq!(snapshot(&fresh.state), protected);
+    assert_eq!(fresh.state.grid.active(), Some(0));
+    click(&mut fresh, "split-h");
+    let new_pane = fresh.state.grid.focus;
+    click(&mut fresh, "deployments");
+    let secondary = fresh.state.grid.active().unwrap();
+    let watch = fresh.state.list(secondary).watch_id;
+    click(&mut fresh, "close-pane");
+    assert_eq!(fresh.state.grid.focus, new_pane);
+    assert_eq!(fresh.state.grid.active(), Some(secondary));
+    assert_eq!(fresh.state.list(secondary).watch_id, watch);
+    assert!(!fresh.state.grid.leaves.contains_key(&0));
+    let saved = snapshot(&fresh.state);
+    let mut missing_root = saved.clone();
+    missing_root["session"]["tabs"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("originalPromoted");
+    assert!(reopen(missing_root).state.desk.current().cluster.is_empty());
+    let mut restored = reopen(saved);
+    let id = restored.state.grid.focus;
+    let before = snapshot(&restored.state);
+    assert_eq!(
+        restored
+            .state
+            .list(restored.state.grid.active().unwrap())
+            .current()
+            .kind
+            .1,
+        "deployments"
+    );
+    click(&mut restored, &format!("list-{id}-close-pane"));
+    assert_eq!(snapshot(&restored.state), before);
+    click(&mut restored, &format!("list-{id}-split-v"));
+    assert_eq!(restored.state.grid.leaves.len(), 2);
 }
 #[test]
 fn centered_dock_roundtrip_omits_log_content_and_search() {

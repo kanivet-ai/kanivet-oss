@@ -307,6 +307,9 @@ for (const [key, label] of [
   route('pods', 'pane-' + key, 'ResourceList.tsx', (s) => {
     s('open', 'button[aria-label="' + label + '"]', n('.center-pane-split-leaf', 2), 'split-' + key[0]);
     s('close', '.close-pane-button', n('.center-pane-split-leaf', 1), 'close-pane');
+    s('guard', '.close-pane-button', ['.center-pane-split-leaf', 'preserve-tab', true], 'close-pane');
+    s('again', 'button[aria-label="' + label + '"]', n('.close-pane-button', 2), 'split-' + key[0]);
+    s('original', '.resource-list-tabs-header:has(.resource-list-tabs-list:not(:empty)) .close-pane-button', n('.center-pane-split-leaf', 1), 'close-pane');
   });
 }
 route('logs', 'logs', 'logs/LogViewer.tsx', (s) => {

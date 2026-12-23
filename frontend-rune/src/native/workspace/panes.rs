@@ -17,6 +17,26 @@ pub enum Node {
     },
 }
 impl Node {
+    pub(super) fn first_leaf(&self) -> Id {
+        match self {
+            Self::Leaf(id) => *id,
+            Self::Split { a, .. } => a.first_leaf(),
+        }
+    }
+
+    pub(super) fn sibling(&self, target: Id) -> Option<&Self> {
+        let Self::Split { a, b, .. } = self else {
+            return None;
+        };
+        if matches!(**a, Self::Leaf(id) if id == target) {
+            Some(b)
+        } else if matches!(**b, Self::Leaf(id) if id == target) {
+            Some(a)
+        } else {
+            a.sibling(target).or_else(|| b.sibling(target))
+        }
+    }
+
     pub(super) fn split(&mut self, source: Id, new_id: Id, horizontal: bool, before: bool) -> bool {
         match self {
             Self::Leaf(id) if *id == source => {
@@ -186,6 +206,9 @@ pub struct Grid {
     // Preserve watch failures while this cluster is parked. Never persist them.
     pub watch_errors: BTreeMap<Id, String>,
     pub root: Node,
+    // Electron gives a promoted leaf its split parent's identity. Keep
+    // stable Rune keys and watch owners even when leaf zero stops being root.
+    pub original_promoted: bool,
     pub leaves: BTreeMap<Id, Leaf>,
     pub focus: Id,
     pub highlighted: Id,
@@ -217,6 +240,7 @@ impl Default for Grid {
             sidebar: Default::default(),
             watch_errors: Default::default(),
             root: Node::Leaf(0),
+            original_promoted: false,
             leaves: BTreeMap::from([(
                 0,
                 Leaf {
@@ -270,17 +294,25 @@ impl Grid {
             }
         }
     }
+    pub fn shows_close(&self, pane: Id) -> bool {
+        pane != 0 || self.original_promoted
+    }
+    fn can_close(&self, pane: Id) -> bool {
+        self.shows_close(pane) && self.leaves.len() > 1 && self.leaves.contains_key(&pane)
+    }
     pub fn close_empty(&mut self, pane: Id) {
-        if pane != 0
-            && self.leaves.len() > 1
+        if self.can_close(pane)
             && self.centered != Some(pane)
             && !self.images.values().any(|t| t.pane == pane)
             && self.leaves.get(&pane).is_some_and(|l| l.tabs.is_empty())
+            && let Some(sibling) = self.root.sibling(pane)
         {
+            self.original_promoted |= matches!(sibling, Node::Leaf(0));
+            let adjacent = sibling.first_leaf();
             self.root.remove(pane);
             self.leaves.remove(&pane);
             if self.focus == pane {
-                self.focus = *self.leaves.keys().next().unwrap()
+                self.focus = adjacent
             }
         }
     }
@@ -658,6 +690,12 @@ impl Workspace {
         }
     }
     pub fn close_pane(&mut self, pane: Id) {
+        // Check before touching any tab, dock, watch or comparison. A
+        // promoted last pane still has its close affordance in ResourceList.
+        if !self.grid.can_close(pane) {
+            return;
+        }
+        self.grid.focus = pane;
         self.grid.images.retain(|_, t| t.pane != pane);
         if self
             .grid

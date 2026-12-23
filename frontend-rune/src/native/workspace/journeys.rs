@@ -92,6 +92,13 @@ fn continuous() {
                 let rule = step[2].as_str().unwrap();
                 assert!(seen.insert(id) && id.split_once('.').unwrap().0 == scope);
                 let before = state(&rt);
+                let protected = matches!(id, "pane-vertical.guard" | "pane-horizontal.guard");
+                let prior_tab = protected.then(|| {
+                    assert_eq!(key, "close-pane");
+                    assert_eq!(rt.state.grid.leaves.len(), 1);
+                    assert_eq!(rt.state.grid.active(), Some(0));
+                    (session::snapshot(&rt.state), rt.state.desk.watch_id)
+                });
                 // At a pane width below 720 both clients move Minimap
                 // into Filters. Restore the closed menu before the next task.
                 let mut actions = match (compact, id) {
@@ -110,7 +117,15 @@ fn continuous() {
                 } else {
                     actions.iter().try_for_each(|a| enter(&mut rt, a)).err()
                 };
-                let after = state(&rt);
+                let mut after = state(&rt);
+                if let Some((saved, watch)) = prior_tab {
+                    let kept = rt.state.grid.active() == Some(0)
+                        && watch == rt.state.desk.watch_id
+                        && saved == session::snapshot(&rt.state)
+                        && after.keys.contains("active-list")
+                        && after.keys.contains(key);
+                    after.facts.insert("preservedTab".into(), kept.to_string());
+                }
                 let status = if stopped {
                     "skipped"
                 } else if error.is_some() {

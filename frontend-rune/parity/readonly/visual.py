@@ -66,6 +66,8 @@ JOURNEY_FRAMES = {
     'topology.close': ('node-0', 'graph-dismiss-filter'),
     'pane-vertical.close': ('active-list', 'list-1-close-pane'),
     'pane-horizontal.close': ('active-list', 'list-1-close-pane'),
+    'pane-vertical.original': ('list-2-empty', 'active-list'),
+    'pane-horizontal.original': ('list-2-empty', 'active-list'),
     'logs.only': ('match-position', None),
     'logs.clear': ('log-container', 'match-position'),
 }

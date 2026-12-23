@@ -34,25 +34,6 @@ impl Layout {
     }
 }
 
-fn sibling(node: &Node, target: Id) -> Option<Id> {
-    fn first(node: &Node) -> Id {
-        match node {
-            Node::Leaf(id) => *id,
-            Node::Split { a, .. } => first(a),
-        }
-    }
-    let Node::Split { a, b, .. } = node else {
-        return None;
-    };
-    if matches!(**a,Node::Leaf(id) if id==target) {
-        Some(first(b))
-    } else if matches!(**b,Node::Leaf(id) if id==target) {
-        Some(first(a))
-    } else {
-        sibling(a, target).or_else(|| sibling(b, target))
-    }
-}
-
 impl Panel {
     pub fn terminal(&self, pane: Id) -> Option<&Terminal> {
         if self.terminals.focus == pane {
@@ -114,7 +95,7 @@ impl Panel {
         if self.page != Page::Terminal || !self.terminals.multiple() {
             return false;
         }
-        let Some(other) = sibling(&self.terminals.root, pane) else {
+        let Some(other) = self.terminals.root.sibling(pane).map(Node::first_leaf) else {
             return false;
         };
         if self.terminals.focus == pane {

@@ -65,6 +65,9 @@ fn cluster(tab: &Tab, desk: Option<&Desk>, g: &Grid, active: Option<&actions::Pa
     let mut snapshot = json!({"cluster":tab.cluster,"expanded":g.sidebar.expanded,"tree":tree(&g.root),"leaves":leaves,"focus":g.focus,"inspector":g.inspector,
         "centered":g.centered,"front":g.log_front,"collapsed":g.inspector_collapsed,"pins":pins,"streams":streams});
     snapshot["linked"] = g.inspection.snapshot();
+    if g.original_promoted {
+        snapshot["originalPromoted"] = json!(true);
+    }
     if let Some(tab) = selection::snapshot(active, g, &tab.cluster) {
         snapshot["comparison"] = tab;
     }
@@ -216,7 +219,8 @@ fn unpack(s: &mut Workspace, v: &Value) -> Option<(Tab, Grid)> {
             return None;
         }
     }
-    if g.leaves.len() != panes.len() || !g.leaves.contains_key(&0) {
+    g.original_promoted = v["originalPromoted"] == true;
+    if g.leaves.len() != panes.len() || (!g.original_promoted && !g.leaves.contains_key(&0)) {
         return None;
     }
     g.focus = *panes.get(&id(&v["focus"])?)?;

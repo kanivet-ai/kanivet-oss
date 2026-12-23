@@ -259,11 +259,66 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
                 }),
         )
     }
-    let mut header = row()
+    // Match ResourceList.css container breakpoints per pane, including
+    // narrow children of an otherwise wide window.
+    let compact = w <= 300.;
+    let size = if compact { 22. } else { 26. };
+    let glyph = if compact { 13. } else { 15. };
+    let pad = if compact {
+        2.
+    } else if w <= 400. {
+        4.
+    } else {
+        6.
+    };
+    let action = |key: &str, name: &str, title: &str, svg: &'static Icon, danger: bool| {
+        area(key_in(pane, key), name, p)
+            .help(title.to_owned())
+            .size(size, size)
+            .center()
+            .hover_group()
+            .hover(if danger {
+                p.red.alpha(if p.dark { 0.16 } else { 0.12 })
+            } else {
+                chrome::hover(p)
+            })
+            .child(pic(svg, glyph, p.sub).group_color(if danger { p.red } else { p.fg }))
+    };
+    let mut actions = row()
+        .center_y()
+        .pl(pad)
+        .gap(if compact { 0. } else { 2. })
+        .child(
+            action(
+                "split-v",
+                "Open beside in a vertical split",
+                "Split Vertical (⌘\\)",
+                &i::SPLIT,
+                false,
+            )
+            .on_press(move |s: &mut Workspace| s.split(pane, false)),
+        )
+        .child(
+            action(
+                "split-h",
+                "Split pane horizontally",
+                "Split Horizontal (⌘⇧\\)",
+                &i::HSPLIT,
+                false,
+            )
+            .on_press(move |s: &mut Workspace| s.split(pane, true)),
+        );
+    if s.grid.shows_close(pane) {
+        actions = actions.child(
+            action("close-pane", "Close pane", "Close Pane", &i::X, true)
+                .on_press(move |s: &mut Workspace| s.close_pane(pane)),
+        );
+    }
+    row()
         .key(key_in(pane, "list-tabs"))
         .size(w, 35.)
         .pl(8.)
-        .pr(5.)
+        .pr(6.)
         .center_y()
         .fill(p.win)
         .on_background_press(move |s: &mut Workspace| s.grid.focus = pane)
@@ -276,36 +331,12 @@ fn tabs(s: &Workspace, p: P, pane: Id, w: f32, center: Bounds) -> El {
                 .h_full()
                 .child(strip),
         )
-        .child(if empty { el() } else { vert(p, 26.) })
-        .child(el().w(3.))
-        .child(
-            tool(
-                &key_in(pane, "split-v"),
-                "Split Vertical (⌘\\)",
-                &i::SPLIT,
-                p,
-            )
-            .size(28., 26.)
-            .on_press(move |s: &mut Workspace| s.split(pane, false)),
-        )
-        .child(
-            tool(
-                &key_in(pane, "split-h"),
-                "Split Horizontal (⌘⇧\\)",
-                &i::HSPLIT,
-                p,
-            )
-            .size(28., 26.)
-            .on_press(move |s: &mut Workspace| s.split(pane, true)),
-        );
-    if s.grid.leaves.len() > 1 && pane != 0 {
-        header = header.child(
-            tool(&key_in(pane, "close-pane"), "Close Pane", &i::X, p)
-                .size(28., 26.)
-                .on_press(move |s: &mut Workspace| s.close_pane(pane)),
-        )
-    }
-    header
+        .child(if empty {
+            el()
+        } else {
+            el().size(1., size).fill(hair(p))
+        })
+        .child(actions)
 }
 pub(super) fn group(s: &Workspace, p: P, node: &Node, b: Bounds, center: Bounds) -> El {
     match node {

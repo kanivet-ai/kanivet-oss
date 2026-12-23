@@ -153,9 +153,15 @@ function renderer() {
     const [css, match] = sel.split('|');
     return [...document.querySelectorAll(css)].filter((e) => !match || text(e) === match);
   };
+  let retainedTab;
   const observe = ([selector, prop, value]) => {
     const nodes = query(selector),
       e = nodes[0];
+    if (prop === 'preserve-tab') {
+      return clicked && nodes.length === 1 && retainedTab?.isConnected === true &&
+        e.querySelector('.resource-list-tabs-list [role="tab"]') === retainedTab &&
+        e.querySelector('.resource-table') !== null;
+    }
     if (prop === 'count') return nodes.length;
     if (!e) return null;
     if (prop === 'contains') return text(e).includes(value) ? value : '';
@@ -259,6 +265,16 @@ function renderer() {
     clicked = false;
     pressed = false;
     armed = e;
+    if (action.check[1] === 'preserve-tab') {
+      // Only a second close in the one-pane Pods fixture is safe here.
+      const leaves = query('.center-pane-split-leaf');
+      const tabs = query('.resource-list-tabs-list [role="tab"]');
+      if (!/^pane-(horizontal|vertical)[.]guard$/.test(action.id) ||
+          leaves.length !== 1 || tabs.length !== 1 || !leaves[0].contains(e) ||
+          !e.matches('.close-pane-button') || !leaves[0].querySelector('.resource-table'))
+        return { blocked: 'expected one populated pane' };
+      retainedTab = tabs[0];
+    }
     return {
       x,
       y,
@@ -406,6 +422,8 @@ async function play(route) {
           'inspector.timeline-Revisions',
           'inspector.timeline-Events',
           'pane-horizontal.open',
+          'pane-horizontal.close',
+          'pane-vertical.close',
           'pane-vertical.open',
           'shortcuts.open',
           'shortcuts.edit',
@@ -418,7 +436,18 @@ async function play(route) {
         row.frame = path.basename(shots) + '/' + id + '.png';
         // Link each capture to the exact successful step that produced it.
         // Old files in a reused output directory are never valid evidence.
-        await wc.executeJavaScript('document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))');
+        // A busy renderer can still be fading the overlay after the click
+        // assertion. Wait for short transitions, never infinite spinners.
+        await wc.executeJavaScript(`(async () => {
+          await document.fonts.ready;
+          const transitions = document.getAnimations().filter(a =>
+            a.playState === 'running' && a.effect?.getComputedTiming().endTime <= 500);
+          await Promise.race([
+            Promise.allSettled(transitions.map(a => a.finished)),
+            new Promise(resolve => setTimeout(resolve, 750)),
+          ]);
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))));
+        })()`);
         const png = (await wc.capturePage()).toPNG();
         row.sha256 = require('node:crypto').createHash('sha256').update(png).digest('hex');
         fs.writeFileSync(path.join(out, row.frame), png);

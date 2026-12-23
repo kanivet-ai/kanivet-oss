@@ -214,11 +214,17 @@
   ]},
   {"name": "pane-vertical", "scene": "pods", "steps": [
     ["pane-vertical.open", "split-v", "panes=2"],
-    ["pane-vertical.close", "list-1-close-pane", "panes=1"]
+    ["pane-vertical.close", "list-1-close-pane", "panes=1"],
+    ["pane-vertical.guard", "close-pane", "preservedTab=true"],
+    ["pane-vertical.again", "split-v", "panes=2"],
+    ["pane-vertical.original", "close-pane", "panes=1"]
   ]},
   {"name": "pane-horizontal", "scene": "pods", "steps": [
     ["pane-horizontal.open", "split-h", "panes=2"],
-    ["pane-horizontal.close", "list-1-close-pane", "panes=1"]
+    ["pane-horizontal.close", "list-1-close-pane", "panes=1"],
+    ["pane-horizontal.guard", "close-pane", "preservedTab=true"],
+    ["pane-horizontal.again", "split-h", "panes=2"],
+    ["pane-horizontal.original", "close-pane", "panes=1"]
   ]},
   {"name": "logs", "scene": "logs", "steps": [
     ["logs.Error", "Error", "lines=1"],

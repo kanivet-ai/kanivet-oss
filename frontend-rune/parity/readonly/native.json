@@ -260,6 +260,18 @@
     }
   },
   {
+    "name": "promoted-pane",
+    "scene": "pods",
+    "via": ["split-v", "list-1-close-pane", "split-h", "@focus-source"],
+    "checks": {
+      "close-pane": "panes=1",
+      "list-2-close-pane": "panes=1",
+      "list-2-split-v": "panes=3",
+      "list-2-split-h": "panes=3",
+      "list-2-focus-empty": "focusedPane=2"
+    }
+  },
+  {
     "name": "stack",
     "scene": "stack",
     "via": [],
