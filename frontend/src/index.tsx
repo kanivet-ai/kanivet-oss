@@ -20,12 +20,14 @@ import './components/CrossplaneTrace.css';
 import './components/ThemeSettings.css';
 import { setBackendPort } from './services/api/types';
 import { setupResizeObserverErrorHandler } from './utils/resizeObserverPolyfill';
+import { trackWindowFocus } from './utils/windowFocus';
 import { runLegacyChatSessionMigration } from './utils/legacyChatSessionMigration.mjs';
 
 // Setup ResizeObserver error handler before anything else
 setupResizeObserverErrorHandler();
 
 if (typeof window !== 'undefined') {
+  trackWindowFocus();
   runLegacyChatSessionMigration(window.localStorage);
 }
 

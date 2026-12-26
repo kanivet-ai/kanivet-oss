@@ -52,15 +52,16 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .cluster-prompt-art svg {
-    animation: cluster-ribbon 9s ease-in-out infinite alternate paused;
+    /* Plays once. Looping redraws the art on every frame while it is shown. */
+    animation: cluster-ribbon 9s ease-in-out both paused;
   }
 
   .cluster-prompt-art svg + svg {
     animation-duration: 12s;
-    animation-direction: alternate-reverse;
+    animation-direction: reverse;
   }
 
-  .cluster-prompt.in-view .cluster-prompt-art svg {
+  :root:not([data-window-inactive]) .cluster-prompt.in-view .cluster-prompt-art svg {
     animation-play-state: running;
   }
 }
