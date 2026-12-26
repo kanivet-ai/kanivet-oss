@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.3](https://github.com/kanivet-ai/kanivet-oss/compare/v0.9.2...v0.9.3) (2026-12-26)
+
+
+### Performance
+
+* **frontend:** stop looping animations from draining energy ([#89](https://github.com/kanivet-ai/kanivet-oss/issues/89)) ([97caba1](https://github.com/kanivet-ai/kanivet-oss/commit/97caba187aff9650468411b87b6ba537bebeff32))
+
 ## [0.9.2](https://github.com/kanivet-ai/kanivet-oss/compare/v0.9.1...v0.9.2) (2026-12-22)
 
 
