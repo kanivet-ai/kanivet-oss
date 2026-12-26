@@ -1,0 +1,241 @@
+{
+  "levels": {
+    "scene": "logs",
+    "steps": [
+      [
+        "Warn",
+        ".lv-chip-warn"
+      ],
+      [
+        "Error",
+        ".lv-chip-error"
+      ]
+    ]
+  },
+  "matches": {
+    "scene": "logs",
+    "steps": [
+      [
+        "log-search",
+        ".lv-search input",
+        "connection"
+      ],
+      [
+        "only",
+        "[title='Show only matching lines']"
+      ]
+    ]
+  },
+  "regex": {
+    "scene": "logs",
+    "steps": [
+      [
+        "log-search",
+        ".lv-search input",
+        "connection(?= timeout)"
+      ],
+      [
+        "regex",
+        "[title='Regular expression']"
+      ]
+    ]
+  },
+  "reason": {
+    "scene": "pods",
+    "steps": [
+      [
+        "resource-search",
+        ".resource-controls input.search-input",
+        "reason:crashloopbackoff"
+      ]
+    ]
+  },
+  "search": {
+    "scene": "logs",
+    "steps": [
+      [
+        "find",
+        ".tab-bar [aria-label='Search']"
+      ]
+    ]
+  },
+  "controls": {
+    "scene": "logs",
+    "steps": [
+      [
+        "toggle-controls",
+        ".tab-bar [aria-label='Show controls']"
+      ]
+    ]
+  },
+  "status": {
+    "scene": "pods",
+    "steps": [
+      [
+        "resource-search",
+        ".resource-controls input.search-input",
+        "status:CrashLoopBackOff"
+      ]
+    ]
+  },
+  "restarts": {
+    "scene": "pods",
+    "steps": [
+      [
+        "resource-search",
+        ".resource-controls input.search-input",
+        "restarts:1"
+      ]
+    ]
+  },
+  "namespace": {
+    "scene": "pods",
+    "steps": [
+      [
+        "resource-search",
+        ".resource-controls input.search-input",
+        "namespace:shop"
+      ]
+    ]
+  },
+  "node": {
+    "scene": "pods",
+    "steps": [
+      [
+        "resource-search",
+        ".resource-controls input.search-input",
+        "node:03"
+      ]
+    ]
+  },
+  "previous": {
+    "scene": "pods",
+    "steps": [
+      [
+        "resource-search",
+        ".resource-controls input.search-input",
+        "previous:OOMKilled"
+      ]
+    ]
+  },
+  "notready": {
+    "scene": "pods",
+    "steps": [
+      [
+        "resource-search",
+        ".resource-controls input.search-input",
+        "not ready"
+      ]
+    ]
+  },
+  "case": {
+    "scene": "logs",
+    "steps": [
+      [
+        "log-search",
+        ".lv-search input",
+        "CONNECTION"
+      ],
+      [
+        "case",
+        "[title='Match case']"
+      ],
+      [
+        "only",
+        "[title='Show only matching lines']"
+      ]
+    ]
+  },
+  "next": {
+    "scene": "logs",
+    "steps": [
+      [
+        "log-search",
+        ".lv-search input",
+        "connection"
+      ],
+      [
+        "next-match",
+        "[title^='Next match']"
+      ]
+    ]
+  },
+  "wrapmatch": {
+    "scene": "logs",
+    "steps": [
+      [
+        "log-search",
+        ".lv-search input",
+        "connection"
+      ],
+      [
+        "next-match",
+        "[title^='Next match']"
+      ],
+      [
+        "next-match",
+        "[title^='Next match']"
+      ]
+    ]
+  },
+  "invalid": {
+    "scene": "logs",
+    "steps": [
+      [
+        "log-search",
+        ".lv-search input",
+        "["
+      ],
+      [
+        "regex",
+        "[title='Regular expression']"
+      ]
+    ]
+  },
+  "clear": {
+    "scene": "logs",
+    "steps": [
+      [
+        "log-search",
+        ".lv-search input",
+        "connection"
+      ],
+      [
+        "clear-log-search",
+        "[title='Clear (Esc)']"
+      ]
+    ]
+  },
+  "combined": {
+    "scene": "logs",
+    "steps": [
+      [
+        "log-search",
+        ".lv-search input",
+        "timeout"
+      ],
+      [
+        "Warn",
+        ".lv-chip-warn"
+      ],
+      [
+        "Error",
+        ".lv-chip-error"
+      ],
+      [
+        "only",
+        "[title='Show only matching lines']"
+      ]
+    ]
+  },
+  "running": {
+    "scene": "pods",
+    "steps": [
+      [
+        "resource-search",
+        ".resource-controls input.search-input",
+        "status:running"
+      ]
+    ]
+  }
+}

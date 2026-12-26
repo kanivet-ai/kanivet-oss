@@ -1,0 +1,8 @@
+[
+  {"t":1.0,"type":"click","key":"choice-kanivet-test"},
+  {"t":2.5,"type":"click","key":"res-shop/checkout-api"},
+  {"t":3.1,"type":"click","key":"events"},
+  {"t":3.6,"type":"click","key":"logs"},
+  {"t":4.3,"type":"click","key":"log-search"},
+  {"t":4.6,"type":"type","text":"checkout"}
+]

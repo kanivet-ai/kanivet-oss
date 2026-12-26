@@ -1,0 +1,76 @@
+{
+  "now": "2026-12-19T13:31:30Z",
+  "network": {
+    "targets": {"namespaces":["platform","shop"],"targets":[{"ref":{"kind":"Deployment","namespace":"shop","name":"checkout"},"pods":3,"ports":[8080,9090],"portNames":["http","metrics"]},{"ref":{"kind":"Service","namespace":"shop","name":"cart"},"pods":2,"ports":[80]},{"ref":{"kind":"Pod","namespace":"platform","name":"auth"},"pods":1}]},
+    "coverage":{"namespace":"","pods":3,"ingressIsolated":3,"egressIsolated":0,"workloads":[{"workload":{"kind":"Deployment","namespace":"shop","name":"checkout","apiVersion":"apps/v1"},"status":"partial","pods":3,"ingressIsolated":true,"egressIsolated":false,"ingressPolicies":[{"kind":"NetworkPolicy","namespace":"shop","name":"allow-checkout","apiVersion":"networking.k8s.io/v1"}],"egressPolicies":[]}],"policies":[{"policy":{"kind":"NetworkPolicy","namespace":"shop","name":"allow-checkout","apiVersion":"networking.k8s.io/v1"},"selector":"app=checkout","ingressRules":1,"egressRules":0,"selectedPods":3,"policyTypes":["Ingress"]}]},
+    "policy": {"policy":{"kind":"NetworkPolicy","namespace":"shop","name":"allow-checkout"},"selectedWorkloads":[{"kind":"Deployment","namespace":"shop","name":"checkout"}],"selector":"app=checkout","ingress":[{"rule":{"policy":{"kind":"NetworkPolicy","namespace":"shop","name":"allow-checkout"},"index":0,"direction":"ingress"},"ports":["TCP/8080"],"peers":["namespace=shop"],"matches":2}],"egress":[],"selectedPods":[],"policyTypes":["Ingress"],"summary":[]},
+    "flows":{"available":true,"window":"5m","source":"istio","sources":[],"flows":[{"source":{"namespace":"shop","workload":"checkout"},"destination":{"namespace":"shop","workload":"cart"},"protocol":"HTTP","rps":4.5,"errorRate":0.002,"errorRps":0.009,"p95Ms":18.6}]},
+    "path": {"summary":"Checkout can reach cart over TCP port 80.","verdict":"allowed","pairs":6,"pairsAllowed":6,"port":80,"protocol":"TCP","sourcePods":[],"destPods":[],"hops":[{"id":"source","kind":"source","title":"Source","status":"pass","detail":"3 checkout pods."},{"id":"service","kind":"service","title":"Service","status":"pass","detail":"Port 80 maps to 8080."},{"id":"endpoints","kind":"endpoints","title":"Endpoints","status":"pass","detail":"2 ready endpoints."}]}
+  },
+  "clusters":["demo-west","demo-east","demo-local"],
+  "members": {
+    "groups": [{"id":7,"name":"Engineering","order":1},{"id":8,"name":"Empty","order":2}],
+    "assignments": {"demo-east":7,"demo-west":7},
+    "aliases": {"demo-east":"East lab"},
+    "kubeconfigs": {"demo-east":"config.lab"},
+    "disabled": ["demo-west"],
+    "statuses": {
+      "demo-east":{"name":"demo-east","healthy":true,"responseTimeMs":8,"provider":"aws","region":"us-east-1"},
+      "demo-west":{"name":"demo-west","healthy":false,"errorCode":"context_disabled","responseTimeMs":0},
+      "demo-local":{"name":"demo-local","healthy":false,"errorCode":"login_required","responseTimeMs":0}
+    }
+  },
+  "namespaces":["default","kube-system","monitoring","platform","shop"],
+  "cloud":{
+    "auth":{"aws":{"profiles":[],"ssoSessions":[],"sessions":[]},"gcp":{"cliName":"gcloud","signedIn":true,"state":"active","account":"demo@example.invalid"},"azure":{"cliName":"Azure CLI","signedIn":true,"state":"active","account":"demo@example.invalid"}},
+    "profiles":[{"name":"demo-west","source":"config","region":"us-west-2"},{"name":"demo-east","source":"config","region":"us-east-1"}],
+    "projects":[{"name":"Demo","id":"demo-project"}],
+    "subscriptions":[{"name":"Demo","id":"demo-subscription","state":"Enabled"}]
+  },
+  "topology": {
+    "nodes":[
+      {"id":"Pod/shop/cart-747d9755-rfrvk","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"cart-747d9755-rfrvk","uid":"cart-747d9755-rfrvk","health":"healthy","status":"Running"},
+      {"id":"Pod/shop/checkout-api-756bc8fc45-qw6vz","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"checkout-api-756bc8fc45-qw6vz","uid":"checkout-api-756bc8fc45-qw6vz","health":"warning","status":"Running"},
+      {"id":"Pod/shop/checkout-worker-58bb68dd6f-qsxkj","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"checkout-worker-58bb68dd6f-qsxkj","uid":"checkout-worker-58bb68dd6f-qsxkj","health":"healthy","status":"Running"},
+      {"id":"Pod/shop/frontend-67cd87d78c-mnp74","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"frontend-67cd87d78c-mnp74","uid":"frontend-67cd87d78c-mnp74","health":"healthy","status":"Running"},
+      {"id":"Pod/shop/orders-77499458bd-57smp","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"orders-77499458bd-57smp","uid":"orders-77499458bd-57smp","health":"healthy","status":"Running"},
+      {"id":"Pod/shop/payment-7d7fd9df6-7fdm8","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"payment-7d7fd9df6-7fdm8","uid":"payment-7d7fd9df6-7fdm8","health":"healthy","status":"Running"},
+      {"id":"Pod/shop/redis-0","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"redis-0","uid":"redis-0","health":"healthy","status":"Running"},
+      {"id":"Pod/shop/redis-1","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"redis-1","uid":"redis-1","health":"healthy","status":"Running"},
+      {"id":"Pod/shop/search-679bff9686-gqd8p","group":"","version":"v1","namespace":"shop","kind":"Pod","name":"search-679bff9686-gqd8p","uid":"search-679bff9686-gqd8p","health":"healthy","status":"Running"},
+      {"id":"Service/shop/checkout","group":"","version":"v1","namespace":"shop","kind":"Service","name":"checkout","health":"healthy","status":"Active"},
+      {"id":"Deployment/shop/checkout","group":"apps","version":"v1","namespace":"shop","kind":"Deployment","name":"checkout","health":"healthy","status":"Active"},
+      {"id":"Service/shop/frontend","group":"","version":"v1","namespace":"shop","kind":"Service","name":"frontend","health":"healthy","status":"Active"},
+      {"id":"Deployment/shop/frontend","group":"apps","version":"v1","namespace":"shop","kind":"Deployment","name":"frontend","health":"healthy","status":"Active"},
+      {"id":"Service/shop/payment","group":"","version":"v1","namespace":"shop","kind":"Service","name":"payment","health":"healthy","status":"Active"},
+      {"id":"Deployment/shop/payment","group":"apps","version":"v1","namespace":"shop","kind":"Deployment","name":"payment","health":"healthy","status":"Active"}
+    ],
+    "edges":[
+      {"id":"Service/shop/checkout-Pod/shop/checkout-api-756bc8fc45-qw6vz","source":"Service/shop/checkout","target":"Pod/shop/checkout-api-756bc8fc45-qw6vz","relation":"selects"},
+      {"id":"Service/shop/checkout-Pod/shop/checkout-worker-58bb68dd6f-qsxkj","source":"Service/shop/checkout","target":"Pod/shop/checkout-worker-58bb68dd6f-qsxkj","relation":"selects"},
+      {"id":"Deployment/shop/checkout-Pod/shop/checkout-api-756bc8fc45-qw6vz","source":"Deployment/shop/checkout","target":"Pod/shop/checkout-api-756bc8fc45-qw6vz","relation":"owns"},
+      {"id":"Deployment/shop/checkout-Pod/shop/checkout-worker-58bb68dd6f-qsxkj","source":"Deployment/shop/checkout","target":"Pod/shop/checkout-worker-58bb68dd6f-qsxkj","relation":"owns"},
+      {"id":"Service/shop/frontend-Pod/shop/frontend-67cd87d78c-mnp74","source":"Service/shop/frontend","target":"Pod/shop/frontend-67cd87d78c-mnp74","relation":"selects"},
+      {"id":"Deployment/shop/frontend-Pod/shop/frontend-67cd87d78c-mnp74","source":"Deployment/shop/frontend","target":"Pod/shop/frontend-67cd87d78c-mnp74","relation":"owns"},
+      {"id":"Service/shop/payment-Pod/shop/payment-7d7fd9df6-7fdm8","source":"Service/shop/payment","target":"Pod/shop/payment-7d7fd9df6-7fdm8","relation":"selects"},
+      {"id":"Deployment/shop/payment-Pod/shop/payment-7d7fd9df6-7fdm8","source":"Deployment/shop/payment","target":"Pod/shop/payment-7d7fd9df6-7fdm8","relation":"owns"}
+    ]
+  },
+  "counts":{"deployments":7,"statefulsets":2,"daemonsets":1,"replicasets":4,"jobs":4,"cronjobs":4,"services":4,"ingresses":4,"configmaps":4,"persistentvolumeclaims":4,"secrets":0,"nodes":4,"namespaces":5},
+  "pods":[
+    ["auth-685b47d9-dlfch","platform",0,420],
+    ["cart-747d9755-rfrvk","shop",0,900],
+    ["checkout-api-756bc8fc45-qw6vz","shop",7,1380],
+    ["checkout-worker-58bb68dd6f-qsxkj","shop",1,1860],
+    ["frontend-67cd87d78c-mnp74","shop",0,2360],
+    ["gateway-8bc5c758df-vw2dr","platform",0,2820],
+    ["kube-dns-85f69d5767-qmsqw","kube-system",0,3300],
+    ["metrics-76b8b96659-dt7hc","monitoring",0,3890],
+    ["orders-77499458bd-57smp","shop",0,4320],
+    ["payment-7d7fd9df6-7fdm8","shop",0,5030],
+    ["redis-0","shop",0,5370],
+    ["redis-1","shop",0,6030],
+    ["search-679bff9686-gqd8p","shop",0,6420]
+  ],
+  "lines":["INFO  starting checkout API v2.8.0","INFO  configuration loaded","INFO  listening on :8080","INFO  connecting to orders-db.shop:5432","WARN  connection timeout after 3s","INFO  retrying in 1s","WARN  connection timeout after 3s","ERROR  database unavailable, shutting down"]
+}

@@ -1,0 +1,898 @@
+[
+  {
+    "id": "A01",
+    "scope": "Both",
+    "area": "Reference build",
+    "scenario": "Pin Electron, backend, dependencies and build flags to one commit. Record the platform, fonts, locale, scale, OS theme and window bounds. Rebuild twice and compare.",
+    "anchor": "frontend/package-lock.json",
+    "state": "Partial",
+    "review": "The source pin and packaged backend are checked. Reproducible toolchains and platform coverage are still under review.",
+    "checks": [
+      "pin",
+      "visual",
+      "package"
+    ]
+  },
+  {
+    "id": "A02",
+    "scope": "Both",
+    "area": "Repeatable data",
+    "scenario": "Run two disposable profiles with the same contexts, current tab, timestamps, permissions and event schedule. Prove neither client reaches a personal context, real agent or external account.",
+    "anchor": "frontend/src/services/api/client.ts",
+    "state": "Partial",
+    "review": "Both clients use synthetic contexts, pods and a fixed clock. Editor payloads and some error states still differ.",
+    "checks": [
+      "visual",
+      "cluster",
+      "providers"
+    ]
+  },
+  {
+    "id": "A03",
+    "scope": "Both",
+    "area": "Visual comparison",
+    "scenario": "Capture Electron twice, then Rune. Save the original images, raw pixel diff, layout boxes, text baselines, accessibility tree and focus after each action. An unstable reference fails the comparison.",
+    "anchor": "frontend/src/styles/DESIGN.md",
+    "state": "Failed",
+    "review": "Every stored pixel, repeat and visible count is audited. Direct RGBA comparison still finds changes. Repeated captures, occlusion and keyboard focus need separate review.",
+    "checks": [
+      "visual"
+    ]
+  },
+  {
+    "id": "A04",
+    "scope": "Both",
+    "area": "Behavior comparison",
+    "scenario": "Replay matching pointer, keyboard, resize, scroll and drag actions. Compare visible state, clipboard, requests, subscriptions, side effects and restored state. Deliberately introduce a one-pixel error and a wrong shortcut to prove detection.",
+    "anchor": "frontend/src/hooks/useKeyboard.tsx",
+    "state": "Partial",
+    "review": "19 matching action outcomes and four native keyboard tests. No complete replay across all screens.",
+    "checks": [
+      "visual",
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "A05",
+    "scope": "Both",
+    "area": "Scope changes",
+    "scenario": "Inventory screens, desktop events, data routes and tests. At each candidate, diff against the chosen commit. Every new or changed path needs a mapped test or a reviewed reason it has no user-visible effect.",
+    "anchor": "frontend/src/store/pageKinds.ts",
+    "state": "Partial",
+    "review": "Every full-page kind has a criterion. Desktop events, non-page controls and routes still need an exhaustive mapping.",
+    "checks": [
+      "pin",
+      "visual"
+    ]
+  },
+  {
+    "id": "B01",
+    "scope": "Both",
+    "area": "Window rendering",
+    "scenario": "Compare title bar, text weights, system font fallback, SVG strokes, shadows, hairlines, clipping and motion in a real window. Repeat with fractional scaling, multiple displays and the software renderer.",
+    "anchor": "frontend/public/electron.js",
+    "state": "Failed",
+    "review": "92 major panel rectangles aligned. Text, controls, shadows and application content still differ.",
+    "checks": [
+      "visual"
+    ]
+  },
+  {
+    "id": "B02",
+    "scope": "Both",
+    "area": "Input and accessibility",
+    "scenario": "Compare tab order, focus rings, Escape behavior, nested overlays, keyboard-only resizing where supported, screen reader roles and values, composition, emoji, copy and paste.",
+    "anchor": "frontend/src/components/common/Dialog.tsx",
+    "state": "Partial",
+    "review": "Keyboard navigation and focus tests cover selected controls. Screen reader, composition and full keyboard coverage remain open.",
+    "checks": [
+      "visual",
+      "unit"
+    ]
+  },
+  {
+    "id": "B03",
+    "scope": "Both",
+    "area": "Editor feasibility",
+    "scenario": "Prove native text and diff panes against Monaco with identical YAML, long lines, decorations, folding where enabled, find, selection, undo, IME input, cursor and scroll. Record unsupported behaviors before building other pages.",
+    "anchor": "frontend/src/components/MonacoEditor.tsx",
+    "state": "Partial",
+    "review": "Native YAML diagnostics, preview, fold, search, replacement, reload and save exercised. Monaco extensions and detailed behavior remain open.",
+    "checks": [
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "B04",
+    "scope": "Both",
+    "area": "Terminal feasibility",
+    "scenario": "Replay the same byte stream and keystrokes through xterm and a native terminal emulator. Compare cell grids, cursor, selection, alternate screen, full-screen programs, Unicode widths, paste, resize and scrollback.",
+    "anchor": "frontend/src/components/TerminalContainer.tsx",
+    "state": "Partial",
+    "review": "Verified local PTY, ANSI, resize and simulated pod exec. Node and terminal compatibility coverage remains open.",
+    "checks": [
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "B05",
+    "scope": "Main",
+    "area": "Spaces transport feasibility",
+    "scenario": "Exercise the Herdr Core bridge in an isolated test session. Verify output acknowledgement after display, history, detach and reattach. Closing a pane must leave the session alive where Electron does.",
+    "anchor": "frontend/public/herdr.js",
+    "state": "Partial",
+    "review": "A framed Herdr test peer verified early output, flow control, resize, input and reattachment. No installed daemon session was changed.",
+    "checks": [
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "C01",
+    "scope": "Both",
+    "area": "Visual primitives",
+    "scenario": "Use the actual computed styles, icons, metrics and interaction states for buttons, input, menus, pills, badges, search, scrollbars, toasts, tooltips, sheets and destructive prompts. Check hover, press, disable and focus.",
+    "anchor": "frontend/src/styles/primitives.css",
+    "state": "Failed",
+    "review": "Icons and colors are close in the baseline captures. Direct channel comparison still fails.",
+    "checks": [
+      "visual"
+    ]
+  },
+  {
+    "id": "C02",
+    "scope": "Both",
+    "area": "Themes",
+    "scenario": "Select light, dark and automatic. Switch OS appearance, import a test VSIX theme, restart and compare the startup frame, token values, charts, diffs, terminal and logs.",
+    "anchor": "frontend/src/components/ThemeProvider.tsx",
+    "state": "Partial",
+    "review": "Tested dark and light layouts at two sizes. The full theme and OS appearance matrix remains open.",
+    "checks": [
+      "visual"
+    ]
+  },
+  {
+    "id": "C03",
+    "scope": "Both",
+    "area": "Window and first run",
+    "scenario": "Start clean, with no cluster, with saved tabs and with a missing monitor. Compare title bar drag zones, native controls, maximize, full screen, saved frame, welcome tour, project prompt and empty states.",
+    "anchor": "frontend/src/components/Layout.tsx",
+    "state": "Partial",
+    "review": "Picker and restoration launches checked. The recorder suppresses onboarding prompts.",
+    "checks": [
+      "visual",
+      "restore"
+    ]
+  },
+  {
+    "id": "C04",
+    "scope": "Both",
+    "area": "Cluster picker",
+    "scenario": "Open from the same button and keyboard shortcut. Match the modal, Quick Find, group edits, cloud tab, pinned and recent entries, keyboard selection, cancel and return focus. A cancelled picker must leave the prior workspace intact.",
+    "anchor": "frontend/src/components/ClusterSelectorModal.tsx",
+    "state": "Partial",
+    "review": "Tested inline rename, selection, blur, cancellation and reset, plus the Spaces shortcut. Cached health and locale ordering still differ.",
+    "checks": [
+      "visual",
+      "unit",
+      "cluster",
+      "providers"
+    ]
+  },
+  {
+    "id": "C05",
+    "scope": "Both",
+    "area": "Cluster tabs",
+    "scenario": "Switch, close, reopen and reorder tabs. Exercise duplicate short names, overflow, numbered shortcuts, tab menus and close-all. Check a workspace with more than six open contexts against Electron.",
+    "anchor": "frontend/src/components/TabBar.tsx",
+    "state": "Partial",
+    "review": "Added scoped watch errors, virtual cluster captions and tooltips. Drag order, close and restoration have coverage. Virtual cluster status changes still need live validation.",
+    "checks": [
+      "visual",
+      "unit",
+      "restore"
+    ]
+  },
+  {
+    "id": "C06",
+    "scope": "Both",
+    "area": "Workspace geometry",
+    "scenario": "Open a pod, then logs. Show tree, list, right inspector and bottom dock simultaneously. Resize all dividers, collapse the inspector and cross compact-width breakpoints. Compare bounds and hit areas frame by frame.",
+    "anchor": "frontend/src/components/DetailView.tsx",
+    "state": "Partial",
+    "review": "Aligned 92 panel rectangles. All window sizes and display changes have not been tested.",
+    "checks": [
+      "visual",
+      "unit"
+    ]
+  },
+  {
+    "id": "C07",
+    "scope": "Both",
+    "area": "Splits and docking",
+    "scenario": "Pin and unpin lists and details, split horizontally and vertically, move tabs between panes and dock, cancel a drag, close a pane, switch clusters and return. Verify active tabs and focus per pane.",
+    "anchor": "frontend/src/components/CenterPaneSplitContainer.tsx",
+    "state": "Partial",
+    "review": "Restored pinned split panes and live logs. Topology and Compare have tab restoration tests. Independent dock lifetimes and all drag targets remain open.",
+    "checks": [
+      "visual",
+      "unit",
+      "cluster",
+      "restore"
+    ]
+  },
+  {
+    "id": "C08",
+    "scope": "Both",
+    "area": "Command palette and shortcuts",
+    "scenario": "Match palette ordering, recent results, navigation history, input focus, contextual chords and overrides. Test conflicts in list, tree, editor, dialog and shell. Save remapped bindings and reset them.",
+    "anchor": "frontend/src/components/CommandPalette.tsx",
+    "state": "Partial",
+    "review": "Search, palette and keyboard cases pass for tested paths. Complete command coverage remains open.",
+    "checks": [
+      "visual",
+      "unit"
+    ]
+  },
+  {
+    "id": "C09",
+    "scope": "Both",
+    "area": "Desktop integration",
+    "scenario": "Exercise menus, tray, tab selection, SSO state, app activation, external links, debug panel, cache controls, notifications, update banners and error dialogs. Check the baseline-specific preload channels one by one.",
+    "anchor": "frontend/public/preload.js",
+    "state": "Partial",
+    "review": "Tested clipboard and downloads with interception. Full system menus and desktop integration remain open.",
+    "checks": [
+      "unit"
+    ]
+  },
+  {
+    "id": "C10",
+    "scope": "Main",
+    "area": "Context labels and sections",
+    "scenario": "Set a Production label, switch between similar names, collapse a sidebar section and open an undetected integration. Check display labels and underlying cluster identity separately.",
+    "anchor": "frontend/src/components/sidebarSections.ts",
+    "state": "Partial",
+    "review": "Tested context labels and group assignment. Existing Electron settings stay separate.",
+    "checks": [
+      "visual",
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "D01",
+    "scope": "Both",
+    "area": "Go process lifecycle",
+    "scenario": "Use the matching full Go entry point. Test startup port selection, authenticated HTTP and WebSocket traffic, process failure, new port, restart backoff, final failure dialog, quit and orphan cleanup.",
+    "anchor": "backend/cmd/main.go",
+    "state": "Partial",
+    "review": "Verified authenticated Go process and restart. Full failure and upgrade matrix remains open.",
+    "checks": [
+      "cluster",
+      "restore"
+    ]
+  },
+  {
+    "id": "D02",
+    "scope": "Both",
+    "area": "Live state and subscriptions",
+    "scenario": "Simulate a partial list, interleaved updates, missed messages, a stale epoch, a replaced UID, slow responses and same-name objects across clusters. Compare freshness banners, counts, selection, resync and retry behavior.",
+    "anchor": "frontend/src/store/realtimeReducer.ts",
+    "state": "Partial",
+    "review": "Multiple simultaneous watches and log streams tested. All resource types and transport transitions remain open.",
+    "checks": [
+      "unit",
+      "cluster",
+      "restore",
+      "stream"
+    ]
+  },
+  {
+    "id": "D03",
+    "scope": "Both",
+    "area": "Connection recovery",
+    "scenario": "Disconnect during logs, discovery, metrics and Helm progress. Exercise silent sockets, rate limiting, hidden tabs, queue limits and rapid connect and close. Verify exactly the expected subscriptions return and no mutation replays.",
+    "anchor": "frontend/src/services/api/websocket.ts",
+    "state": "Partial",
+    "review": "Covered reconnect, replacement pods, connection indicators and stale watch recovery. Countdown and interrupted credential operations remain open.",
+    "checks": [
+      "unit",
+      "cluster",
+      "restore",
+      "stream"
+    ]
+  },
+  {
+    "id": "D04",
+    "scope": "Both",
+    "area": "Accounts and cloud",
+    "scenario": "Use test credentials or fakes for AWS, Azure and Google discovery, sign-in, progress, expiry, cancellation and retry. Compare region selection, grouped contexts, vCluster host links and failure recovery.",
+    "anchor": "frontend/src/components/CloudDiscovery.tsx",
+    "state": "Partial",
+    "review": "Provider fixtures cover EKS, GKE, AKS, IAM Identity Center accounts, selection, roles and imports. Added scoped retries, sign-in feedback and virtual cluster lifecycle tests. Real providers and concurrent discovery still need validation.",
+    "checks": [
+      "visual",
+      "unit",
+      "cluster",
+      "providers"
+    ]
+  },
+  {
+    "id": "D05",
+    "scope": "Both",
+    "area": "Search and navigation",
+    "scenario": "Index controlled objects and compare exact resource search results, ordering, highlighting, stale status and destination. Jump between owner, service account, node, child and namespace links, then navigate back and forward.",
+    "anchor": "frontend/src/services/api/search.ts",
+    "state": "Partial",
+    "review": "Quick Find, command palette, comparison references and open-list search work. General cross-cluster search and full index behavior need more coverage.",
+    "checks": [
+      "visual",
+      "unit"
+    ]
+  },
+  {
+    "id": "E01",
+    "scope": "Both",
+    "area": "Resource tree",
+    "scenario": "Exercise expansion, pinning, grouped counts, filter, keyboard traversal, keyboard focus versus pointer selection, stale data and reconnect. Include custom resources and an unavailable API group.",
+    "anchor": "frontend/src/components/TreeSidebar.tsx",
+    "state": "Partial",
+    "review": "Counts, search, folding, pinning, keyboard traversal, Not detected, Crossplane and virtual cluster discovery have scoped coverage. Full integration subtrees and shortcuts remain open.",
+    "checks": [
+      "visual",
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "E02",
+    "scope": "Both",
+    "area": "Resource lists",
+    "scenario": "Generate one case per column-map key, plus namespaced and cluster-scoped discovery, Events, dynamic CRD printer columns, missing fields and fallback. Compare exact labels, order, formatting, sorting, icons, widths and tooltips.",
+    "anchor": "frontend/src/utils/resourceListColumns.ts",
+    "state": "Partial",
+    "review": "Eleven typed lists reached the disposable API. Added stale data recovery, empty-state actions and namespace links. Dedicated columns are incomplete.",
+    "checks": [
+      "visual",
+      "unit",
+      "cluster",
+      "burst"
+    ]
+  },
+  {
+    "id": "E03",
+    "scope": "Both",
+    "area": "Table interaction",
+    "scenario": "Select several namespaces, resize columns, sort ties, multi-select, update while scrolling, change filters and restore scroll position. Repeat with empty, forbidden, partial, rapidly changing and 10,000-row inputs.",
+    "anchor": "frontend/src/components/ResourceTable.tsx",
+    "state": "Partial",
+    "review": "Verified two-row selection, select all, clear, comparison, and refusing a replacement UID. All keyboard, range-selection and split interactions need further work.",
+    "checks": [
+      "visual",
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "E04",
+    "scope": "Both",
+    "area": "Inspectors",
+    "scenario": "Exercise generic and all specialized detail views, metadata, conditions, events, metrics, child links, cached data and recreated resources. Check secret reveal, copy and masking with synthetic values only.",
+    "anchor": "frontend/src/components/detailView/ResourceDetailView.tsx",
+    "state": "Partial",
+    "review": "Pod inspector tests cover disclosure controls, container actions, account permissions, linked namespace and node, selection preservation, pins and stale responses. Linked resources still have fewer actions. Dedicated inspectors for every type remain open.",
+    "checks": [
+      "visual",
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "E05",
+    "scope": "Both",
+    "area": "Live logs",
+    "scenario": "Exercise pod and workload logs, multi-pod selection, previous and init containers, ANSI, reconnect, follow, pause, timestamp, wrap, level, case, regex and match-only modes. Compare next and previous matches, clipping, copy and downloaded bytes.",
+    "anchor": "frontend/src/components/logs/LogViewer.tsx",
+    "state": "Partial",
+    "review": "Independent streams, search, pause, replay, downloads and replacement tested. Selection and docking differ.",
+    "checks": [
+      "visual",
+      "unit",
+      "cluster",
+      "restore",
+      "burst",
+      "stream"
+    ]
+  },
+  {
+    "id": "E06",
+    "scope": "Both",
+    "area": "Metrics and graphs",
+    "scenario": "Test Metrics Server, Prometheus and Mimir fixtures. Match units, gaps, zoom, hover values, legends, time ranges, resizes and missing provider states for cluster, node, pod and workload views.",
+    "anchor": "frontend/src/components/metrics/MetricsChartFrame.tsx",
+    "state": "Partial",
+    "review": "Metrics API fixture, missing-provider state and range change covered. Complete chart and real data-source checks remain open.",
+    "checks": [
+      "visual",
+      "cluster"
+    ]
+  },
+  {
+    "id": "E07",
+    "scope": "Both",
+    "area": "Crossplane and definitions",
+    "scenario": "Inspect APIs and CRD definitions. Trace a claim through composed resources, expand missing children, select links and move the trace between dock and center.",
+    "anchor": "frontend/src/components/CrossplaneTrace.tsx",
+    "state": "Partial",
+    "review": "Discovered custom types and metadata. Crossplane trace and full definition views remain open.",
+    "checks": [
+      "cluster"
+    ]
+  },
+  {
+    "id": "F01",
+    "scope": "Both",
+    "area": "YAML workflow",
+    "scenario": "Open existing and new objects. Exercise dirty state, validation, refresh, failed fetch, cached copy, undo, save, conflict and cancellation. Compare the submitted YAML, preserved resourceVersion and the exact resulting object.",
+    "anchor": "frontend/src/components/YamlEditor.tsx",
+    "state": "Partial",
+    "review": "Verified syntax and duplicate-key validation, search and replace, diff, ConfigMap edit, cancel, stale rejection and reload. Full templates and diagnostics still need broader coverage.",
+    "checks": [
+      "visual",
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "F02",
+    "scope": "Both",
+    "area": "Interactive terminals",
+    "scenario": "Launch local, pod, multi-container and node sessions in a disposable environment. Verify search, links, split panes, shortcuts, resize, reconnect or termination, exit, copy and paste. Check session ownership after close.",
+    "anchor": "frontend/src/components/TerminalSplitPane.tsx",
+    "state": "Partial",
+    "review": "Verified local shell and pod fixture. Node terminal and broad terminal compatibility remain open.",
+    "checks": [
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "F03",
+    "scope": "Both",
+    "area": "Resource and bulk actions",
+    "scenario": "Cover the action rules for each kind and fallback. Test create, edit, scale, restart, trigger, delete, remove finalizers, taints, drain, cordon and uncordon. Check disabled states, cancellation, errors, partial success and request count.",
+    "anchor": "frontend/src/utils/resourceActions.ts",
+    "state": "Partial",
+    "review": "Verified create, delete, scale, restart, batch cancel, force refresh, finalizer removal and two-object deletion. Restart All updated exactly two of three disposable workloads for each of Deployment, StatefulSet and DaemonSet. Partial failures during writes still need coverage.",
+    "checks": [
+      "visual",
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "F04",
+    "scope": "Both",
+    "area": "Operational safeguards",
+    "scenario": "Change tab or replace the object while a confirmation is open. Verify the intended context, namespace, object and version. Check denial, stale input and timeout outcomes in a disposable cluster without using a personal context.",
+    "anchor": "frontend/src/components/ResourceListDialogs.tsx",
+    "state": "Partial",
+    "review": "A changed item blocked a whole batch before the first write. A subsequent write race may cause partial success. Denials, timeouts and recovery need more testing.",
+    "checks": [
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "G01",
+    "scope": "Both",
+    "area": "Cluster overview",
+    "scenario": "Load streamed summaries, totals, health and charts. Compare missing data, partial refresh, stale status and clicks through to source resources.",
+    "anchor": "frontend/src/components/ClusterDashboard.tsx",
+    "page": "ClusterDashboard",
+    "state": "Partial",
+    "review": "Overview totals tested. Streaming chart behavior is incomplete.",
+    "checks": [
+      "visual",
+      "cluster"
+    ]
+  },
+  {
+    "id": "G02",
+    "scope": "Both",
+    "area": "Cluster settings",
+    "scenario": "Change monitoring provider and cluster settings. Compare validation, cancellation, test connection, persistence and isolation between two clusters.",
+    "anchor": "frontend/src/components/ClusterSettings.tsx",
+    "page": "ClusterSettings",
+    "state": "Partial",
+    "review": "Metrics provider settings persisted and reloaded. Two-cluster isolation and connection tests remain open.",
+    "checks": [
+      "visual",
+      "cluster"
+    ]
+  },
+  {
+    "id": "G03",
+    "scope": "Both",
+    "area": "Helm",
+    "scenario": "Stream releases across namespaces. Inspect a release and history. Compare all enabled management actions, confirmations, progress and errors on a test chart.",
+    "anchor": "frontend/src/components/HelmPage.tsx",
+    "page": "HelmReleases",
+    "state": "Partial",
+    "review": "Inspect history, chart metadata, managed resources, computed values and manifest. Exercise a real Helm dry run, upgrade, rollback and uninstall with a disposable chart. Streaming, controller failures and exact layout remain open.",
+    "checks": [
+      "visual",
+      "cluster"
+    ]
+  },
+  {
+    "id": "G04",
+    "scope": "Both",
+    "area": "Argo CD",
+    "scenario": "Filter applications, inspect sync and health, follow topology, open diffs and exercise sync, cancellation, permission denial and refresh.",
+    "anchor": "frontend/src/components/ArgoApplicationsPage.tsx",
+    "page": "ArgoApplicationsOverview",
+    "state": "Partial",
+    "review": "Application CRDs cover list, filter, inspect, resource drilldown, reloading, cancelled sync and rollback, and a missing server. API calls use a test client. A real GitOps controller, denial and topology still need verification.",
+    "checks": [
+      "unit",
+      "package",
+      "cluster",
+      "visual"
+    ]
+  },
+  {
+    "id": "G05",
+    "scope": "Both",
+    "area": "Incidents",
+    "scenario": "Filter the timeline, expand a card, open the relevant workload and return. Include partial data and links to changes when available.",
+    "anchor": "frontend/src/components/incidents/IncidentTimelinePage.tsx",
+    "page": "IncidentTimeline",
+    "state": "Partial",
+    "review": "Timeline queries checked. Complete workload and change links remain open.",
+    "checks": [
+      "cluster"
+    ]
+  },
+  {
+    "id": "G06",
+    "scope": "Both",
+    "area": "FinOps",
+    "scenario": "Compare currency and rounding, filters, namespace and node totals, idle cost, recommendations, links, streaming progress and missing pricing.",
+    "anchor": "frontend/src/components/finops/FinOpsDashboard.tsx",
+    "page": "FinOpsDashboard",
+    "state": "Partial",
+    "review": "FinOps provider and report UI connected. No real cost data, pricing or full charts verified.",
+    "checks": [
+      "visual"
+    ]
+  },
+  {
+    "id": "G07",
+    "scope": "Both",
+    "area": "Rightsizing",
+    "scenario": "Filter recommendations, open evidence charts and methodology, review missing metrics and stale markers and navigate to the correct workload.",
+    "anchor": "frontend/src/components/rightsizing/RightsizingDashboard.tsx",
+    "page": "RightsizingDashboard",
+    "state": "Partial",
+    "review": "Rightsizing report and strategy controls present. Recommendations and full action flows remain unverified.",
+    "checks": [
+      "visual"
+    ]
+  },
+  {
+    "id": "G08",
+    "scope": "Main",
+    "area": "Certificates",
+    "scenario": "Compare expiry ordering at fixed dates, warnings, detail cards, filters and drill-down into the source object. Include missing and unreadable data.",
+    "anchor": "frontend/src/components/certs/CertificatesPage.tsx",
+    "page": "CertificatesDashboard",
+    "state": "Partial",
+    "review": "Certificate inventory, expiration and drilldown verified with a fixture. All failure states remain open.",
+    "checks": [
+      "visual",
+      "cluster"
+    ]
+  },
+  {
+    "id": "G09",
+    "scope": "Main",
+    "area": "Topology",
+    "scenario": "Replay a fixed graph with cycles, long labels and missing edges. Match positions, links, pan, zoom, hit targets, selection, sidebar detail and navigation history.",
+    "anchor": "frontend/src/components/topology/TopologyPage.tsx",
+    "page": "TopologyView",
+    "state": "Partial",
+    "review": "Tab navigation, persisted view settings, graph filters, panning, minimap, neighbor expansion, zoom, search and inspector links implemented. Tested focused and namespace graphs. Application lanes and Pod grouping remain open.",
+    "checks": [
+      "visual",
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "G10",
+    "scope": "Main",
+    "area": "Network and port forwards",
+    "scenario": "Compare path checks, coverage, diagrams, node links and pod and service forwarding. Exercise conflicts, retry, stop and stop-all confirmation on isolated loopback ports.",
+    "anchor": "frontend/src/components/network/NetworkPage.tsx",
+    "page": "NetworkPage",
+    "state": "Partial",
+    "review": "Pod and Service forwarding, restart and removal tested on loopback. Full network analysis remains open.",
+    "checks": [
+      "visual",
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "G11",
+    "scope": "Main",
+    "area": "Health issues",
+    "scenario": "Open a case from the badge, inspect findings, follow a resource link and reproduce recovery, unresolved and stale states.",
+    "anchor": "frontend/src/components/health/IssuesPage.tsx",
+    "page": "HealthIssues",
+    "state": "Partial",
+    "review": "Added Search Issues, reason search, namespace and severity filtering, recovery and row navigation. The full remediation workflow remains open.",
+    "checks": [
+      "unit",
+      "visual",
+      "cluster"
+    ]
+  },
+  {
+    "id": "G12",
+    "scope": "Main",
+    "area": "Health audit",
+    "scenario": "Compare checks, resources, namespaces and CIS views. Exercise severity filters, ignore and restore, unavailable evidence and scoped remediation prompts.",
+    "anchor": "frontend/src/components/health/AuditPage.tsx",
+    "page": "HealthAudit",
+    "state": "Partial",
+    "review": "Audit checks and drilldown tested. Full per-check treatment remains open.",
+    "checks": [
+      "cluster"
+    ]
+  },
+  {
+    "id": "G13",
+    "scope": "Main",
+    "area": "Changes",
+    "scenario": "Replay changes across the feed, inspector history and incident links. Compare revision ordering, diff regions, empty history and deleted resources.",
+    "anchor": "frontend/src/components/changes/ChangesFeedPage.tsx",
+    "page": "ChangesFeed",
+    "state": "Partial",
+    "review": "Changes and per-resource history tested. Full diff and filtering remain open.",
+    "checks": [
+      "cluster"
+    ]
+  },
+  {
+    "id": "G14",
+    "scope": "Main",
+    "area": "Resource comparison",
+    "scenario": "Compare matching objects across two contexts and against Helm. Match picker state, normalization, diff folding, side selection and access errors.",
+    "anchor": "frontend/src/components/compare/ComparePage.tsx",
+    "page": "ResourceCompare",
+    "state": "Partial",
+    "review": "Paired screenshots cover swap, inline mode, status and last-applied. Offline tests cover keyboard selection, reference edits, search, scopes and summary jumps. Two contexts pointing to one disposable API cover last-applied data and a fixture Helm release in the signed app. Separate real clusters, larger manifests and the complete search index remain unverified.",
+    "checks": [
+      "visual",
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "G15",
+    "scope": "Main",
+    "area": "Upgrade readiness",
+    "scenario": "Change target version, filter severity and search, drill into deprecated APIs. Test missing catalog, unavailable report and reload.",
+    "anchor": "frontend/src/components/upgrade/UpgradeReadinessPage.tsx",
+    "page": "UpgradeReadiness",
+    "state": "Partial",
+    "review": "Upgrade report tested. Full checks and download behavior remain open.",
+    "checks": [
+      "cluster"
+    ]
+  },
+  {
+    "id": "G16",
+    "scope": "Main",
+    "area": "Access explorer",
+    "scenario": "Inspect an authorized test subject, compare effective permissions, binding paths, risks, references and partial RBAC access.",
+    "anchor": "frontend/src/components/access/AccessPage.tsx",
+    "page": "AccessExplorer",
+    "state": "Partial",
+    "review": "Access summary and risks verified. Full subject analysis and navigation remain open.",
+    "checks": [
+      "visual",
+      "cluster"
+    ]
+  },
+  {
+    "id": "G17",
+    "scope": "Main",
+    "area": "GitOps",
+    "scenario": "Compare integration detection, Flux and Argo status, ownership links, filters and confirmed reconciliation actions. Test a cluster without the CRDs.",
+    "anchor": "frontend/src/components/gitops/GitOpsPage.tsx",
+    "page": "GitOpsOverview",
+    "state": "Partial",
+    "review": "Unified GitOps status and Flux details include filtering, owner links and reviewed actions. Tests use synthetic controller resources. Real controllers, access combinations, ordering and complete recovery remain unverified.",
+    "checks": [
+      "unit",
+      "package",
+      "cluster",
+      "visual"
+    ]
+  },
+  {
+    "id": "G18",
+    "scope": "Main",
+    "area": "CloudNativePG",
+    "scenario": "Inspect database health and details. Compare backup availability, confirmation, cancellation and errors using a disposable fixture.",
+    "anchor": "frontend/src/components/cnpg/CNPGPage.tsx",
+    "page": "CNPGOverview",
+    "state": "Partial",
+    "review": "Disposable CRDs cover health, inventory, backup review, stale version rejection, cancellation and creation. Fake-client tests inspect restart and promotion preconditions. The database operator, storage and actual backup outcomes remain unverified.",
+    "checks": [
+      "unit",
+      "package",
+      "cluster",
+      "visual"
+    ]
+  },
+  {
+    "id": "G19",
+    "scope": "Main",
+    "area": "Image inspector",
+    "scenario": "Use fixture images to compare tag and digest lookup, layer changes, path navigation, file preview, index progress, search and registry denial.",
+    "anchor": "frontend/src/components/images/ImageInspectorPage.tsx",
+    "page": "ImageInspector",
+    "state": "Partial",
+    "review": "Offline Pod image tests cover platform, layers, directory and file reads, search, errors, retries and stale results. The service uses the original image API. Live registries, denial and indexing behavior, template entry points and platform selection parity remain open.",
+    "checks": [
+      "unit",
+      "package",
+      "visual"
+    ]
+  },
+  {
+    "id": "H01",
+    "scope": "Main",
+    "area": "Spaces and Herdr",
+    "scenario": "Open without a cluster. Test folder and machine selection, agent and shell launch, grouping, preview, attach, park, split, rotate, resize, reorder, explicit end and application restart.",
+    "anchor": "frontend/src/components/spaces/Spaces.tsx",
+    "state": "Partial",
+    "review": "Test local and remote working directories, shell PATH, grouped agent tabs, rename, recovery, pin and reattachment with a protocol peer. Full remote machines, split and end controls remain open.",
+    "checks": [
+      "visual",
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "H02",
+    "scope": "Main",
+    "area": "Spaces tools",
+    "scenario": "Compare file drop, terminal image support, glyphs, shortcuts, alerts, chimes, links, Git worktrees, tracked files and changed-file diffs. Match the selected host, directory and session in every view.",
+    "anchor": "frontend/src/components/spaces/Repository.tsx",
+    "state": "Open",
+    "review": "Full Spaces file, worktree, image, alert and diff tools remain open.",
+    "checks": []
+  },
+  {
+    "id": "H03",
+    "scope": "Main",
+    "area": "Handoff to agents",
+    "scenario": "Start from a pod or log selection. Reproduce limits, redaction preview, review, change destination, cancel and paste into a fake session. Assert no implicit Enter, no send on cancellation and no paste to a blocked agent.",
+    "anchor": "docs/SPACES.md",
+    "state": "Partial",
+    "review": "Tested explicit selection, UTF-16 limits, local redaction, failed previews, detachable Chat context and Spaces drafts. Direct handoff to a chosen Spaces session remains open.",
+    "checks": [
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "H04",
+    "scope": "Main",
+    "area": "AI and MCP",
+    "scenario": "Exercise settings, contexts, client configuration and permission boundaries with test doubles. Replay chat streaming, tool cards, failures, cancellation, history, diagnosis and navigation. Check the active context after tab switches.",
+    "anchor": "frontend/src/components/ai/AIOverlays.tsx",
+    "state": "Partial",
+    "review": "Tested chat history, cancellation, log attachments and isolated external MCP settings. Built-in live tools, automatic installation, code mode and YAML attachments remain open.",
+    "checks": [
+      "visual",
+      "unit",
+      "cluster"
+    ]
+  },
+  {
+    "id": "H05",
+    "scope": "Main",
+    "area": "Proposal approval",
+    "scenario": "Compare code review, diff, dry run, rejection, confirmation, failed application and final status. Inspect the request log for unexpected writes or retries using an isolated backend.",
+    "anchor": "frontend/src/components/ai/ProposalCard.tsx",
+    "state": "Open",
+    "review": "AI code mode, proposal review and approval flows remain open.",
+    "checks": []
+  },
+  {
+    "id": "I01",
+    "scope": "Both",
+    "area": "Existing user setup",
+    "scenario": "Use synthetic legacy and current profiles. Compare restored tabs, dimensions, scroll positions, custom themes, shortcuts, groups and settings. Test missing contexts, a second import and interruption. Match the four restorable dock types.",
+    "anchor": "frontend/src/store/persistence.ts",
+    "state": "Partial",
+    "review": "Kubeconfig contexts tested. The native profile does not import Electron workspace state, groups or aliases.",
+    "checks": [
+      "unit",
+      "cluster",
+      "restore"
+    ]
+  },
+  {
+    "id": "I02",
+    "scope": "Both",
+    "area": "Roll back safely",
+    "scenario": "Keep separate state during previews. Test backup, schema compatibility, interrupted migration, returning to Electron and preservation of user changes. Verify exclusive database ownership and checksums of the untouched original.",
+    "anchor": "frontend/src/store/restoreWorkspace.ts",
+    "state": "Partial",
+    "review": "Separate app, profile and picker layout. No production migration or rollback rehearsal.",
+    "checks": [
+      "unit",
+      "restore"
+    ]
+  },
+  {
+    "id": "I03",
+    "scope": "Both",
+    "area": "Performance and recovery",
+    "scenario": "Run matched cold and warm starts, idle, 10,000 rows, 70,000 log lines, sustained churn, concurrent panes, outage and a long soak. Include full process trees, retained rows, dropped updates and time to interact.",
+    "anchor": "frontend/src/services/api/websocket.ts",
+    "state": "Partial",
+    "review": "Use the packaged client on a disposable control plane, then replay 70,000 events. Multi-hour operation and other hardware remain unverified.",
+    "checks": [
+      "restore",
+      "burst",
+      "stream"
+    ]
+  },
+  {
+    "id": "I04",
+    "scope": "Both",
+    "area": "Platform readiness",
+    "scenario": "Exercise macOS, Windows and Linux on x64 and arm64. Test high DPI, mixed displays, integrated graphics, software rendering, remote desktops, sleep and resume, keyboard layouts and screen readers.",
+    "anchor": ".github/workflows/publish.yml",
+    "state": "Open",
+    "review": "Apple silicon macOS preview only. Windows and Linux remain unverified.",
+    "checks": []
+  },
+  {
+    "id": "I05",
+    "scope": "Both",
+    "area": "Distribution and update",
+    "scenario": "Build every installer without publishing. Validate bundled components, provenance, notices, signing, first launch, upgrading an existing installation, failure recovery, uninstall and rollback in clean test environments.",
+    "anchor": "docs/RELEASING.md",
+    "state": "Open",
+    "review": "Local ad hoc signature and verified ZIP. No production signing, notarization, installer or updater.",
+    "checks": [
+      "package"
+    ]
+  },
+  {
+    "id": "I06",
+    "scope": "Both",
+    "area": "Release decision",
+    "scenario": "Recheck scope at the candidate commit. Require complete evidence, zero functional or layout differences, a visual review of residual font rendering and a tested recovery path. Pilot by platform and retain the known-good Electron release until all checks pass.",
+    "anchor": "ARCHITECTURE.md",
+    "state": "Failed",
+    "review": "Keep the PR in draft. Both functional gaps and pixel differences remain.",
+    "checks": [
+      "visual",
+      "package"
+    ]
+  }
+]

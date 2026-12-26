@@ -1,0 +1,1051 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Kanivet · Electron to Rune review</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #122c36;
+        --muted: #516875;
+        --line: #d8e2e4;
+        --accent: #08655c;
+        --soft: #ecf6f3;
+        --bg: #f4f7f8;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        font:
+          14px/1.53 -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          sans-serif;
+        background: var(--bg);
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+        min-width: 0;
+        background: #fff;
+        cursor: pointer;
+        border: 1px solid #c9d6d9;
+        border-radius: 7px;
+        padding: 7px 10px;
+      }
+      button:hover,
+      a:hover {
+        color: #04574a;
+        background: #e6f4f0;
+      }
+      a {
+        color: var(--accent);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        overflow-wrap: anywhere;
+      }
+      :focus-visible {
+        outline: 2px solid #00857b;
+        outline-offset: 1px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 21px;
+        letter-spacing: -0.4px;
+      }
+      h2 {
+        font-size: 26px;
+        line-height: 1.26;
+        overflow-wrap: anywhere;
+        letter-spacing: -0.5px;
+      }
+      h3 {
+        font-size: 16px;
+        letter-spacing: -0.2px;
+        margin: 0 0 7px;
+      }
+      small,
+      .small {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      code,
+      .mono {
+        font:
+          12px/1.55 ui-monospace,
+          'SFMono-Regular',
+          Consolas,
+          monospace;
+        overflow-wrap: anywhere;
+      }
+      header {
+        background: #102e37;
+        color: white;
+        padding: 13px 3%;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+      .logo {
+        height: 36px;
+        width: 36px;
+        display: grid;
+        place-items: center;
+        background: #b9f1d9;
+        color: #14313a;
+        border-radius: 9px;
+        font-weight: 800;
+        font-size: 23px;
+      }
+      header .meta {
+        font-size: 12px;
+        color: #c5dcd9;
+        margin-right: auto;
+      }
+      header a,
+      header button {
+        color: #d7f0e9;
+        background: transparent;
+        font-size: 13px;
+        border-color: #536b74;
+      }
+      nav {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+      #overview {
+        padding: 9px 3%;
+        background: white;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        align-items: center;
+        gap: 12px 27px;
+        flex-wrap: wrap;
+      }
+      #overview b {
+        font-size: 19px;
+        font-variant-numeric: tabular-nums;
+        margin-right: 5px;
+      }
+      #overview span {
+        white-space: nowrap;
+      }
+      #overview .small {
+        margin-left: auto;
+      }
+      .layout {
+        max-width: 1800px;
+        margin: 0 auto;
+        display: grid;
+        grid-template-columns: clamp(335px, 29vw, 425px) minmax(0, 1fr);
+        align-items: start;
+        gap: 20px;
+        padding: 20px 3%;
+      }
+      aside,
+      article,
+      .card {
+        border: 1px solid var(--line);
+        background: white;
+        border-radius: 12px;
+        min-width: 0;
+      }
+      aside {
+        display: flex;
+        flex-direction: column;
+        position: sticky;
+        top: 14px;
+        height: calc(100vh - 166px);
+        min-height: 475px;
+        overflow: hidden;
+      }
+      .tools {
+        padding: 13px 13px 8px;
+        display: grid;
+        gap: 9px;
+      }
+      #modes {
+        display: flex;
+        gap: 2px;
+        background: #eff3f5;
+        border-radius: 8px;
+        padding: 3px;
+      }
+      #modes button {
+        flex: 1;
+        padding: 5px;
+        border: 0;
+        background: transparent;
+        font-weight: 540;
+        font-size: 13px;
+      }
+      #modes [aria-pressed='true'] {
+        background: white;
+        box-shadow: 0 1px 3px #183d4220;
+        color: #035b51;
+        font-weight: 650;
+      }
+      #query {
+        cursor: text;
+        width: 100%;
+      }
+      .filters {
+        display: flex;
+        gap: 7px;
+      }
+      .filters select {
+        flex: auto;
+        font-size: 12px;
+        padding: 6px;
+      }
+      #results {
+        border-top: 1px solid var(--line);
+        overflow: auto;
+        scrollbar-width: thin;
+      }
+      .row {
+        width: 100%;
+        text-align: left;
+        border: 0;
+        border-bottom: 1px solid #edf1f2;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) max-content;
+        gap: 3px 4px;
+        align-items: center;
+        border-radius: 0;
+        padding: 10px 13px;
+        scroll-margin: 5px;
+      }
+      .row strong,
+      .row small,
+      .clip {
+        display: block;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .row small {
+        grid-column: 1/-1;
+      }
+      .row.selected {
+        background: #e6f5f0;
+        box-shadow: inset 3px 0 #087965;
+      }
+      .tag {
+        display: inline-block;
+        font-size: 11.5px;
+        padding: 2px 8px;
+        background: #eef2f4;
+        color: #42505b;
+        border-radius: 5px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .Partial,
+      .review {
+        color: #844600;
+        background: #fff0d9;
+      }
+      .Missing,
+      .unmatched,
+      .block {
+        color: #9e3030;
+        background: #fdebea;
+      }
+      .Unverified {
+        color: #385391;
+        background: #eaf0ff;
+      }
+      .aligned,
+      .recorded {
+        color: #056458;
+        background: #dcf4ea;
+      }
+      article,
+      .card {
+        padding: 20px 23px;
+        margin-bottom: 15px;
+      }
+      .flex {
+        display: flex;
+        align-items: center;
+        gap: 6px 12px;
+        flex-wrap: wrap;
+      }
+      .spread {
+        justify-content: space-between;
+      }
+      .heading {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin: 5px 0;
+      }
+      .note {
+        font-size: 15px;
+        line-height: 1.56;
+        margin: 12px 0;
+      }
+      .alert {
+        padding: 10px 14px;
+        border: 1px solid #f5c2bc;
+        background: #fff6f4;
+        color: #862522;
+        border-radius: 7px;
+      }
+      .check {
+        padding: 11px 14px;
+        border-radius: 7px;
+        background: #f0f7f6;
+        margin: 11px 0;
+      }
+      .kicker {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        font-weight: 710;
+        color: var(--accent);
+        margin-bottom: 3px;
+      }
+      .refs {
+        display: flex;
+        gap: 6px 15px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        margin: 7px 0 0;
+      }
+      .slim {
+        margin: 6px 0 0;
+      }
+      .counts {
+        display: flex;
+        gap: 8px 26px;
+        flex-wrap: wrap;
+        font-size: 13px;
+        margin: 5px 0;
+      }
+      .counts b {
+        font-size: 16px;
+      }
+      #pick {
+        width: 100%;
+        margin: 12px 0 8px;
+        font-size: 13px;
+      }
+      .shots {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin: 7px 0;
+      }
+      figure {
+        margin: 0;
+        min-width: 0;
+      }
+      figcaption {
+        display: flex;
+        justify-content: space-between;
+        font-size: 12px;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      .crop {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        overflow: hidden;
+        position: relative;
+        background: #eef4f3;
+        display: grid;
+        place-items: center;
+        min-height: 75px;
+      }
+      canvas {
+        display: block;
+        max-width: 100%;
+        max-height: 290px;
+        height: auto;
+        width: auto;
+      }
+      details {
+        margin-top: 8px;
+      }
+      summary {
+        cursor: pointer;
+        font-size: 13px;
+        color: var(--accent);
+        font-weight: 550;
+        overflow-wrap: anywhere;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12.5px;
+        text-align: left;
+        overflow-wrap: anywhere;
+      }
+      th,
+      td {
+        border-bottom: 1px solid #e6ecef;
+        padding: 8px;
+        vertical-align: top;
+      }
+      th {
+        font-size: 12px;
+        color: var(--muted);
+        background: #f7f9fa;
+      }
+      dialog {
+        border: 1px solid var(--line);
+        padding: 26px;
+        max-width: min(660px, 92vw);
+        border-radius: 12px;
+        color: var(--ink);
+      }
+      dialog::backdrop {
+        background: #0b28399c;
+      }
+      dialog p {
+        margin: 12px 0;
+      }
+      .quiet {
+        padding: 16px;
+        color: var(--muted);
+      }
+      @media (max-width: 980px) {
+        .layout {
+          grid-template-columns: 302px minmax(0, 1fr);
+          gap: 10px;
+          padding: 12px;
+        }
+        article,
+        .card {
+          padding: 16px;
+        }
+        #overview {
+          gap: 7px 14px;
+        }
+        #overview .small {
+          margin-left: 0;
+        }
+        aside {
+          height: calc(100vh - 194px);
+        }
+        .tools {
+          padding: 9px;
+        }
+        .filters select {
+          width: 50%;
+        }
+        header {
+          row-gap: 6px;
+        }
+      }
+      @media (max-width: 740px) {
+        .layout {
+          display: block;
+        }
+        aside {
+          position: static;
+          height: 342px;
+          min-height: 0;
+          margin-bottom: 13px;
+        }
+        header {
+          gap: 8px;
+        }
+        .logo {
+          display: none;
+        }
+        .shots {
+          grid-template-columns: 1fr;
+        }
+        #overview b {
+          font-size: 15px;
+        }
+        .card {
+          overflow: auto;
+        }
+        h1 {
+          font-size: 18px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="logo">K</div>
+      <div>
+        <h1>Kanivet <span style="font-weight: 400">/ Component review</span></h1>
+        <div id="baseline" class="meta"></div>
+      </div>
+      <nav style="margin-left: auto">
+        <a href="components.csv" download>Components</a><a href="files.csv" download>Files</a
+        ><a href="controls.csv" download>Controls</a
+        ><a id="obs" href="observations.csv" download>Observations</a><button id="how">How to read</button>
+      </nav>
+    </header>
+    <div id="overview"></div>
+    <div class="layout">
+      <aside>
+        <div class="tools">
+          <div id="modes">
+            <button data-mode="owners">Components</button><button data-mode="files">Files</button
+            ><button data-mode="controls">Controls</button>
+          </div>
+          <input
+            type="search"
+            aria-label="Search audit"
+            id="query"
+            placeholder="Find a component, action or gap"
+          />
+          <div class="filters">
+            <select id="state" aria-label="Review status"></select
+            ><select id="trace" aria-label="Filter by replay">
+              <option value="">All evidence</option>
+              <option value="click">Clicked in Electron</option>
+              <option value="observed">Control measured</option>
+              <option value="seen">Host rendered</option>
+              <option value="none">No host recorded</option>
+            </select>
+          </div>
+          <div id="counter" class="small" aria-live="polite"></div>
+        </div>
+        <div id="results"></div>
+      </aside>
+      <main id="detail"></main>
+    </div>
+    <dialog id="method">
+      <div class="flex spread">
+        <h2>Reading the evidence</h2>
+        <button id="close">Close</button>
+      </div>
+      <p id="sources"></p>
+      <p>
+        <strong>Components</strong> are named JSX renderers, including helpers and individual icons.
+        <strong>Files</strong> includes every TSX module and the TypeScript cell renderer. Counts overlap
+        across these views. A component inherits the file finding when it is its only named renderer.
+      </p>
+      <p>
+        <strong>Partial</strong> indicates a specific discrepancy. <strong>Missing</strong> means the reviewer
+        found no equivalent in the reviewed source. <strong>Unverified</strong> means a counterpart still
+        needs a test. <strong>Support</strong> covers plumbing, shared helpers, and code outside the main
+        import graph. A support file may still contain individual missing icons.
+      </p>
+      <p>
+        <strong>Controls</strong> are source locations with event callbacks, interactive tags, UI primitives
+        or accessibility hints. Some are containers, options, or custom components. A repeated list can
+        produce many observations from one source location.
+      </p>
+      <p id="stats"></p>
+      <p>
+        The offline replay records visible host nodes at the final state and click targets through the
+        scenario. An absent marker can also mean the component rendered through a child or unmarked library. A
+        click records a target in Electron only.
+      </p>
+      <p>
+        <strong>Aligned</strong> requires matching normalized name and role, an exposed Rune action and
+        centers within 24 logical pixels. <strong>Review</strong> includes weaker matches and class hints.
+        <strong>Unmatched</strong> means no candidate passed the matching rules.
+      </p>
+      <p>
+        Pixels compare the same rectangle from the two original screenshots. A shift counts as a difference.
+        Overlapping rectangles, background, changing text and font smoothing affect the counts. The outline
+        only marks the sampled region. A matching rectangle cannot establish behavior.
+      </p>
+      <p>
+        Source findings and visual evidence do not certify end-to-end equivalence. File checks are proposed
+        tests. No percentage of product completion is implied.
+      </p>
+    </dialog>
+    <script id="payload" type="application/json">
+      @@PAYLOAD@@
+    </script>
+    <script>
+      'use strict';
+      const $ = (id) => document.getElementById(id);
+      const { files, scenes, pin, nativeRevision, summary: tot } = JSON.parse($('payload').textContent);
+      const fmt = (n) => n.toLocaleString('en-US');
+      const esc = (x) =>
+        String(x ?? '').replace(
+          /[<>"'&]/g,
+          (c) => ({ '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '&': '&amp;' })[c],
+        );
+      const github = 'https://github.com/' + pin.repository + '/blob/';
+      const openLink = (href, text) =>
+        `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`;
+      const source = (f, line, text) =>
+        openLink(
+          github + pin.revision + '/frontend/src/' + f.name + '#L' + line,
+          text || 'Electron L' + line,
+        );
+      const tag = (state, text) => '<span class="tag ' + esc(state) + '">' + esc(text || state) + '</span>';
+      const upper = (s) => s[0].toUpperCase() + s.slice(1);
+      const cap = (s) => (s.length > 70 ? s.slice(0, 69) + '…' : s);
+      const has = scenes.length > 0;
+      const sites = new Map(),
+        groups = { owners: [], files: [], controls: [] };
+      for (const f of files)
+        for (const s of f.sites) {
+          sites.set(s.id, Object.assign(s, { mounted: [], clicks: [], rows: [] }));
+        }
+      for (const scene of scenes) {
+        for (const id of scene.mounted) sites.get(id).mounted.push(scene.name);
+        for (const id of scene.clicks) if (id) sites.get(id).clicks.push(scene.name);
+        for (const r of scene.rows)
+          if (r.id) sites.get(r.id).rows.push({ ...r, scene: scene.name, viewport: scene.viewport });
+      }
+      function item(f, o, s) {
+        const list = s ? [s] : o ? f.sites.filter((t) => t.owner === o.line) : f.sites;
+        const seen = new Set(list.flatMap((s) => s.mounted)),
+          clicks = list.flatMap((s) => s.clicks),
+          rows = list.flatMap((s) => s.rows);
+        const title = s
+          ? (s.rows[0]?.name || s.label || s.handlers.join(', ') || s.tag) + ' · L' + s.line
+          : o
+            ? o.name
+            : f.name.split('/').pop();
+        const id = s ? s.id : o ? f.name + '@' + o.name : f.name;
+        const state = o?.state || f.state;
+        const note = o?.note || f.finding;
+        const searchable = [
+          title,
+          f.name,
+          o?.name,
+          note,
+          f.finding,
+          f.check,
+          ...list.map((t) => [t.tag, t.label, ...t.handlers].join(' ')),
+          ...rows.map((r) => r.name + ' ' + r.rune),
+        ]
+          .join(' ')
+          .toLowerCase();
+        return { id, title, f, o, s, state, note, list, seen, clicks, rows, searchable };
+      }
+      for (const f of files) {
+        groups.files.push(item(f));
+        for (const o of f.owners) groups.owners.push(item(f, o));
+        for (const s of f.sites)
+          if (s.control)
+            groups.controls.push(
+              item(
+                f,
+                f.owners.find((o) => o.line === s.owner),
+                s,
+              ),
+            );
+      }
+      const byId = new Map();
+      for (const [type, items] of Object.entries(groups)) {
+        items.sort((a, b) => a.title.localeCompare(b.title));
+        for (const x of items) {
+          x.type = type;
+          byId.set(x.id, x);
+        }
+      }
+      $('baseline').textContent =
+        'Electron ' +
+        pin.version +
+        ' · ' +
+        pin.revision.slice(0, 7) +
+        '   →   Native Rune · ' +
+        nativeRevision.slice(0, 7);
+      $('sources').textContent =
+        files.length +
+        ' source files and ' +
+        groups.owners.length +
+        ' named renderers reviewed. Electron ' +
+        pin.revision.slice(0, 7) +
+        ' and Rune ' +
+        nativeRevision.slice(0, 7) +
+        '.';
+      $('stats').textContent = has
+        ? scenes.length +
+          ' offline scenarios. ' +
+          fmt(tot.mapped) +
+          ' of ' +
+          fmt(tot.observations) +
+          ' repeated control occurrences linked to ' +
+          tot.evidence.observed.sites +
+          ' sites. ' +
+          tot.mappedClicks +
+          ' of ' +
+          tot.clicks +
+          ' Electron clicks traced to ' +
+          tot.evidence.clicked.sites +
+          ' sites.'
+        : 'Source review only. No replay was provided.';
+      if (has)
+        $('stats').textContent +=
+          ' ' +
+          fmt(tot.classHints) +
+          ' observations rely on class and label hints. Of ' +
+          fmt(tot.observations - tot.clipped) +
+          ' regions fully inside the viewport, ' +
+          fmt(tot.identicalFullRects) +
+          ' were pixel-identical. Another ' +
+          fmt(tot.clipped) +
+          ' regions were clipped by the viewport.';
+      $('how').onclick = () => $('method').showModal();
+      $('close').onclick = () => $('method').close();
+      $('obs').hidden = !has;
+      $('trace').hidden = !has;
+      let mode, active;
+      const states = ['Partial', 'Missing', 'Unverified', 'Support'];
+      const option = (value, label) => '<option value="' + esc(value) + '">' + esc(label) + '</option>';
+      function setMode(m) {
+        mode = m;
+        for (const el of document.querySelectorAll('#modes button'))
+          el.setAttribute('aria-pressed', el.dataset.mode === m);
+        const arr = groups[m];
+        const unit = { owners: 'named renderers', files: 'UI files', controls: 'interaction candidates' }[m];
+        $('state').innerHTML =
+          option('', m === 'controls' ? 'Any owner status' : 'All statuses') +
+          states.map((s) => option(s, s)).join('') +
+          (arr.some((x) => x.f.priority) ? option('block', 'Release blocker') : '');
+        $('query').value = '';
+        $('trace').value = '';
+        const counts =
+          m === 'controls'
+            ? has
+              ? [
+                  [tot.evidence.mounted.interactionCandidates, 'host traced'],
+                  [tot.evidence.clicked.interactionCandidates, 'click traced'],
+                ]
+              : []
+            : states.map((s) => [tot[m][s], s.toLowerCase()]);
+        const metrics = [[arr.length, unit], ...counts];
+        $('overview').innerHTML =
+          metrics.map(([n, k]) => '<span><b>' + fmt(n) + '</b>' + esc(k) + '</span>').join('') +
+          '<span class="small">' +
+          (has
+            ? scenes.length + ' scenarios · ' + fmt(tot.observations) + ' observations'
+            : 'Source review only') +
+          '</span>';
+      }
+      function renderList(focus = false) {
+        const q = $('query').value.toLowerCase().trim().split(/\s+/),
+          filter = $('state').value,
+          trace = $('trace').value;
+        const items = groups[mode].filter(
+          (x) =>
+            (!filter || (filter === 'block' ? !!x.f.priority : x.state === filter)) &&
+            (!trace ||
+              { click: x.clicks.length, observed: x.rows.length, seen: x.seen.size, none: !x.seen.size }[
+                trace
+              ]) &&
+            q.every((word) => x.searchable.includes(word)),
+        );
+        if (!items.includes(active)) active = items[0];
+        $('counter').textContent =
+          fmt(items.length) +
+          ' of ' +
+          fmt(groups[mode].length) +
+          (mode === 'controls' ? ' · badges show owner status' : '');
+        $('results').innerHTML =
+          items
+            .map(
+              (x) =>
+                '<button class="row ' +
+                (x === active ? 'selected' : '') +
+                '" data-key="' +
+                esc(x.id) +
+                '" aria-current="' +
+                (x === active) +
+                '"><strong>' +
+                esc(x.title) +
+                '</strong>' +
+                tag(x.f.priority ? 'block' : x.state, x.f.priority || x.state) +
+                '<small>' +
+                esc(x.f.name) +
+                (x.s ? ' · ' + esc(x.s.tag) : '') +
+                '</small></button>',
+            )
+            .join('') || '<p class="quiet">No matches. Try fewer filters.</p>';
+        if (focus && active) {
+          const list = $('results'),
+            row = list.querySelector('.selected');
+          list.scrollTop = row.offsetTop - list.offsetTop - list.clientHeight / 3;
+        } else $('results').scrollTop = 0;
+        renderDetail();
+      }
+      function navigate(id) {
+        const x = byId.get(id) || groups.owners[0];
+        active = x;
+        setMode(x.type);
+        renderList(true);
+      }
+      function route() {
+        let key;
+        try {
+          key = decodeURIComponent(location.hash.slice(1));
+        } catch {}
+        navigate(key || 'components/logs/LogViewer.tsx@LogViewer');
+      }
+      window.onhashchange = route;
+      for (const button of document.querySelectorAll('#modes button'))
+        button.onclick = () => {
+          const m = button.dataset.mode;
+          const candidate = groups[m].find(
+            (v) => v.f === active?.f && (!v.o || !active.o || v.o === active.o),
+          );
+          active = candidate || groups[m][0];
+          setMode(m);
+          renderList(true);
+        };
+      $('results').onclick = (e) => {
+        const b = e.target.closest('button[data-key]');
+        if (!b) return;
+        $('results').querySelector('.selected')?.classList.remove('selected');
+        $('results').querySelector('[aria-current=true]')?.setAttribute('aria-current', 'false');
+        b.classList.add('selected');
+        b.setAttribute('aria-current', 'true');
+        active = byId.get(b.dataset.key);
+        renderDetail();
+      };
+      $('query').oninput = () => renderList();
+      $('state').onchange = $('trace').onchange = () => renderList();
+      function internal(id, label) {
+        return '<a href="#' + esc(encodeURI(id)) + '">' + esc(label) + '</a>';
+      }
+      function renderDetail() {
+        if (!active) {
+          $('detail').innerHTML = '<div class="card">No matches for this combination.</div>';
+          return;
+        }
+        const { id, f, o, s, note, title, state, seen, clicks, rows, list } = active;
+        history.replaceState(null, '', '#' + encodeURI(id));
+        const controls = list.filter((t) => t.control);
+        const links = f.refs.map((r) =>
+          openLink(
+            github + nativeRevision + '/frontend-rune/' + r.file + '#L' + r.line,
+            r.file.split('/').pop() + ' L' + r.line,
+          ),
+        );
+        const line = s?.line || o?.line || f.owners[0]?.line || 1;
+        const path = mode === 'files' ? esc(f.name) : internal(f.name, f.name);
+        const heading = mode === 'controls' ? 'Owner ' + state.toLowerCase() : state;
+        let html =
+          '<article><div class="flex spread mono">' +
+          path +
+          (f.reachable ? '' : 'Outside entry graph') +
+          '</div>';
+        html +=
+          '<div class="heading"><h2>' +
+          esc(title) +
+          '</h2>' +
+          tag(state, heading) +
+          (f.priority ? tag('block', f.priority) : '') +
+          '</div>';
+        if (s)
+          html +=
+            '<p class="mono">' +
+            esc(s.tag) +
+            ' · ' +
+            esc(s.handlers.join(', ') || 'No explicit event prop') +
+            ' · ' +
+            esc(s.label) +
+            '</p><p class="small">The finding below applies to ' +
+            (o ? internal(f.name + '@' + o.name, o.name) : 'the source file') +
+            '. This control has no independent pass verdict.</p>';
+        html += '<p class="note ' + (f.priority ? 'alert' : '') + '">' + esc(note) + '</p>';
+        if (note !== f.finding)
+          html += '<p class="small"><strong>File finding</strong> · ' + esc(f.finding) + '</p>';
+        html +=
+          '<div class="check"><div class="kicker">Next check for this file</div>' + esc(f.check) + '</div>';
+        html +=
+          '<div class="refs">' +
+          source(f, line) +
+          (f.at && line !== f.at ? source(f, f.at, 'Review handler L' + f.at) : '') +
+          '<span class="small">Related Rune source</span>' +
+          (links.join(' ') || '<span class="small">No equivalent located</span>') +
+          '</div>';
+        if (mode === 'files' && f.owners.length)
+          html +=
+            '<details><summary>' +
+            f.owners.length +
+            ' named renderers</summary><div class="refs">' +
+            f.owners.map((o) => internal(f.name + '@' + o.name, o.name + ' · ' + o.state)).join(' ') +
+            '</div></details>';
+        if (f.parents.length)
+          html +=
+            '<details><summary>Imported by ' +
+            f.parents.length +
+            ' source files</summary><div class="refs">' +
+            f.parents
+              .map((p) =>
+                byId.has(p) ? internal(p, p) : openLink(github + pin.revision + '/frontend/src/' + p, p),
+              )
+              .join(' ') +
+            '</div></details>';
+        html += '</article>';
+        if (has) {
+          html +=
+            '<section class="card"><div class="flex spread"><h3>Replay evidence</h3><span class="small">Offline fixtures · Electron targets</span></div>';
+          html +=
+            '<div class="counts"><span><b>' +
+            seen.size +
+            '</b> scenes with host nodes</span><span><b>' +
+            clicks.length +
+            '</b> clicks</span><span><b>' +
+            fmt(rows.length) +
+            '</b> control observations</span></div>';
+          if (rows.length)
+            html +=
+              '<select id="pick" aria-label="Observed control and scene">' +
+              rows.map((r, i) => option(i, r.scene + '  /  ' + cap(r.name) + '  ·  ' + r.outcome)).join('') +
+              '</select><div id="measurement"></div>';
+          else
+            html +=
+              '<p class="small">No exposed control traced to this ' +
+              (s ? 'site' : 'selection') +
+              ' in these scenarios. Child renderers can own the visible controls.</p>';
+          if (seen.size || clicks.length)
+            html +=
+              '<details><summary>Scene names and click targets</summary><p class="small">Host nodes · ' +
+              esc([...seen].join(', ') || 'None recorded') +
+              '</p><p class="small">Electron clicks · ' +
+              esc(
+                list.flatMap((t) => t.clicks.map((name) => name + ' L' + t.line)).join(', ') || 'None traced',
+              ) +
+              '</p></details>';
+          html += '</section>';
+        }
+        if (controls.length) {
+          html +=
+            '<section class="card"><h3>' +
+            controls.length +
+            ' interaction ' +
+            (controls.length === 1 ? 'candidate' : 'candidates') +
+            '</h3><p class="small">Open a label to inspect the site. Counts refer to Electron replay events.</p><table><thead><tr><th>Line</th><th>Element / label</th><th>Handlers</th>' +
+            (has ? '<th>Scenes</th><th>Clicks</th>' : '') +
+            '</tr></thead><tbody>';
+          for (const t of controls)
+            html +=
+              '<tr><td>' +
+              source(f, t.line, String(t.line)) +
+              '</td><td>' +
+              internal(t.id, cap(t.rows[0]?.name || t.label || t.tag)) +
+              '<br><small>' +
+              esc(t.tag) +
+              '</small></td><td>' +
+              esc(t.handlers.join(', ') || '—') +
+              '</td>' +
+              (has ? '<td>' + t.mounted.length + '</td><td>' + t.clicks.length + '</td>' : '') +
+              '</tr>';
+          html += '</tbody></table></section>';
+        }
+        $('detail').innerHTML = html;
+        if ($('pick')) {
+          const match = rows.findIndex((r) => r.name === 'Review selection with AI');
+          if (match !== -1) $('pick').selectedIndex = match;
+          $('pick').onchange = () => measure(rows[Number($('pick').value)]);
+          $('pick').onchange();
+        }
+      }
+      function measure(r) {
+        const s = sites.get(r.id),
+          p = r.pixels,
+          scene = r.scene;
+        const why = r.reasons.length ? ' · ' + esc(r.reasons.join(', ')) : '';
+        const candidate = esc(r.rune || r.native || 'No Rune action matched');
+        const pct = ((100 * p.changed) / p.area).toFixed(2);
+        let html =
+          '<div class="flex">' +
+          tag(r.outcome, upper(r.outcome)) +
+          '<span class="mono">' +
+          candidate +
+          '</span>' +
+          source(active.f, s.line, 'Electron L' + s.line) +
+          '</div><p class="small slim">' +
+          esc(r.role) +
+          (r.distance == null ? '' : ' · ' + r.distance + ' px center offset') +
+          why +
+          ' · ' +
+          (r.hint ? 'Class hint only' : 'Control match signal only') +
+          (r.clipped ? ' · Clipped at the viewport edge. Only the visible area was measured.' : '') +
+          '</p>';
+        html +=
+          '<div class="shots">' +
+          ['electron', 'rune']
+            .map(
+              (k) =>
+                '<figure><figcaption>' +
+                upper(k) +
+                ' ' +
+                openLink('frames/' + scene + '-' + k + '.png', 'Full frame ↗') +
+                '</figcaption><div class="crop"><canvas id="' +
+                k +
+                '" width="1" height="1" aria-label="' +
+                upper(k) +
+                ' screenshot crop"></canvas></div></figure>',
+            )
+            .join('') +
+          '</div>';
+        html +=
+          '<div class="flex spread"><div><b>' +
+          fmt(p.changed) +
+          ' / ' +
+          fmt(p.area) +
+          '</b> pixels differ (' +
+          pct +
+          '%)</div><small>' +
+          fmt(p.large) +
+          ' with a channel difference above 8</small></div><div class="small">Same coordinates in both frames · ' +
+          esc(r.rect.map((n) => Math.round(n * 10) / 10).join(' / ')) +
+          ' (x, y, w, h) · Behavior requires a separate test.</div>';
+        $('measurement').innerHTML = html;
+        for (const k of ['electron', 'rune']) {
+          const image = new Image(),
+            canvas = $(k);
+          image.onerror = () => {
+            canvas.parentElement.textContent = 'Frame unavailable';
+          };
+          image.onload = () => {
+            if (!canvas.isConnected) return;
+            const vw = r.viewport[0],
+              vh = r.viewport[1],
+              scale = image.naturalWidth / vw;
+            const [x, y, w, h] = r.rect;
+            const cw = Math.min(vw, Math.max(215, w + 64)),
+              ch = Math.min(vh, Math.max(64, h + 36));
+            const left = Math.round(Math.max(0, Math.min(vw - cw, x + (w - cw) / 2)) * scale),
+              top = Math.round(Math.max(0, Math.min(vh - ch, y + (h - ch) / 2)) * scale);
+            canvas.width = Math.round(cw * scale);
+            canvas.height = Math.round(ch * scale);
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(image, -left, -top);
+            ctx.strokeStyle = '#08bfa5';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(
+              Math.round(x * scale) - left - 3,
+              Math.round(y * scale) - top - 3,
+              Math.round(w * scale) + 6,
+              Math.round(h * scale) + 6,
+            );
+          };
+          image.src = 'frames/' + scene + '-' + k + '.png';
+        }
+      }
+      route();
+    </script>
+  </body>
+</html>

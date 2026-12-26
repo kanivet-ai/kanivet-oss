@@ -1,0 +1,259 @@
+{
+  "workloads": [
+    {
+      "name": "pods",
+      "group": "",
+      "version": "v1",
+      "kind": "Pod",
+      "namespaced": true
+    },
+    {
+      "name": "deployments",
+      "group": "apps",
+      "version": "v1",
+      "kind": "Deployment",
+      "namespaced": true
+    },
+    {
+      "name": "statefulsets",
+      "group": "apps",
+      "version": "v1",
+      "kind": "StatefulSet",
+      "namespaced": true
+    },
+    {
+      "name": "daemonsets",
+      "group": "apps",
+      "version": "v1",
+      "kind": "DaemonSet",
+      "namespaced": true
+    },
+    {
+      "name": "jobs",
+      "group": "batch",
+      "version": "v1",
+      "kind": "Job",
+      "namespaced": true
+    },
+    {
+      "name": "cronjobs",
+      "group": "batch",
+      "version": "v1",
+      "kind": "CronJob",
+      "namespaced": true
+    }
+  ],
+  "networking": [
+    {
+      "name": "services",
+      "group": "",
+      "version": "v1",
+      "kind": "Service",
+      "namespaced": true
+    },
+    {
+      "name": "endpoints",
+      "group": "",
+      "version": "v1",
+      "kind": "Endpoints",
+      "namespaced": true
+    },
+    {
+      "name": "ingresses",
+      "group": "networking.k8s.io",
+      "version": "v1",
+      "kind": "Ingress",
+      "namespaced": true
+    },
+    {
+      "name": "ingressclasses",
+      "group": "networking.k8s.io",
+      "version": "v1",
+      "kind": "IngressClass",
+      "namespaced": false
+    },
+    {
+      "name": "gatewayclasses",
+      "group": "gateway.networking.k8s.io",
+      "version": "v1",
+      "kind": "GatewayClass",
+      "namespaced": false
+    },
+    {
+      "name": "gateways",
+      "group": "gateway.networking.k8s.io",
+      "version": "v1",
+      "kind": "Gateway",
+      "namespaced": true
+    },
+    {
+      "name": "httproutes",
+      "group": "gateway.networking.k8s.io",
+      "version": "v1",
+      "kind": "HTTPRoute",
+      "namespaced": true
+    },
+    {
+      "name": "grpcroutes",
+      "group": "gateway.networking.k8s.io",
+      "version": "v1",
+      "kind": "GRPCRoute",
+      "namespaced": true
+    },
+    {
+      "name": "networkpolicies",
+      "group": "networking.k8s.io",
+      "version": "v1",
+      "kind": "NetworkPolicy",
+      "namespaced": true
+    },
+    {
+      "name": "endpointslices",
+      "group": "discovery.k8s.io",
+      "version": "v1",
+      "kind": "EndpointSlice",
+      "namespaced": true
+    }
+  ],
+  "config": [
+    {
+      "name": "configmaps",
+      "group": "",
+      "version": "v1",
+      "kind": "ConfigMap",
+      "namespaced": true
+    },
+    {
+      "name": "secrets",
+      "group": "",
+      "version": "v1",
+      "kind": "Secret",
+      "namespaced": true
+    },
+    {
+      "name": "serviceaccounts",
+      "group": "",
+      "version": "v1",
+      "kind": "ServiceAccount",
+      "namespaced": true
+    },
+    {
+      "name": "limitranges",
+      "group": "",
+      "version": "v1",
+      "kind": "LimitRange",
+      "namespaced": true
+    },
+    {
+      "name": "resourcequotas",
+      "group": "",
+      "version": "v1",
+      "kind": "ResourceQuota",
+      "namespaced": true
+    },
+    {
+      "name": "horizontalpodautoscalers",
+      "group": "autoscaling",
+      "version": "v2",
+      "kind": "HorizontalPodAutoscaler",
+      "namespaced": true
+    }
+  ],
+  "storage": [
+    {
+      "name": "persistentvolumes",
+      "group": "",
+      "version": "v1",
+      "kind": "PersistentVolume",
+      "namespaced": false
+    },
+    {
+      "name": "persistentvolumeclaims",
+      "group": "",
+      "version": "v1",
+      "kind": "PersistentVolumeClaim",
+      "namespaced": true
+    },
+    {
+      "name": "storageclasses",
+      "group": "storage.k8s.io",
+      "version": "v1",
+      "kind": "StorageClass",
+      "namespaced": false
+    },
+    {
+      "name": "volumeattachments",
+      "group": "storage.k8s.io",
+      "version": "v1",
+      "kind": "VolumeAttachment",
+      "namespaced": false
+    }
+  ],
+  "rbac": [
+    {
+      "name": "roles",
+      "group": "rbac.authorization.k8s.io",
+      "version": "v1",
+      "kind": "Role",
+      "namespaced": true
+    },
+    {
+      "name": "rolebindings",
+      "group": "rbac.authorization.k8s.io",
+      "version": "v1",
+      "kind": "RoleBinding",
+      "namespaced": true
+    },
+    {
+      "name": "clusterroles",
+      "group": "rbac.authorization.k8s.io",
+      "version": "v1",
+      "kind": "ClusterRole",
+      "namespaced": false
+    },
+    {
+      "name": "clusterrolebindings",
+      "group": "rbac.authorization.k8s.io",
+      "version": "v1",
+      "kind": "ClusterRoleBinding",
+      "namespaced": false
+    }
+  ],
+  "cluster": [
+    {
+      "name": "nodes",
+      "group": "",
+      "version": "v1",
+      "kind": "Node",
+      "namespaced": false
+    },
+    {
+      "name": "namespaces",
+      "group": "",
+      "version": "v1",
+      "kind": "Namespace",
+      "namespaced": false
+    },
+    {
+      "name": "persistentvolumes",
+      "group": "",
+      "version": "v1",
+      "kind": "PersistentVolume",
+      "namespaced": false
+    },
+    {
+      "name": "storageclasses",
+      "group": "storage.k8s.io",
+      "version": "v1",
+      "kind": "StorageClass",
+      "namespaced": false
+    },
+    {
+      "name": "priorityclasses",
+      "group": "scheduling.k8s.io",
+      "version": "v1",
+      "kind": "PriorityClass",
+      "namespaced": false
+    }
+  ]
+}
