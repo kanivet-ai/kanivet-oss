@@ -249,7 +249,11 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .ks-dot.working {
-    animation: ks-spin 1.2s linear infinite;
+    /* Stepped: a smooth spin redraws at the display's full refresh rate. */
+    animation: ks-spin 1.2s steps(8) infinite;
+  }
+  [data-window-inactive] .ks-dot.working {
+    animation-play-state: paused;
   }
 }
 @keyframes ks-spin {
